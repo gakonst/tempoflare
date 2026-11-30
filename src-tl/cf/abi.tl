@@ -27,7 +27,9 @@
 //                                                  returns right after it
 //
 // Byte order is little-endian everywhere (wasm's own order). Every limit
-// below is checked by the host; a breach traps the step (rolled back).
+// below is checked by the host; a breach traps the step (rolled back), but
+// for TF_FETCH_MAX, past which the host drops the FETCH (actions are at
+// most once). pg_sync may be called once per step: a second call traps.
 
 const TF_IN_CAP = 4194304;
 const TF_OUT_CAP = 4194304;
@@ -36,6 +38,8 @@ const TF_KEY_CAP = 1024;
 const TF_VAL_CAP = 1048576;
 const TF_URL_CAP = 2048;
 const TF_ALARM_FLOOR_MS = 1000;
+const TF_ACTIONS_MAX = 4096;           // records in one step: more trap it
+const TF_FETCH_MAX = 16;                // FETCHes in flight: more are dropped
 
 const TF_NONE = 18446744073709551615;  // pg_get's -1, and "none" here
 const TF_HDR = 8;                       // [u32 kind][u32 len]
@@ -282,7 +286,7 @@ var tf_over: u64;                       // the open record ran out of room
     tf_in_set_le32(0, word);
     tf_in_set_le32(4, n);
     let i = 0;
-    while i < n fuel 2048 {
+    while i < n fuel TF_URL_CAP {
         tf_in_set8(8 + i, load8(a + i));
         i = i + 1;
     }

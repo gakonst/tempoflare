@@ -1,0 +1,16 @@
+# The host DST (src-tl/cf/dst.tl: the toy follower on the simulated
+# Cloudflare host src-tl/cf/sim.tl; TEMPOFLARE.md "The ABI in detail").
+# 1000 seeds under crashes, rollbacks, lost / duplicate / reordered fetches,
+# upstream errors, R2 lag and late alarms: no check fails (about 1 s).
+swarm 1 1000
+# A seed replayed in one process gives the same trace hash and steps.
+replay 7
+replay 124
+# Each canary is caught within 200 seeds (exit 0 when caught): no n == h+1
+# check, the height in memory only, no pg_sync, R2 read-after-write relied
+# on, actions assumed to have run.
+swarm 1 200 1
+swarm 1 200 2
+swarm 1 200 3
+swarm 1 200 4
+swarm 1 200 5
