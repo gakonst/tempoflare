@@ -973,6 +973,7 @@ fn decls() -> u64 {
                     fail_at(1, 0);
                 }
                 gn_attr_fn(fl_sym[nf - 1]);
+                wx_attr_fn(fl_sym[nf - 1]);
                 tn_attr_fn(fl_sym[nf - 1]);
             } else {
                 t0_fail(15);
