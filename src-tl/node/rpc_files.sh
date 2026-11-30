@@ -3,7 +3,7 @@
 # validator builds (scripts/node-devnet/build-validator.sh,
 # scripts/node-witness/build-valrpc.sh, which add node/val_rpc.tl).
 # Sourced with S set (and ST, sources.sh's state files); sets RPC_FILES.
-case " ${ST:-} " in *"/state_disk3.tl "*) RST="$S/node/rpc_state_disk3.tl $S/node/rpc_proof_disk3.tl";; *"/state_full.tl "*) RST="$S/node/rpc_state_full.tl $S/node/rpc_proof_full.tl";; *) RST="$S/node/rpc_state_sparse.tl $S/node/rpc_proof_sparse.tl";; esac
+case " ${ST:-} " in *"/cf/state_cf.tl "*) RST="$S/node/rpc_state_full.tl $S/node/rpc_proof_disk3.tl";; *"/state_disk3.tl "*) RST="$S/node/rpc_state_disk3.tl $S/node/rpc_proof_disk3.tl";; *"/state_full.tl "*) RST="$S/node/rpc_state_full.tl $S/node/rpc_proof_full.tl";; *) RST="$S/node/rpc_state_sparse.tl $S/node/rpc_proof_sparse.tl";; esac
 # the front workers' socket batches: store/uring.tl's, linked by a disk
 # store's state files; else node/rpc_fw_ur_none.tl (no ring), or RPC_UR
 # (tests/node/rpc_front/run.sh: store/uring.tl in a full build)

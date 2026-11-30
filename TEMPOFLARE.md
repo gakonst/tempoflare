@@ -223,6 +223,68 @@ numbers, and `tests/cf/run.sh` checks that they are.
   alarm keeps the object alive for its actions' events until the next alarm
   is due (at most `TF_ALARM_BUDGET_MS` = 20,000), `TF_TAIL_MAX` = 256 diff
   batches per replica read, `TF_SHIP_MAX` = 256 batches per ship.
+## The state store (store branch)
+
+`STATE_FILES=cf` (node/sources.sh) is the node's state on the Durable
+Object's SQLite: `src-tl/cf/store.tl` (prefix `cs_`) over the four
+`pg_*` imports, sized by `src-tl/cf/store_cfg.tl`. It is datadir v2's
+split (docs/DISK_NODE.md, docs/engine/disk3.md) on a transactional
+key-value device: the device commits a step's writes at once, so there is
+no WAL, superblock or page checksum; what stays is flat tables, which
+execution reads in one get, and a trie kept only for the incremental root.
+
+| table | key | value |
+|---|---|---|
+| 1 A | keccak(addr) | nonce, balance, code hash, TIP-1108 commitment, storage root, incarnation, nonzero slots (152 B) |
+| 2 S | keccak(addr), incarnation (4 B), keccak(slot) | the value without leading zeros |
+| 3 C | code hash | code |
+| 4 N | trie id (keccak(addr) and incarnation, or zeros for the account trie), path length, packed path | a branch row: its extension, its own reference, per child its kind and reference (a leaf child its whole key too); a one-leaf trie's root is a leaf row |
+| 5 M | `head` | state root, block number, next incarnation |
+
+- **Destroys are O(1).** An account gets a fresh incarnation (a global
+  counter) whenever it is created, so its old slots and trie rows are never
+  read again (they stay as garbage). The nonzero-slot count makes
+  `has_storage` exact without a scan, and a slot read of an account without
+  storage costs no device read.
+- **A block.** Reads go to set-associative caches of fixed size (accounts,
+  slots, trie rows, code), a miss to `pg_get`. Writes go to the cache
+  entries, pinned until the commit, undone by a journal (`state_checkpoint`
+  / `state_revert`, one record per entry per checkpoint). `state_root`
+  sorts the block's slots by account and hashed slot and its accounts by
+  hashed address and walks each trie once with all its changes (`cs_upd`):
+  only rows on changed paths are read, every changed row is written through
+  (`pg_put`, inside the step's transaction, skipped when unchanged). The
+  commit writes the flat rows, then the head row, then `pg_sync` (or leaves
+  the one sync of a step to the step machine: `cs_nosync`). An abort after
+  the root rewrites the tries with the committed values, so their rows are
+  the committed ones again (the root is asserted to be the head's).
+- **Memory.** 66,047,040 B of static arrays by default (`cs_mem_bytes`,
+  printed by the DST's `mem=` line): accounts 32,768 x 240 B, slots
+  131,072 x 128 B, trie rows 16,384 x 1,240 B, 128 codes of 32 KiB and one
+  of 1 MiB, a 6 MiB journal, a 4 MiB block-diff buffer. Limits are explicit
+  and halt: 16,384 accounts and 65,536 slots written per block, a 32-way set
+  full of pinned entries.
+- **Snapshots.** `src-tl/cf/snap_import.tl` loads a TLSNAP02 (node/snap.tl's
+  format) pushed in chunks of any size (`cfi_feed`: R2's BLOB events on
+  Cloudflare, a file on x86), committing in blocks of half the pinned
+  limits, and checks the header's root.
+- **The state diff** (TLDIFF01, cf/store.tl's last section): per commit the
+  accounts the block wrote (exists, wiped, fields), its slots with their
+  preimages, its new codes, the parent root and the root; what the Chain DO
+  writes to R2 for the replicas, which apply it with `cs_diff_apply` and
+  check the root.
+- **Device seam.** On x86 `src-tl/cf/pg_sim.tl` is the device: a log and an
+  index, in memory or in a file (`TL_CF_DEV=<file>`), a crash cutting it
+  back to the last `pg_sync` and a fault mode in which it dies after n
+  writes. Only it and the x86 glue (`cf/state_cf.tl`, `cf/snap_cf.tl`)
+  touch files; `cf/store.tl` and `cf/snap_import.tl` call nothing but the
+  `pg_*` imports and keccak.
+
+ABI notes (no change to the table above): the store uses tables 1..5, keys
+of at most 69 bytes, values up to 1 MiB (code) and rows up to 1,160 B. A
+`pg_get` whose value is longer than `vcap` returns the full length (the
+store then reads it again into a larger buffer), whether or not it copied a
+prefix.
 
 ## Status
 
@@ -382,3 +444,66 @@ it gets through snap_load's st_init and stops at sf_init with the 4 GiB
 heap exhausted (`TL_WASM_TRACE=2 node tests/wasm/run.mjs follow.wasm`
 lists every mapping of 1 MiB or more with its callers). The 120 MB
 follower needs the rest of that ledger sized for wasm and the paged store.
+### The state store (store branch)
+
+Every number below names the command that produced it, on the shared
+5-core box with two other agents' jobs running (load average 5 to 10), so
+timings are noisy; (est.) marks arithmetic.
+
+- **DST** (`bash tests/cf_store/run.sh`: 26 passed, 0 failed). 8 seeds x 300
+  blocks at the default sizes and at tiny ones (tests/cf_store/tiny_cfg.tl:
+  every cache evicts, 17,521 to 27,911 slot evictions a run): random writes,
+  nested checkpoints and reverts, roots in the middle of blocks, and per
+  block a commit, an abort, a crash in the middle, a crash after the root or
+  a crash in the middle of the commit (the device dies after 1..40 writes);
+  every root equals store/mpt.tl's from scratch (alloy-trie's HashBuilder
+  over the model) and every reopen reads back every account and slot; every
+  plain commit's TLDIFF01, decoded by the driver on its own and applied to
+  the model as committed before the block, gives the model after it. The
+  file device reopens at its last commit, and three runs killed with SIGKILL
+  reopen at one of their commits. Canaries 1..6 (a dropped slot row, trie
+  rows that never reach the device, a revert that keeps the slot count, a
+  moved leaf's stale reference, an abort that keeps its slots, a reused
+  incarnation) are each caught (6, 6, 6, 6, 6 and 2 of 6 runs). The DST found
+  two real bugs on the way: an aborted block's incarnations reused (its
+  trie rows then read as a live trie) and a journal of 6 MiB that one
+  8,000-transaction block overflowed.
+- **Replay, synthetic chain** (`scripts/node-replay/synth.sh` with
+  SIGNERS=2 BLOCKS=100 TXS=4000 ACCOUNTS=20000: 100 blocks, 404,000 txs,
+  21.99 Ggas): every state root, receipts root, bloom and gas matched with
+  STATE_FILES=cf, from the genesis lines (`all_ok=101`) and from the block-0
+  TLSNAP02 (`all_ok=100`, `sh tests/cf_store/replay.sh <synth dir>`).
+  `sh tests/cf_store/replay_ab.sh`, 3 interleaved runs from the snapshot:
+  full 1,267.0 / 1,285.7 / 1,098.0 Mgas/s, cf (device in memory) 982.6 /
+  868.9 / 856.3, medians 1,267.0 and 868.9 (cf at 0.69x). Per block
+  (TL_CF_STATS=1, 100 blocks of 4,040 txs): 4,655 pg_get (3,031 found,
+  805 KB), 20,508 pg_put (3.82 MB: the commit), 1 pg_sync; 10,013 trie rows
+  written (3.64 MB), 7,346 slot rows, root 57.1 ms and commit 13.5 ms, so
+  17.5 us/tx of root and commit (est.) against the disk node's 24 us/tx
+  serial-chain budget (docs/DISK_NODE.md) for everything; 72% of trie row
+  reads hit the 16,384-row cache (6,843 of 9,529).
+- **Replay, mainnet** (STATE_FILES=cf follower): blocks 3841..4260 from the
+  follower's TLSNAP02 of block 3840 (tests/node/vectors), 420 of 420 all ok
+  (`sh tests/cf_store/replay.sh`); and from genesis, blocks 0..55,999
+  fetched from https://rpc.tempo.xyz (scripts/node-replay/fetch.sh), 56,000
+  all ok, 56,257 txs, through the first epoch boundary (block 21,599).
+  Early mainnet blocks are nearly empty: 1.1 pg_put a block on average.
+- **Snapshot import** (the follower's U line, `cf/snap_import.tl`): the
+  synthetic chain's block 0 (20,025 accounts, 40,214 slots, 9 codes, 5.5 MB)
+  in 568 ms in 4 chunks, root ok; mainnet 3840 (16 accounts, 50 slots, 5
+  codes). Mainnet's 733 MB TLSNAP02 was not reachable from this box, so its
+  import time and SQLite size are not measured: at the synthetic chain's
+  device bytes per entry (the memory log grew 259.8 MB over 100 blocks of
+  writes, not a size), an estimate needs a run.
+- **Replica path** (`drivers/cf_replica.tl`, `sh tests/cf_store/replay.sh`):
+  the snapshot, then every block's TLDIFF01 the follower wrote
+  (TL_CF_DIFF): mainnet 420 diffs (113,200 B, 270 B a block) and the
+  synthetic chain's 100 diffs (109.1 MB, 1.09 MB a block of 4,040 txs) all
+  applied with every root the diff's, the synthetic ones in 8.28 s (83 ms a
+  block).
+
+Not done: the wasm build of the store (it calls only the pg_* imports and
+keccak, so it should link over the host's world unchanged), a batched
+pg_get (the block's keys are known only as it executes; 4,655 gets a
+synthetic block, 0 on early mainnet), mainnet's big TLSNAP02, and trie rows
+written per block (10,013 for 4,040 txs) cut further.
