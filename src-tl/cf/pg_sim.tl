@@ -44,7 +44,7 @@ const PS_KMAX = 255;
 const PS_VMAX = 8388608;         // the largest value (TEMPOFLARE.md: rows up to ~2 MB; code needs more in the sim)
 const PS_ITER = 4294967296;      // bound of a scan of the log (records)
 
-world cf { disk: pg_get, pg_put, pg_del, pg_sync; }
+world cf { disk: pg_get, pg_put, pg_del, pg_sync; env: cf_dev_open; }
 
 var ps_mode: u64;
 var ps_fd: u64;
@@ -410,6 +410,70 @@ fn ps_write_ok() -> u64 {
     }
     return 1;
 }
+
+// The device of a node build (cf/state_cf.tl's first state call): the
+// file named by TL_CF_DEV when the environment has it, else memory.
+// Returns 1 when TL_CF_STATS=1 (per-block stats lines). The wasm build's
+// host file defines it as nothing (the Durable Object's SQLite is open).
+var ps_env: [u8; 65536];
+var ps_envp: [u8; 24] = "/proc/self/environ";
+var ps_k1: [u8; 16] = "TL_CF_DEV=";
+var ps_k2: [u8; 16] = "TL_CF_STATS=1";
+fn ps_env_has(i: u64, k: u64, kl: u64) -> u64 {
+    let j = 0;
+    while j < kl fuel 16 {
+        if i + j >= 65536 || ps_env[i + j] != load8(k + j) {
+            return 0;
+        }
+        j = j + 1;
+    }
+    return 1;
+}
+fn cf_dev_open() -> u64 {
+    let n = 0;
+    let fd = syscall6(2, bufaddr(ps_envp), 0, 0, 0, 0, 0);
+    if slt(fd, 0) == 0 {
+        while n < 65535 fuel 1024 {
+            let r = syscall6(0, fd, bufaddr(ps_env) + n, 65535 - n, 0, 0, 0);
+            if slt(r, 1) == 1 {
+                break;
+            }
+            n = n + r;
+        }
+        syscall6(3, fd, 0, 0, 0, 0, 0);
+    }
+    let stats = 0;
+    let mode = 0;
+    let i = 0;
+    while i < n fuel 65536 {
+        if ps_env_has(i, bufaddr(ps_k1), 10) == 1 {
+            let j = 0;
+            while i + 10 + j < n && ps_env[i + 10 + j] != 0 && j < 4095 fuel 4095 {
+                ps_path[j] = ps_env[i + 10 + j];
+                j = j + 1;
+            }
+            ps_path[j] = 0;
+            mode = 1;
+        }
+        if ps_env_has(i, bufaddr(ps_k2), 13) == 1 {
+            stats = 1;
+        }
+        // the next variable
+        while i < n && ps_env[i] != 0 fuel 65536 {
+            i = i + 1;
+        }
+        i = i + 1;
+    }
+    let path = bufaddr(ps_tmp_path);
+    let j = 0;
+    while j < 4096 fuel 4096 {
+        store8(path + j, ps_path[j]);
+        j = j + 1;
+    }
+    ps_open(mode, path);
+    return stats;
+}
+var ps_tmp_path: [u8; 4096];
 
 // ---- the host ABI (TEMPOFLARE.md) ----
 

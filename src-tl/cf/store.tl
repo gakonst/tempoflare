@@ -596,7 +596,7 @@ fn cs_jpush_s(i: u64) -> u64 {
     return cs_jn;
 }
 
-fn state_revert(cp: u64) -> u64 {
+@trusted("the journal's records: cs_jr below cs_jn, each one cs_jpush_a or cs_jpush_s wrote") fn state_revert(cp: u64) -> u64 {
     if cp > cs_jn {
         cs_die(CS_E_REV);
     }

@@ -225,6 +225,20 @@ if [ "${STATE_FILES:-}" = full ]; then
   fi
   STATE_FILES="$STATE_FILES $SD/sf_exec.tl"
 fi
+# STATE_FILES=cf: tempoflare's store (src-tl/cf: the Durable Object SQLite
+# pages behind fixed caches, TEMPOFLARE.md "The state store"): cf/store.tl
+# over the page ABI, its x86 device cf/pg_sim.tl (TL_CF_DEV=<file>, else
+# memory) and the backend cf/state_cf.tl; no store/state.tl, mpt_mem.tl or
+# node/state_full.tl.
+if [ "${STATE_FILES:-}" = cf ]; then
+  SDC=$(mktemp -d)
+  if [ -f "$X/node_adapter.tl" ] && grep -q '^var na_full_state' "$X/node_adapter.tl"; then
+    echo 'fn sf_exec_full() -> u64 { na_full_state = 1; return 0; }' > "$SDC/sf_exec.tl"
+  else
+    echo 'fn sf_exec_full() -> u64 { return 0; }' > "$SDC/sf_exec.tl"
+  fi
+  STATE_FILES="$S/cf/store_cfg.tl $S/cf/pg_sim.tl $S/cf/store.tl $S/cf/state_cf.tl $SDC/sf_exec.tl"
+fi
 ST=${STATE_FILES:-$S/node/witness.tl $S/node/state_store.tl}
 # STATE_FILES=disk3: store/mpt.tl (from EXEC or TRIE) links ahead of the
 # state files, so its span accessors mpt_sl and mpt_slw, which the store's
