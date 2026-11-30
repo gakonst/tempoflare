@@ -193,6 +193,7 @@ var cs_inblk: u64;
 var cs_num: u64;
 var cs_taint: u64;             // rows written since the last commit
 var cs_poison: u64;
+var cs_nosync: u64;            // 1: cs_commit leaves pg_sync to the caller (the wasm step machine, one sync per step)
 var cs_sync_soft: u64;         // 1: a failed pg_sync returns 1 from cs_commit (the DST's dying device) instead of halting
 var cs_st: [u64; 40];          // counters (cs_stat)
 // The DST's seeded bugs (drivers/cf_store_dst.tl sets it; 0 in every node
@@ -2195,7 +2196,10 @@ fn cs_commit() -> u64 {
     store64(v + 32, cs_num);
     store64(v + 40, cs_inc);
     pg_put(CS_TM, k, 4, v, 48);
-    if pg_sync() != 0 {
+    if cs_nosync == 1 {
+        // the step machine syncs once at the step's end (the host allows
+        // one pg_sync per step): blocks committed in one step land together
+    } else if pg_sync() != 0 {
         if cs_sync_soft == 1 {
             return 1;
         }
