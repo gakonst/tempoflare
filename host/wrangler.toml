@@ -34,5 +34,8 @@ TF_IMMUTABLE_METHODS = "tf_getBlock,eth_getBlockByNumber,eth_getBlockByHash,eth_
 TF_REPLICA_METHODS = "tf_status,eth_getBalance,eth_getCode,eth_getStorageAt,eth_call"
 # where eth_sendRawTransaction goes
 TF_UPSTREAM_RPC = ""
+# wasm pages (64 KiB) of the host-owned memory, for a core that imports
+# tf.memory; must equal the module's declared min == max (1024 = 64 MiB)
+TF_MEMORY_PAGES = "1024"
 # /_tf/* admin routes (dev only)
 TF_ADMIN = "0"

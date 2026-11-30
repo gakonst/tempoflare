@@ -6,6 +6,7 @@
 #
 #   scripts/cf-dev.sh                 port 8787, the toy core (64 MiB memory)
 #   PORT=8790 PAGES=1600 scripts/cf-dev.sh      the toy core at 100 MiB
+#   TOY_MEMORY=import scripts/cf-dev.sh   the toy imports tf.memory (host-owned)
 #   TF_CORE=path/to/core.wasm scripts/cf-dev.sh  a tl0c-built core
 #   TF_CONFIG='up=http://127.0.0.1:9000' ...     tf_init's config
 #   TF_STATE=dir ...                  where workerd persists DO SQLite and R2
@@ -24,12 +25,13 @@ cp host/worker.js host/wrangler.toml "$app/"
 if [ -n "${TF_CORE:-}" ]; then
     cp "$TF_CORE" "$app/core.wasm"
 else
-    node tests/cf/toycore.mjs "$app/core.wasm" "$PAGES" >&2
+    node tests/cf/toycore.mjs "$app/core.wasm" "$PAGES" ${TOY_MEMORY:-export} >&2
 fi
 # dev-only variables: the core's config and the admin routes
 {
     printf 'TF_CONFIG="%s"\n' "${TF_CONFIG:-}"
     printf 'TF_ADMIN="1"\n'
+    printf 'TF_MEMORY_PAGES="%s"\n' "$PAGES"
 } > "$app/.dev.vars"
 export WRANGLER_SEND_METRICS=false
 export NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"

@@ -23,8 +23,10 @@
 //   - FETCHED and BLOB events can repeat, come in any order or never; the
 //     core makes each idempotent. The host never retries a step.
 //   - every committed step that wrote appends its diff to tf_outbox in the
-//     same transaction; ship() moves it to R2 and deletes it after R2's
-//     acknowledgement, so the diff log never loses a commit.
+//     same transaction; ship() moves batches of them to R2 and deletes them
+//     after R2's acknowledgement, so the diff log never loses a commit. A
+//     batch's end is written down before its put, so a re-ship after an
+//     eviction writes the same object and a replica never sees a gap.
 import { DurableObject } from 'cloudflare:workers';
 import core from './core.wasm';
 
@@ -41,7 +43,11 @@ const TF_FETCH_MAX = 16; // FETCHes in flight per DO; more are dropped (at most 
 const TF_FETCH_TIMEOUT_MS = 30000;
 const TF_ACTIONS_MAX = 4096; // action records per step
 const TF_PART = 1048576; // outbox row part (DO SQLite rows are at most 2 MB)
-const TF_SHIP_MAX = 256; // diffs shipped per ship() call
+const TF_SHIP_MAX = 256; // batches shipped per ship() call
+const TF_SHIP_BATCH = 4194304; // bytes of diffs in one R2 object (at least one whole diff)
+const TF_SHIP_DELAY_MS = 50; // steps coalesce into one batch for this long
+const TF_SHIP_ROWS = 4096; // outbox rows read per batch
+const TF_DIFF_CAP = 67108864; // one step's diff
 const TF_TAIL_MAX = 256; // diffs applied per replica tail
 const TF_SNAP_PART = 8388608; // snapshot object part
 const TF_SNAP_MAX = 67108864; // a snapshot is built in memory: refuse above this
@@ -128,6 +134,7 @@ class Core {
     this.env = env;
     this.role = role; // 'chain' or 'replica'
     this.ex = null;
+    this.mem = null; // the host's memory when the core imports tf.memory
     this.st = null; // the running step: {wrote, synced, diff, dlen}
     this.stats = { boots: 0, steps: 0, rollbacks: 0, last_error: '' };
     this.sql.exec('CREATE TABLE IF NOT EXISTS pg (t INTEGER NOT NULL, k BLOB NOT NULL, v BLOB NOT NULL, PRIMARY KEY (t, k)) WITHOUT ROWID');
@@ -145,6 +152,7 @@ class Core {
 
   boot() {
     const self = this;
+    const wantsMemory = WebAssembly.Module.imports(core).some((i) => i.module === 'tf' && i.name === 'memory' && i.kind === 'memory');
     const imports = {
       tf: {
         log(p, n) {
@@ -193,9 +201,22 @@ class Core {
         },
       },
     };
+    // The memory: the module's own export, or (when it imports tf.memory)
+    // the host's, allocated once at TF_MEMORY_PAGES (min == max) and zeroed
+    // and reused on every reboot, so a rollback never holds two memories.
+    if (wantsMemory) {
+      if (!this.mem) {
+        const pages = Number(this.env.TF_MEMORY_PAGES || 0);
+        assert(pages > 0 && pages <= 65536, 'TF_MEMORY_PAGES ' + this.env.TF_MEMORY_PAGES);
+        this.mem = new WebAssembly.Memory({ initial: pages, maximum: pages });
+      } else {
+        new Uint8Array(this.mem.buffer).fill(0);
+      }
+      imports.tf.memory = this.mem;
+    }
     const inst = new WebAssembly.Instance(core, imports);
     this.ex = inst.exports;
-    this.u8 = new Uint8Array(this.ex.memory.buffer); // never grows: the view stays valid
+    this.u8 = new Uint8Array((wantsMemory ? this.mem : this.ex.memory).buffer); // never grows: the view stays valid
     this.inPtr = Number(this.ex.tf_in());
     this.outPtr = Number(this.ex.tf_out());
     assert(this.inPtr + TF_IN_CAP <= this.u8.length, 'tf_in buffer out of memory');
@@ -227,16 +248,19 @@ class Core {
     const kb = new Uint8Array(k);
     this.st.diff.push({ op, t, k: kb, v });
     this.st.dlen += 13 + kb.length + (v ? v.length : 0);
+    assert(this.st.dlen <= TF_DIFF_CAP, 'step diff over TF_DIFF_CAP');
   }
 
-  // The step's diff as one record "TFD1, seq, writes", in outbox parts.
+  // The step's diff as one record "TFD1, u64 seq, u32 length, writes", in
+  // outbox parts.
   outbox() {
     const seq = (this.meta('seq') || 0) + 1;
     this.setMeta('seq', seq);
     const b = new Uint8Array(this.st.dlen);
     b.set(enc.encode('TFD1'), 0);
     u64le(b, 4, BigInt(seq));
-    let o = 12;
+    u32le(b, 12, b.length - 16);
+    let o = 16;
     for (const w of this.st.diff) {
       b[o] = w.op;
       u32le(b, o + 1, w.t);
@@ -264,7 +288,7 @@ class Core {
       if (!this.ex) this.boot();
       assert(payload.length <= TF_IN_CAP, 'event over TF_IN_CAP');
       this.u8.set(payload, this.inPtr);
-      this.st = { wrote: false, synced: false, diff: [], dlen: 12 };
+      this.st = { wrote: false, synced: false, diff: [], dlen: 16 };
       this.ctx.storage.transactionSync(() => {
         const n = Number(this.ex.tf_step(BigInt(kind), BigInt(payload.length)));
         assert(n >= 0 && n <= TF_OUT_CAP, 'action length ' + n);
@@ -303,7 +327,7 @@ export class Chain extends DurableObject {
     this.fetching = 0;
     this.shipping = false;
     this.nextAlarm = 0;
-    this.hstats = { fetches: 0, fetch_drops: 0, blob_puts: 0, blob_gets: 0, alarms: 0, shipped: 0, ship_errors: 0 };
+    this.hstats = { fetches: 0, fetch_drops: 0, blob_puts: 0, blob_gets: 0, alarms: 0, shipped: 0, batches: 0, ship_errors: 0 };
     ctx.blockConcurrencyWhile(async () => {
       if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
     });
@@ -403,21 +427,41 @@ export class Chain extends DurableObject {
     this.run(this.core.step(EV_BLOB, ev));
   }
 
-  // The outbox to R2: diff/<seq> in seq order, each deleted once R2 has it.
+  // The outbox to R2 in batches: diff/<first seq> holds the diffs first..end
+  // (whole diffs, about TF_SHIP_BATCH bytes), deleted once R2 has them. The
+  // batch's end goes into tf_meta before the put, so after an eviction the
+  // same batch is put again byte for byte: a replica that read it looks for
+  // diff/<end + 1>, which is where the next batch starts.
   async ship() {
     if (this.shipping) return;
     this.shipping = true;
     try {
+      await new Promise((r) => setTimeout(r, TF_SHIP_DELAY_MS));
+      const sql = this.ctx.storage.sql;
       for (let fuel = 0; fuel < TF_SHIP_MAX; fuel++) {
-        const head = this.ctx.storage.sql.exec('SELECT MIN(seq) AS s FROM tf_outbox').toArray();
-        const seq = head.length ? head[0].s : null;
-        if (seq === null) break;
-        const rows = this.ctx.storage.sql.exec('SELECT d FROM tf_outbox WHERE seq = ? ORDER BY part', seq).toArray();
-        const parts = rows.map((r) => new Uint8Array(r.d));
+        const rows = sql.exec('SELECT seq, length(d) AS n FROM tf_outbox ORDER BY seq, part LIMIT ?', TF_SHIP_ROWS).toArray();
+        if (!rows.length) break;
+        const first = rows[0].seq;
+        let end = this.core.meta('ship_end');
+        if (end === null || end < first) {
+          // whole diffs up to TF_SHIP_BATCH bytes, at least the first; a
+          // diff cut by the row limit waits for the next batch
+          end = first;
+          let bytes = 0;
+          for (let i = 0; i < rows.length; i++) {
+            const r = rows[i];
+            if (r.seq !== end && (bytes + r.n > TF_SHIP_BATCH || rows.length === TF_SHIP_ROWS && r.seq === rows[rows.length - 1].seq)) break;
+            end = r.seq;
+            bytes += r.n;
+          }
+          this.core.setMeta('ship_end', end);
+        }
+        const parts = sql.exec('SELECT d FROM tf_outbox WHERE seq BETWEEN ? AND ? ORDER BY seq, part', first, end).toArray().map((r) => new Uint8Array(r.d));
         const total = parts.reduce((s, p) => s + p.length, 0);
-        await this.env.BLOBS.put('diff/' + hex16(seq), concat(parts, total));
-        this.ctx.storage.sql.exec('DELETE FROM tf_outbox WHERE seq = ?', seq);
-        this.hstats.shipped++;
+        await this.env.BLOBS.put('diff/' + hex16(first), concat(parts, total));
+        sql.exec('DELETE FROM tf_outbox WHERE seq BETWEEN ? AND ?', first, end);
+        this.hstats.shipped += end - first + 1;
+        this.hstats.batches++;
       }
     } catch (e) {
       this.hstats.ship_errors++;
@@ -489,6 +533,18 @@ export class Chain extends DurableObject {
       return { n, size, put_ms: put, get_ms: get, put_ms_each: put / n, get_ms_each: get / n };
     }
     if (path === '/_tf/snapshot') return this.snapshot();
+    if (path === '/_tf/sqlbench') {
+      // raw DO SQLite, no wasm: n 32-byte upserts in one transactionSync
+      // (one), each in its own (each), or autocommitted (auto)
+      const n = Math.min(Number(q.n || 1), TF_LOOP_MAX);
+      const sql = this.ctx.storage.sql;
+      sql.exec('CREATE TABLE IF NOT EXISTS tf_bench (k INTEGER PRIMARY KEY, v BLOB NOT NULL)');
+      const v = new Uint8Array(32).buffer;
+      if (q.mode === 'one') this.ctx.storage.transactionSync(() => { for (let i = 0; i < n; i++) sql.exec('INSERT OR REPLACE INTO tf_bench (k, v) VALUES (?, ?)', i, v); });
+      else if (q.mode === 'each') for (let i = 0; i < n; i++) this.ctx.storage.transactionSync(() => sql.exec('INSERT OR REPLACE INTO tf_bench (k, v) VALUES (?, ?)', i, v));
+      else for (let i = 0; i < n; i++) sql.exec('INSERT OR REPLACE INTO tf_bench (k, v) VALUES (?, ?)', i, v);
+      return { n, mode: q.mode };
+    }
     return { error: 'no admin route ' + path };
   }
 
@@ -498,18 +554,19 @@ export class Chain extends DurableObject {
   async snapshot() {
     const seq = this.core.meta('seq') || 0;
     const parts = [];
-    let cur = [], len = 12, total = 0;
+    let cur = [], len = 16, total = 0;
     const flush = () => {
       const b = new Uint8Array(len);
       b.set(enc.encode('TFD1'), 0);
       u64le(b, 4, BigInt(seq));
-      let o = 12;
+      u32le(b, 12, len - 16);
+      let o = 16;
       for (const r of cur) {
         b[o] = 1; u32le(b, o + 1, r.t); u32le(b, o + 5, r.k.length); b.set(r.k, o + 9); o += 9 + r.k.length;
         u32le(b, o, r.v.length); b.set(r.v, o + 4); o += 4 + r.v.length;
       }
       parts.push(b);
-      cur = []; len = 12;
+      cur = []; len = 16;
     };
     for (const r of this.ctx.storage.sql.exec('SELECT t, k, v FROM pg ORDER BY t, k')) {
       const w = { t: r.t, k: new Uint8Array(r.k), v: new Uint8Array(r.v) };
@@ -527,20 +584,34 @@ export class Chain extends DurableObject {
   }
 }
 
-// Applies one TFD1 record (a diff or a snapshot part) to a DO's pages.
-function applyDiff(sql, b) {
-  assert(b.length >= 12 && dec.decode(b.subarray(0, 4)) === 'TFD1', 'not a TFD1 record');
-  let o = 12;
+// The TFD1 records of an R2 object (a diff batch or a snapshot part):
+// [{seq, at, end}] with the writes of each in b[at..end).
+function records(b) {
+  const out = [];
+  let o = 0;
+  for (let fuel = 0; o < b.length; fuel++) {
+    assert(fuel < 1000000, 'records fuel');
+    assert(o + 16 <= b.length && dec.decode(b.subarray(o, o + 4)) === 'TFD1', 'not a TFD1 record');
+    const len = rd32(b, o + 12);
+    assert(o + 16 + len <= b.length, 'TFD1 record length');
+    out.push({ seq: Number(rd64(b, o + 4)), at: o + 16, end: o + 16 + len });
+    o += 16 + len;
+  }
+  return out;
+}
+
+// Applies the writes b[o..end) of one TFD1 record to a DO's pages.
+function applyDiff(sql, b, o, end) {
   let n = 0;
-  while (o < b.length) {
-    assert(o + 13 <= b.length, 'diff record header');
+  while (o < end) {
+    assert(o + 13 <= end, 'diff record header');
     const op = b[o], t = rd32(b, o + 1), kl = rd32(b, o + 5);
     assert(op === 1 || op === 2, 'diff op ' + op);
-    assert(t < TF_TABLES && kl <= TF_KEY_CAP && o + 9 + kl + 4 <= b.length, 'diff record');
+    assert(t < TF_TABLES && kl <= TF_KEY_CAP && o + 9 + kl + 4 <= end, 'diff record');
     const k = b.slice(o + 9, o + 9 + kl).buffer;
     o += 9 + kl;
     const vl = rd32(b, o);
-    assert(o + 4 + vl <= b.length, 'diff value');
+    assert(o + 4 + vl <= end, 'diff value');
     if (op === 1) sql.exec('INSERT OR REPLACE INTO pg (t, k, v) VALUES (?, ?, ?)', t, k, b.slice(o + 4, o + 4 + vl).buffer);
     else sql.exec('DELETE FROM pg WHERE t = ? AND k = ?', t, k);
     o += 4 + vl;
@@ -570,7 +641,7 @@ export class Replica extends DurableObject {
         const parts = [];
         for (let i = 0; i < s.parts; i++) parts.push(new Uint8Array(await (await this.env.BLOBS.get('snap/' + hex16(s.seq) + '/' + i)).arrayBuffer()));
         this.ctx.storage.transactionSync(() => {
-          for (const p of parts) applyDiff(this.ctx.storage.sql, p);
+          for (const p of parts) for (const r of records(p)) applyDiff(this.ctx.storage.sql, p, r.at, r.end);
           this.core.setMeta('applied', s.seq);
         });
         applied = s.seq;
@@ -584,13 +655,18 @@ export class Replica extends DurableObject {
       const o = await this.env.BLOBS.get('diff/' + hex16(applied + 1));
       if (!o) break;
       const b = new Uint8Array(await o.arrayBuffer());
-      assert(rd64(b, 4) === BigInt(applied + 1), 'diff seq');
+      const rs = records(b);
+      assert(rs.length && rs[0].seq === applied + 1, 'diff batch starts at ' + (applied + 1));
       this.ctx.storage.transactionSync(() => {
-        applyDiff(this.ctx.storage.sql, b);
-        this.core.setMeta('applied', applied + 1);
+        for (const r of rs) {
+          assert(r.seq === applied + 1, 'diff seq ' + r.seq + ' after ' + applied);
+          applyDiff(this.ctx.storage.sql, b, r.at, r.end);
+          applied = r.seq;
+        }
+        this.core.setMeta('applied', applied);
       });
-      applied++;
-      this.rstats.diffs++;
+      this.rstats.diffs += rs.length;
+      this.rstats.batches = (this.rstats.batches || 0) + 1;
       changed = true;
     }
     // the core may cache pages in its memory: a fresh instance sees the diffs

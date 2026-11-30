@@ -48,6 +48,7 @@ export class Module {
     this.globals = []; // {name, init}
     this.data = []; // {addr, bytes}
     this.pages = 1;
+    this.memImport = null; // [module, name]: the memory is imported, not defined
     this.fidx = new Map();
     this.gidx = new Map();
   }
@@ -80,6 +81,7 @@ export class Module {
       return i;
     };
     const imp = this.imports.map((m) => [...str(m.mod), ...str(m.name), 0x00, ...uleb(tkey(m.np, m.res))]);
+    if (this.memImport) imp.push([...str(this.memImport[0]), ...str(this.memImport[1]), 0x02, 0x01, ...uleb(this.pages), ...uleb(this.pages)]);
     const fns = this.funcs.map((f) => uleb(tkey(f.params.length, f.res)));
     const codes = this.funcs.map((f) => {
       const names = [...f.params, ...f.locals];
@@ -106,7 +108,7 @@ export class Module {
     const typeSec = vec(types.map((t) => [0x60, ...uleb(t.np), ...Array(t.np).fill(0x7e), ...(t.res ? [1, 0x7e] : [0])]));
     const memSec = vec([[0x01, ...uleb(this.pages), ...uleb(this.pages)]]);
     const globSec = vec(this.globals.map((g) => [0x7e, 0x01, 0x42, ...sleb(g.init), 0x0b]));
-    const exps = [[...str('memory'), 0x02, 0x00]];
+    const exps = this.memImport ? [] : [[...str('memory'), 0x02, 0x00]];
     this.funcs.forEach((f) => f.exp && exps.push([...str(f.name), 0x00, ...uleb(this.fidx.get(f.name))]));
     const dataSec = vec(this.data.map((d) => [0x00, 0x41, ...sleb(d.addr), 0x0b, ...uleb(d.bytes.length), ...d.bytes]));
     return Uint8Array.from([
@@ -114,7 +116,7 @@ export class Module {
       ...section(1, typeSec),
       ...section(2, vec(imp)),
       ...section(3, vec(fns)),
-      ...section(5, memSec),
+      ...section(5, this.memImport ? [] : memSec),
       ...section(6, this.globals.length ? globSec : []),
       ...section(7, vec(exps)),
       ...section(10, vec(codes)),

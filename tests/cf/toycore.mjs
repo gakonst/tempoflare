@@ -6,7 +6,11 @@
 // keeps height, a running FNV-1a hash and the blocks in pages, and writes
 // each block to R2 as an immutable read for the edge.
 //
-//   node tests/cf/toycore.mjs OUT.wasm [PAGES]     (PAGES of 64 KiB, default 1024 = 64 MiB)
+//   node tests/cf/toycore.mjs OUT.wasm [PAGES] [import]
+//
+// PAGES of 64 KiB (default 1024 = 64 MiB), min == max. With 'import' the
+// module imports its memory as tf.memory instead of exporting it (the host
+// then owns the one memory and reuses it across reboots).
 //
 // RPC methods (dispatch by substring, it is a toy): tf_count (a counter
 // page), tf_status, tf_blob (BLOB_GET), tf_bench (host-cost microbenches),
@@ -29,9 +33,10 @@ const DIG = 0xa000; // digits
 const META = 1, BLK = 2, BENCHT = 3; // table ids
 const FNV_OFF = 0xcbf29ce484222325n, FNV_PRIME = 0x100000001b3n;
 
-export function build(pages = 1024) {
+export function build(pages = 1024, importMemory = false) {
   const m = new Module();
   m.pages = pages;
+  if (importMemory) m.memImport = ['tf', 'memory'];
   if ((BENCH + BENCH_CAP) > pages * 65536) throw new Error('toy needs ' + Math.ceil((BENCH + BENCH_CAP) / 65536) + ' pages');
   m.import('tf', 'log', 2, 0);
   m.import('tf', 'now', 0, 1);
@@ -377,7 +382,8 @@ export function fnvChain(blocks) {
 if (import.meta.url === 'file://' + process.argv[1]) {
   const out = process.argv[2];
   const pages = Number(process.argv[3] || 1024);
-  const bytes = build(pages);
+  const imp = process.argv[4] === 'import';
+  const bytes = build(pages, imp);
   writeFileSync(out, bytes);
-  console.log('toycore: ' + out + ' ' + bytes.length + ' bytes, memory ' + pages + ' pages (' + (pages * 65536 / 1048576) + ' MiB) min == max');
+  console.log('toycore: ' + out + ' ' + bytes.length + ' bytes, memory ' + pages + ' pages (' + (pages * 65536 / 1048576) + ' MiB) min == max, ' + (imp ? 'imported' : 'exported'));
 }
