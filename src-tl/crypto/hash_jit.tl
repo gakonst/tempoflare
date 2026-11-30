@@ -15,6 +15,10 @@
 // run every frozen vector on both paths).
 
 fn hash_use_jit() -> u64 {
+    // wasm: no generated code, the tl0 path (tl0c/parse.tl TL_WASM)
+    if TL_WASM != 0 {
+        return hash_use_generic();
+    }
     keccak_use_jit();
     // and x86_jit.tl's byte copy (xj_copy), for the node's large copies
     xj_copy_build();

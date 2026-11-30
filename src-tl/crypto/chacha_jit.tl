@@ -744,6 +744,10 @@ fn cj_pz_build() -> u64 {
 // scalar Poly1305 (AVX-512, no IFMA); 1 the scalar Poly1305 only, ChaCha20
 // in tl0 (no AVX-512). cp_use_generic: 0, all tl0.
 fn cp_use_jit() -> u64 {
+    // wasm: no generated code, the tl0 path (tl0c/parse.tl TL_WASM)
+    if TL_WASM != 0 {
+        return cp_use_generic();
+    }
     cp_jit_py = jb_build_py();
     cp_jit_cc = 0;
     cp_jit_cc16 = 0;

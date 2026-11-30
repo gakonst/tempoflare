@@ -8,13 +8,15 @@
 // trap (unreachable, a call stack overflow), the status a shell gives an
 // x86 build's ud2 (SIGILL), or 139 for an access past the memory (x86's
 // SIGSEGV). TL_WASM_TRACE=1 prints
-// the trap and every unknown syscall on stderr.
+// the trap and every unknown syscall on stderr; TL_WASM_TRACE=2 also every
+// mapping of 1 MiB or more with the functions that asked for it.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 
 const [, , path, ...rest] = process.argv;
-const trace = process.env.TL_WASM_TRACE === '1';
+const trace = process.env.TL_WASM_TRACE === '1' || process.env.TL_WASM_TRACE === '2';
+const trace2 = process.env.TL_WASM_TRACE === '2';
 const argvs = [path, ...rest].map((a) => Buffer.from(a + '\0'));
 let mem = null;
 const u8 = () => new Uint8Array(mem.buffer);
@@ -102,6 +104,12 @@ function sys6(n, a, b, c, d, e, f) {
     }
     case 1000: // the module's heap is exhausted (tl0c/wasm.tl w_nomem): a, the bytes asked; b, the bytes left
       if (trace) process.stderr.write('wasm: mmap of ' + a + ' bytes, ' + b + ' left in the static heap\n');
+      return 0n;
+    case 1002: case 1003: // an mmap / the arena carved (tl0c/wasm.tl w_note): a its bytes, b what is left
+      if (trace2 && a >= 1048576n) {
+        const fr = (new Error().stack || '').split('\n').filter((l) => l.includes('wasm://') && !/wasm-function\[\d+\]/.test(l.split(' (')[0])).slice(0, 3).map((l) => l.trim().split(' ')[1]);
+        process.stderr.write('wasm: ' + (n === 1003n ? 'arena' : 'mmap') + ' ' + a + ' left ' + b + ' ' + fr.join(' < ') + '\n');
+      }
       return 0n;
     case 7: return 1n; // poll: ready
     case 13: case 14: case 35: case 72: return 0n; // sigaction, sigprocmask, nanosleep, fcntl

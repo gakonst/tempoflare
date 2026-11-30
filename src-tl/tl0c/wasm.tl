@@ -35,7 +35,8 @@
 // vcopy and vzero are memory.copy and memory.fill. In wasm-tf mode there
 // are no sys imports: only the functions the program declares with
 // @import("tf", "name") reach the host, and @export("name") exports a
-// function.
+// function. A wasm-tf module imports its memory as tf.memory (min = max,
+// TL_WASM_MEM) and exports it again as memory.
 
 const W_DATA_BASE = 65536;
 const W_MEM_DEF = 4294967296;
@@ -86,8 +87,8 @@ const WG_ARES = 6;
 const W_NG = 7;
 
 const W_NAMES_CAP = 64;
-// memory _start sys syscall6 argc argv rdtsc
-var w_names: [u8; W_NAMES_CAP] = "memory_startsyssyscall6argcargvrdtsc";
+// memory _start sys syscall6 argc argv rdtsc tf
+var w_names: [u8; W_NAMES_CAP] = "memory_startsyssyscall6argcargvrdtsctf";
 
 var w_tf: u64;          // 1: wasm-tf (no sys imports)
 var w_mem_mb: u64;      // TL_WASM_MEM, MiB (0: the default)
@@ -1673,6 +1674,27 @@ fn w_mapfill() -> u64 {
     return 0;
 }
 
+// The test host's pseudo-syscall k (1002 an mmap, 1003 the arena carved)
+// with local l's bytes and what is left of the heap: tests/wasm/run.mjs
+// lists them under TL_WASM_TRACE=2 (a static memory budget's ledger).
+fn w_note(k: u64, l: u64) -> u64 {
+    if w_tf {
+        return 0;
+    }
+    w_i64c(k);
+    w_lget(l);
+    w_gget(WG_HTOP);
+    w_gget(WG_HEAP);
+    wf_b(0x7d);
+    w_i64c(0);
+    w_i64c(0);
+    w_i64c(0);
+    w_i64c(0);
+    w_callf(WI_SYS6);
+    wf_b(0x1a);
+    return 0;
+}
+
 // The i32 on the stack: the heap cannot give local l's bytes, a trap;
 // first the test host's pseudo-syscall 1000 (len, what is left), which
 // tests/wasm/run.mjs reports under TL_WASM_TRACE=1.
@@ -1867,6 +1889,7 @@ fn w_helpers() -> u64 {
     w_nomem(0);
     w_lget(3);
     w_gset(WG_HEAP);
+    w_note(1002, 1);
     w_lget(2);
     w_hend(3);
     // arena(n): n rounded up to 8 (a carry traps); the arena carved at the
@@ -1911,6 +1934,7 @@ fn w_helpers() -> u64 {
     w_gset(WG_AP);
     w_lget(3);
     w_gset(WG_HTOP);
+    w_note(1003, 2);
     w_l2(3, 2, 0x7c);
     w_gset(WG_AE);
     wf_b(0x0b);
@@ -2262,8 +2286,13 @@ fn w_program() -> u64 {
         k = k + 1;
     }
     wm_sec(1);
-    // imports
-    ws_u(w_nsys + w_nimp);
+    // imports (wasm-tf: the memory too, tf.memory, which the host owns
+    // and re-instantiates into after a rollback: TEMPOFLARE.md)
+    let nmi = 0;
+    if w_tf {
+        nmi = 1;
+    }
+    ws_u(w_nsys + w_nimp + nmi);
     if w_tf == 0 {
         w_imp_sys(8, 7);
         w_imp_sys(4, 0);
@@ -2284,6 +2313,14 @@ fn w_program() -> u64 {
         }
         i = i + 1;
     }
+    if w_tf {
+        ws_name_lit(36, 2);
+        ws_name_lit(0, 6);
+        ws_b(2);
+        ws_b(1);
+        ws_u(w_msize >> 16);
+        ws_u(w_msize >> 16);
+    }
     wm_sec(2);
     // functions
     ws_u(W_NH + w_ndef);
@@ -2301,12 +2338,14 @@ fn w_program() -> u64 {
         i = i + 1;
     }
     wm_sec(3);
-    // memory: min = max
-    ws_u(1);
-    ws_b(1);
-    ws_u(w_msize >> 16);
-    ws_u(w_msize >> 16);
-    wm_sec(5);
+    // memory: min = max (wasm-tf imports it instead)
+    if w_tf == 0 {
+        ws_u(1);
+        ws_b(1);
+        ws_u(w_msize >> 16);
+        ws_u(w_msize >> 16);
+        wm_sec(5);
+    }
     // globals: depth, carry, heap, heap top, arena p, arena end, reserve
     ws_u(W_NG);
     let g = 0;

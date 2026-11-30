@@ -119,3 +119,61 @@ See "What is real" below, updated as each piece lands with the command that
 proves it.
 
 ## What is real
+
+### The wasm backend (branch wasm)
+
+`tlc build0 wasm` (`TL_TARGET=wasm scripts/build0.sh`) compiles a tl0
+program to a WebAssembly module instead of the x86-64 ELF:
+`src-tl/tl0c/wasm.tl` (a syntax-directed generator next to gen.tl, on the
+same front end, decls and safety checks; gen.tl's x86 code is also
+generated and discarded, so its @insns budgets and limits reject the same
+programs) and `src-tl/wasm/mod.tl` (the module writer). One memory, min ==
+max (4 GiB by default, `TL_WASM_MEM` MiB), globals at their gv_addr moved
+to 64 KiB, mmap and arena_alloc bump allocators that trap when the heap is
+exhausted (the arena is carved at first use: `TL_WASM_ARENA` MiB, default
+1 GiB); every check gen.tl emits traps the same way, except those the
+safety pass proved (`t0_pv`: + - * / % << >>, indexes, fuel counters,
+store8/shift arguments) and the depth count of depth-free functions;
+memarg offsets take constant field and array offsets. A trap is
+`unreachable`. `tlc build0 wasm-tf` writes the host ABI's shape:
+`@import("tf", "name")` functions become imports (their bodies are the x86
+build's stand-ins), `@export("name")` functions exports, and the memory is
+imported as `tf.memory` and exported again. `TL_WASM` is a const the
+compiler defines (0 on x86, 1 in wasm): the JIT and cpuid probes, the
+precompiles' JIT mode and the large lazy mappings choose their portable
+path or wasm size with it (`X - TL_WASM * (X - Y)` in a const, `if TL_WASM
+!= 0 { ... }` in code, which gen.tl folds away). A function's token count
+still changes, and gen.tl's inlining reads token counts, so an ELF can
+change where those guards were added (the full-state follower's code is 420
+bytes shorter; the statetest ELF is byte-identical, `cmp` below).
+
+| What | Command | Result |
+|---|---|---|
+| bootstrap | `sh scripts/bootstrap.sh` | seed == stage1 == stage2 (2,815,510 bytes) |
+| tl0 corpus, x86 vs wasm (stdout + exit code, rejects with the same message) | `bash tests/wasm/run.sh` (tests/tl0, tests/safety ok_*, tests/units ok_*) | 582 passed, 0 failed, 18 skipped (tests/wasm/skip.list: >4 GiB globals or arenas, call2/JIT, mprotect faults, fork, calldepth in x86-inlined bodies, load8(0)) |
+| EVM statetests under wasm | `WASM=1 bash tests/evm/run.sh` | Cancun 1219/1219 (x86: 1219/1219) |
+| Tempo vectors under wasm | `sh tests/wasm/t2.sh tempo` | TOTAL 231 0, wasm stdout == x86 stdout |
+| crypto drivers on their vector files, x86 vs wasm | `bash tests/wasm/crypto.sh` | 33 passed, 0 failed (keccak, sha256, sha512, ripemd160, blake2f, blake3, hmac, bn254, ed25519, x25519, p256, webauthn, secp256k1 ecrecover and sign, transcript, chacha20poly1305, hooks; bn254's JIT-vs-tl differential skipped) |
+| EIP-2537 vectors under wasm | `sh tests/crypto/eip2537/run.sh $PWD/tests/wasm/tlc.sh` | vectors=1413 pass 1413 fail 0 |
+| the host ABI's shape | `seed/tlc build0 wasm-tf < tests/wasm/tf_abi.tl` (with the file separator), `node tests/wasm/tf_abi.mjs core.wasm` | 14 passed (imports only module tf and tf.memory min == max, exports memory and tf_init/tf_in/tf_step/tf_out, an RPC and a TICK step) |
+| x86 unchanged where it must be | statetest built from HEAD~ and from this tree, `cmp` | identical |
+
+Speed (EVM opcode bench, `bash tests/wasm/bench.sh`, node 24, shared box,
+best of 2): see target/w/bench.txt's table in the result; before the
+proof-driven check removal `arith` was 23.31 ns/op on x86 and 99.12 on
+wasm (4.25x, ITERS=200000 RUNS=1).
+
+Not yet: the follower. The full-state follower
+(`STATE_FILES=full sh scripts/node-follow/build.sh $PWD/tests/wasm/tlc.sh
+out`) builds for wasm (2.06 MB module, 6,522 functions) and starts
+replaying a 4-block, 1,000-transaction synthetic chain
+(`BLOCKS=4 TXS=200 ACCOUNTS=2048 scripts/node-replay/synth.sh`, which the
+x86 follower replays with all_ok=4), but its static globals are 2,053.5 MiB
+(est., `node tests/wasm/globals.mjs <its files>`: pend_buf 512 MiB, inb
+256 MiB, tf_lbb, fl_raw and yf_buf 128 MiB each, ...) and its lazy
+mappings several GiB more; with the first sizes cut for wasm (follower
+input buffers, the trie pool, the state tables, journals and capture sets)
+it gets through snap_load's st_init and stops at sf_init with the 4 GiB
+heap exhausted (`TL_WASM_TRACE=2 node tests/wasm/run.mjs follow.wasm`
+lists every mapping of 1 MiB or more with its callers). The 120 MB
+follower needs the rest of that ledger sized for wasm and the paged store.

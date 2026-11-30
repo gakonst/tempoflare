@@ -77,13 +77,16 @@ const SF_NONE = 18446744073709551615;
 const SF_OV_MAX = 1024;
 const SF_REC = 240;           // kind, rec, before (nonce, exists, balance 32, code hash 32, commitment 32), after (same)
 const SF_SIDE = 112;          // one side of a record
-const SF_POOL = 4294967296;   // record pool bytes (mmap, touched as used)
-const SF_SET = 8388608;       // capture set cells (>= 2 * journal cap)
-const SF_SET_B = 67108864;    // 8 * SF_SET: bytes of one capture set buffer
+// record pool bytes (mmap, touched as used); 64 MiB in wasm's static
+// memory, and the capture sets 512Ki cells (2 * store/state.tl's
+// ST_J_CAP there): tl0c/parse.tl TL_WASM
+const SF_POOL = 4294967296 - TL_WASM * (4294967296 - 67108864);
+const SF_SET = 8388608 - TL_WASM * (8388608 - 524288);       // capture set cells (>= 2 * journal cap)
+const SF_SET_B = 8 * SF_SET;  // bytes of one capture set buffer
 const SF_SETS = 2;            // buffers (sf_set_epoch takes them in turn)
-const SF_SET2 = 16777216;     // SF_SETS * SF_SET: cells of each capture set mapping
-const SF_SET2_B = 134217728;  // 8 * SF_SET2: its bytes
-const SF_RECS = 17895697;     // SF_POOL / SF_REC: the records the pool holds
+const SF_SET2 = SF_SETS * SF_SET;  // cells of each capture set mapping
+const SF_SET2_B = 8 * SF_SET2;  // its bytes
+const SF_RECS = SF_POOL / SF_REC;  // the records the pool holds
 const SF_ITER = 1099511627776; // 2^40: the bound of loops over a file or a write set
 
 var sf_ready: u64;
@@ -1630,7 +1633,7 @@ fn state_dirty_drop() -> u64 {
 // length it replayed. sf_mlbad = 1 once an operation could not be logged
 // (a code change, or no room left): the workers no longer follow.
 const SF_MLE = 88;
-const SF_MLBUF = 268435456;   // the write set's scratch (mmap, touched as used)
+const SF_MLBUF = 268435456 - TL_WASM * (268435456 - 16777216);   // the write set's scratch (mmap, touched as used; 16 MiB in wasm)
 var sf_ml: u64;
 var sf_mlcap: u64;
 var sf_mlw: u64;

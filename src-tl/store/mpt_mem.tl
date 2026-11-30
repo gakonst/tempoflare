@@ -63,7 +63,8 @@ const MM_REC = 4100;
 // 8 GiB reserved (only touched pages cost memory): mainnet's state outgrew
 // 256 MiB near block 9,897,000, where state_root's compaction stopped
 // freeing enough and mm_alloc ran out (exit 80).
-const MM_POOL = 8589934592;
+// 256 MiB in wasm's static memory (tl0c/parse.tl TL_WASM)
+const MM_POOL = 8589934592 - TL_WASM * (8589934592 - 268435456);
 
 // the pool: mm_cap mapped bytes (a span global sized once, in mm_init)
 var mm_pool: u64;
@@ -75,7 +76,7 @@ var mm_hw: u64;        // the highest pool address ever allocated (zero above)
 // nothing) so a parallel build (store/state.tl st_compact_par) can leave
 // gaps between its workers' regions: mm_gap counts them, and the
 // compaction trigger (state_root) counts only the bytes in use.
-const MM_MAP = 17179869184;
+const MM_MAP = 2 * MM_POOL;
 var mm_mapv: u64;      // the mapping's size (0: MM_MAP; mm_set_pool)
 // The pool's mapping (twice its size), MM_MAP unless mm_set_pool changed it.
 @total fn mm_map() -> u64 {
@@ -164,6 +165,10 @@ world mpt_mem_os { spawn: mm_os_init, mm_madv; }
     syscall6(28, p, n, 14, 0, 0, 0);
     mprotect(img, 4096, 5);
     mm_pf_code = img;
+    if TL_WASM != 0 {
+        // wasm: no prefetch stubs (call2 has no wasm form)
+        mm_pf_code = 0;
+    }
     return p;
 }
 
