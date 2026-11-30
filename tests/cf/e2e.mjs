@@ -14,13 +14,16 @@
 //   replica    a Replica DO tails the diff log to the chain's state, and a
 //              second boots from a snapshot
 //   alarm      ticks advance
-//   restart    workerd stops and starts on the same state: everything is
-//              still there and the follower carries on
+//   restart    every wrangler dev process is SIGKILLed while the follower
+//              is mid-way, then starts on the same state: everything
+//              committed is there and the follower carries on to the same
+//              hash
+//   imports    worker.js imports cloudflare:workers and ./core.wasm only
 //
 //   node tests/cf/e2e.mjs            (PORT=8821 by default)
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { rmSync } from 'node:fs';
+import { rmSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fnvChain } from './toycore.mjs';
 
@@ -52,6 +55,7 @@ const up = createServer((req, res) => {
   if (n === 7 && h === 1) { res.writeHead(500); res.end('flaky'); return; } // the core must ask again
   const send = () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(block(n)); };
   if (n === 11 && h === 1) setTimeout(send, 1500); // slow: a TICK re-issues it, FETCHED repeats
+  else if (n > 20) setTimeout(send, 300); // slow enough to be killed mid-way
   else send();
 });
 await new Promise((r) => up.listen(0, '127.0.0.1', r));
@@ -75,12 +79,12 @@ async function start() {
   if (!log.includes('Ready on')) { console.log(log); throw new Error('wrangler dev did not start'); }
   return Date.now() - t0;
 }
-async function stop() {
+async function stop(sig = 'SIGTERM') {
   if (!dev) return;
   const d = dev;
   dev = null;
   const done = new Promise((r) => d.on('exit', r));
-  try { process.kill(-d.pid, 'SIGTERM'); } catch {}
+  try { process.kill(-d.pid, sig); } catch {}
   await Promise.race([done, sleep(5000)]);
   try { process.kill(-d.pid, 'SIGKILL'); } catch {}
   for (let i = 0; i < 50; i++) { // the port is free again
@@ -111,6 +115,10 @@ const hex = (v) => '0x' + BigInt(v).toString(16);
 const expectHash = (n) => hex(fnvChain(Array.from({ length: n }, (_, i) => block(i + 1))));
 
 try {
+  // worker.js imports cloudflare:workers and the core, nothing else
+  const src = readFileSync(root + 'host/worker.js', 'utf8');
+  const imps = [...src.matchAll(/^\s*import\s.*?from\s+'([^']+)'/gm)].map((m) => m[1]);
+  ok('imports', imps.join(',') === 'cloudflare:workers,./core.wasm' && !/\brequire\(|\bimport\(/.test(src), 'worker.js imports ' + imps.join(', '));
   rmSync(state, { recursive: true, force: true });
   console.log('e2e: wrangler dev up in ' + (await start()) + ' ms (port ' + PORT + ', upstream ' + upPort + ')');
 
@@ -167,10 +175,13 @@ try {
   const t2 = BigInt((await chainStatus()).ticks);
   ok('alarm', t2 > t1, 'ticks ' + t1 + ' -> ' + t2 + ' in 1.5 s');
 
-  // restart
-  const before = await chainStatus();
-  await stop();
+  // restart: SIGKILL every process of wrangler dev while the follower is
+  // mid-way to 30 (an eviction at any point of a step or its actions)
   limit = 30;
+  const mid = await until('height 23', async () => { const s = await chainStatus(); return BigInt(s.height) >= 23n && s; }, 15000);
+  const before = await chainStatus();
+  await stop('SIGKILL');
+  console.log('e2e: SIGKILL at height ' + mid.height);
   const ms = await start();
   const after = await chainStatus();
   ok('restart.state', after.count === before.count && BigInt(after.height) >= BigInt(before.height) && after.blob === before.blob, 'restarted in ' + ms + ' ms; count ' + after.count + ', height ' + before.height + ' -> ' + after.height);
