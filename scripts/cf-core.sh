@@ -18,5 +18,6 @@ for f in src-tl/cf/abi.tl src-tl/cf/toy.tl src-tl/cf/imports_wasm.tl; do
     cat "$root/$f"
     printf '\n\034'
 done > "$tmp"
+mkdir -p "$(dirname "$out")"
 TL_WASM_MEM=$mib "$TL0C" build0 wasm-tf < "$tmp" > "$out"
 echo "cf-core: $out $(wc -c < "$out") bytes, memory $mib MiB" >&2
