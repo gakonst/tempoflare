@@ -1234,9 +1234,9 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "commonware-codec"
-version = "2026.10.1"
+version = "2026.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dd58285cc5f71e5de77362022f44a90f81aa32151f4b78c49f9367bb659b3bd"
+checksum = "993232f361f6ab0e2c00e04b0221d0fc808cbb0516c688e25da631a7ce3fd863"
 dependencies = [
  "bytes",
  "cfg-if",
@@ -1244,6 +1244,7 @@ dependencies = [
  "commonware-macros",
  "paste",
  "rand_chacha 0.10.0",
+ "ruint",
  "thiserror",
 ]
 
@@ -1261,9 +1262,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-cryptography"
-version = "2026.10.0"
+version = "2026.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7194e724937c096915bc5dd0c2cb93b3d454b08eeafc08bfc43478aebbaac8e"
+checksum = "e1b7e974722aadd6f58d5aabe7c8305a5995e48bbfe9c73a3faabb09e6796398"
 dependencies = [
  "ahash",
  "anyhow",
@@ -1304,9 +1305,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-formatting"
-version = "2026.10.0"
+version = "2026.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76bc4db389a15178f935b4d2ef4d4d7c5ae9925631bd12c75e7c0f95e24f65d4"
+checksum = "f6a3f4b6392a6e1abd6cb078b9f28c6356e32b4c4391ffa62330bc0ce681fd25"
 dependencies = [
  "commonware-macros",
  "const-hex",
@@ -1337,9 +1338,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-math"
-version = "2026.10.0"
+version = "2026.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d8da6e07e300513da4012631f52c187ee3ae227024524fd5acd6f27d3b8b7c9"
+checksum = "eb5ec9aa65f4c53bb88d0035ba8f48b04d239355a42c83b83d7929e73ee9069c"
 dependencies = [
  "bytes",
  "commonware-codec",
@@ -1351,9 +1352,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-parallel"
-version = "2026.10.0"
+version = "2026.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c450e759557e4df7496c2e75a489ccb84f71d24787fdf545a45ac59ba2a6d487"
+checksum = "f7fbbf4570ed400a60074532273957ccb85fc2cf3de4ca24fca12d69cb8536e3"
 dependencies = [
  "cfg-if",
  "commonware-macros",
@@ -1365,9 +1366,9 @@ dependencies = [
 
 [[package]]
 name = "commonware-utils"
-version = "2026.10.0"
+version = "2026.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f120d56cb804ae358b30684b8b184940a098a43742ef87a3ebb00977f44dcf8a"
+checksum = "b3dbb55656f575517968506affcd2ba0e98f48e9bc1208a473bf2459e9f36c46"
 dependencies = [
  "ahash",
  "bytes",
@@ -5015,7 +5016,7 @@ dependencies = [
  "commonware-codec",
  "commonware-cryptography",
  "evm2",
- "k256 0.13.4",
+ "k256 0.14.0",
  "p256 0.14.0",
  "tempo-chainspec",
  "tempo-contracts",
