@@ -464,6 +464,21 @@ fn d_reopen(crash: u64) -> u64 {
     return 0;
 }
 
+// "C <block> <root>" after a commit (print 1), flushed: a run killed
+// later has every line of its commits out
+fn d_cline() -> u64 {
+    if d_print == 1 {
+        put('C');
+        put(' ');
+        put_num(cs_head_num);
+        put(' ');
+        d_hex32(bufaddr(cs_head_root));
+        put(10);
+        flush();
+    }
+    return 0;
+}
+
 // ---- one block ----
 
 fn d_block() -> u64 {
@@ -552,14 +567,7 @@ fn d_block() -> u64 {
         cs_commit();
         d_cpy(bufaddr(m_com), bufaddr(m_cur), MSZ);
         d_n[0] = d_n[0] + 1;
-        if d_print == 1 {
-            put('C');
-            put(' ');
-            put_num(cs_head_num);
-            put(' ');
-            d_hex32(bufaddr(cs_head_root));
-            put(10);
-        }
+        d_cline();
     } else if e < 70 {
         cs_abort();
         d_cpy(bufaddr(m_cur), bufaddr(m_com), MSZ);
@@ -583,11 +591,13 @@ fn d_block() -> u64 {
         } else {
             d_cpy(bufaddr(m_com), bufaddr(m_cur), MSZ);
             d_n[11] = d_n[11] + 1;
+            d_cline();
         }
     } else {
         d_check_root(14);
         cs_commit();
         d_cpy(bufaddr(m_com), bufaddr(m_cur), MSZ);
+        d_cline();
         d_reopen(0);
         d_n[0] = d_n[0] + 1;
         d_n[5] = d_n[5] + 1;
