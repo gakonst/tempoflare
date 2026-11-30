@@ -153,15 +153,30 @@ bytes shorter; the statetest ELF is byte-identical, `cmp` below).
 | tl0 corpus, x86 vs wasm (stdout + exit code, rejects with the same message) | `bash tests/wasm/run.sh` (tests/tl0, tests/safety ok_*, tests/units ok_*) | 582 passed, 0 failed, 18 skipped (tests/wasm/skip.list: >4 GiB globals or arenas, call2/JIT, mprotect faults, fork, calldepth in x86-inlined bodies, load8(0)) |
 | EVM statetests under wasm | `WASM=1 bash tests/evm/run.sh` | Cancun 1219/1219 (x86: 1219/1219) |
 | Tempo vectors under wasm | `sh tests/wasm/t2.sh tempo` | TOTAL 231 0, wasm stdout == x86 stdout |
-| crypto drivers on their vector files, x86 vs wasm | `bash tests/wasm/crypto.sh` | 33 passed, 0 failed (keccak, sha256, sha512, ripemd160, blake2f, blake3, hmac, bn254, ed25519, x25519, p256, webauthn, secp256k1 ecrecover and sign, transcript, chacha20poly1305, hooks; bn254's JIT-vs-tl differential skipped) |
+| crypto drivers on their vector files, x86 vs wasm | `bash tests/wasm/crypto.sh` | 32 passed, 0 failed (keccak, sha256, sha512, ripemd160, blake2f, blake3, hmac, bn254, ed25519, x25519, p256, webauthn, secp256k1 ecrecover and sign, transcript, chacha20poly1305, hooks; bn254's JIT-vs-tl differential skipped) |
 | EIP-2537 vectors under wasm | `sh tests/crypto/eip2537/run.sh $PWD/tests/wasm/tlc.sh` | vectors=1413 pass 1413 fail 0 |
 | the host ABI's shape | `seed/tlc build0 wasm-tf < tests/wasm/tf_abi.tl` (with the file separator), `node tests/wasm/tf_abi.mjs core.wasm` | 14 passed (imports only module tf and tf.memory min == max, exports memory and tf_init/tf_in/tf_step/tf_out, an RPC and a TICK step) |
 | x86 unchanged where it must be | statetest built from HEAD~ and from this tree, `cmp` | identical |
 
-Speed (EVM opcode bench, `bash tests/wasm/bench.sh`, node 24, shared box,
-best of 2): see target/w/bench.txt's table in the result; before the
-proof-driven check removal `arith` was 23.31 ns/op on x86 and 99.12 on
-wasm (4.25x, ITERS=200000 RUNS=1).
+Speed: the EVM opcode bench (src-tl/exec/drivers/bench.tl), `ITERS=300000
+RUNS=2 bash tests/wasm/bench.sh`, node 24 on the shared 5-core box with
+other jobs running (so x86 is slower than on a quiet box), ns/op:
+
+| bench | x86-64 | wasm | wasm/x86 |
+|---|---|---|---|
+| arith | 36.55 | 67.83 | 1.86 |
+| stack | 22.25 | 32.90 | 1.48 |
+| mem | 13.05 | 36.13 | 2.77 |
+| mul | 23.79 | 79.15 | 3.33 |
+| div | 22.71 | 45.89 | 2.02 |
+| kecc | 78.90 | 214.80 | 2.72 |
+| sload | 28.84 | 82.31 | 2.85 |
+
+Before the generator dropped the proven checks and folded offsets, arith
+was 99.12 ns/op on wasm against 23.31 on x86 (4.25x, ITERS=200000 RUNS=1,
+the same box); the two runs' x86 numbers differ by the box's load, so the
+ratio is the measure (4.25x to 1.86x on arith). mul is the widest gap:
+mulhi, adc and sbb are helper calls (no 64x64->128 multiply in wasm's MVP).
 
 Not yet: the follower. The full-state follower
 (`STATE_FILES=full sh scripts/node-follow/build.sh $PWD/tests/wasm/tlc.sh
