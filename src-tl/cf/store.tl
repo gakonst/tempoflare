@@ -2590,3 +2590,12 @@ fn cs_diff_apply(p: u64, n: u64) -> u64 {
     cs_commit();
     return 0;
 }
+
+// The bytes of the store's arrays as built (the 64 MiB budget,
+// cf/store_cfg.tl): caches, journal, lists, frames, the diff buffer.
+@total fn cs_mem_bytes() -> u64 {
+    let n = CS_AB + 8 * CS_AN + CS_SB + 8 * CS_SN + CS_NB + 8 * CS_NN;
+    n = n + CS_CHB + CS_CBB + 24 * CS_CN + CS_CBIG + CS_JRB;
+    n = n + 8 * CS_DA + 40 * CS_DS + 8 * CS_LLN + CS_FN * FRSZ + CS_DFB + 8192;
+    return n + 6528;            // the small buffers (paths, keys, rows, scratch)
+}

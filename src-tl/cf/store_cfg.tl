@@ -8,9 +8,11 @@
 //   slots      CS_SN 131,072 x 128 B        16.0 MiB  (+ tags 1 MiB)
 //   trie rows  CS_NN 16,384 x 1,240 B       19.4 MiB  (+ tags 0.125 MiB)
 //   code       CS_CN 128 x 32 KiB            4.0 MiB, one 1 MiB code buffer
-//   journal    CS_JRB                        8.0 MiB
-//   lists, sort scratch, trie frames          ~3.6 MiB
-//   total                                   ~60.4 MiB (est., the sum above)
+//   journal    CS_JRB                        6.0 MiB
+//   block diff CS_DFB                        4.0 MiB
+//   lists, sort scratch, trie frames          ~3.8 MiB
+//   total     65,522,752 B = 62.5 MiB (cf/store.tl cs_mem_bytes, printed
+//             by drivers/cf_store_dst.tl's "mem=" line)
 //
 // drivers/cf_store_dst.tl prints the sum of the store's arrays as built
 // ("cf_store mem bytes="). tests/cf_store/tiny_cfg.tl is the same file
@@ -33,7 +35,7 @@ const CS_CWAY = 8;
 const CS_CN = 128;               // CS_CSETS * CS_CWAY codes
 const CS_CHB = 4096;             // CS_CN * 32: their hashes
 const CS_CBB = 4194304;          // CS_CN * 32 KiB: their bytes
-const CS_JRB = 8388608;          // journal bytes (one block's undo records)
+const CS_JRB = 6291456;          // journal bytes (one block's undo records)
 const CS_DA = 16384;             // accounts one block may write (dirty list)
 const CS_DS = 65536;             // slots one block may write
 const CS_LLN = 131328;           // 2 * (CS_DS + 128): the trie build's leaf list

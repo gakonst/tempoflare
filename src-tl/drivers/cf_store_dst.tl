@@ -751,6 +751,12 @@ fn main() -> u64 {
     d_word(27);
     d_hex32(bufaddr(cs_head_root));
     put(10);
+    put('m');
+    put('e');
+    put('m');
+    put('=');
+    put_num(cs_mem_bytes());
+    put(10);
     flush();
     return 0;
 }
