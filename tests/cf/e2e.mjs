@@ -21,6 +21,11 @@
 //   imports    worker.js imports cloudflare:workers and ./core.wasm only
 //
 //   node tests/cf/e2e.mjs            (PORT=8821 by default)
+//   TF_CORE=core.wasm node tests/cf/e2e.mjs
+//
+// With TF_CORE (a tl0c-built src-tl/cf/toy.tl) the checks that need the JS
+// toy's extra methods (tf_count, the rollback canaries, tick counts) are
+// skipped; BLOB_GET is checked through the tl0 toy's own archive pointer.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { rmSync, readFileSync } from 'node:fs';
@@ -32,6 +37,8 @@ const PORT = Number(process.env.PORT || 8821);
 const state = root + 'target/cf/e2e-state';
 const app = root + 'target/cf/e2e-app';
 const base = 'http://127.0.0.1:' + PORT;
+const TL = !!process.env.TF_CORE; // a tl0 core, not tests/cf/toycore.mjs
+const skip = (name, why) => console.log('skip ' + name + '  ' + why);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0;
 const ok = (name, cond, detail = '') => {
@@ -68,7 +75,7 @@ async function start() {
   dev = spawn('sh', [root + 'scripts/cf-dev.sh'], {
     cwd: root,
     detached: true,
-    env: { ...process.env, PORT: String(PORT), TF_STATE: state, TF_APP: app, TF_CONFIG: 'up=http://127.0.0.1:' + upPort },
+    env: { ...process.env, PORT: String(PORT), TF_STATE: state, TF_APP: app, TF_CONFIG: 'up=http://127.0.0.1:' + upPort + '\nwindow=4\nperiod_ms=250' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -122,16 +129,23 @@ try {
   rmSync(state, { recursive: true, force: true });
   console.log('e2e: wrangler dev up in ' + (await start()) + ' ms (port ' + PORT + ', upstream ' + upPort + ')');
 
-  // rpc
-  const c1 = await call('tf_count');
-  const c2 = await call('tf_count');
-  ok('rpc', c1.json?.result === '0x1' && c2.json?.result === '0x2' && c1.src === 'chain', 'tf_count 0x1 then 0x2 via ' + c1.src);
+  if (TL) {
+    const u = await post('/', { jsonrpc: '2.0', id: 42, method: 'tf_unknown' });
+    const s = await call('tf_status', null, '/_tf/rpc');
+    ok('rpc', u.src === 'chain' && u.json?.id === 42 && u.json?.error?.code === -32601 && typeof s.json?.result?.height === 'string', 'unknown method answered by the core via ' + u.src + ', tf_status ' + JSON.stringify(s.json?.result));
+    skip('rollback', 'the tl0 toy has no canary methods (the DST covers rollback)');
+  } else {
+    // rpc
+    const c1 = await call('tf_count');
+    const c2 = await call('tf_count');
+    ok('rpc', c1.json?.result === '0x1' && c2.json?.result === '0x2' && c1.src === 'chain', 'tf_count 0x1 then 0x2 via ' + c1.src);
 
-  // rollback
-  const bad = [];
-  for (const m of ['tf_halt', 'tf_nosync', 'tf_late']) bad.push((await call(m)).status);
-  const c3 = await call('tf_count');
-  ok('rollback', bad.every((s) => s === 500) && c3.json?.result === '0x3', 'statuses ' + bad.join(',') + ', counter then 0x3 (not 0x3e8)');
+    // rollback
+    const bad = [];
+    for (const m of ['tf_halt', 'tf_nosync', 'tf_late']) bad.push((await call(m)).status);
+    const c3 = await call('tf_count');
+    ok('rollback', bad.every((s) => s === 500) && c3.json?.result === '0x3', 'statuses ' + bad.join(',') + ', counter then 0x3 (not 0x3e8)');
+  }
 
   // follow
   const t0 = Date.now();
@@ -148,10 +162,16 @@ try {
   ok('r2.blob', g.status === 200 && gb.equals(block(5)) && /immutable/.test(g.headers.get('cache-control') || ''), 'GET /blob/ ' + g.status + ' ' + gb.length + ' bytes');
 
   // blob_get
-  await call('tf_blob');
-  const want = hex((1n << 32n) | BigInt(block(1).length));
-  const sb = await until('blob', async () => { const s = await chainStatus(); return s.blob === want && s; }, 10000);
-  ok('blob_get', !!sb, 'BLOB event recorded ' + (sb ? sb.blob : 'nothing') + ' (found 1, ' + block(1).length + ' bytes)');
+  if (TL) {
+    // the tl0 toy reads its blocks back from R2 (BLOB_GET) and advances archived
+    const sa = await until('archived', async () => { const s = await chainStatus(); return s.archived === hex(20) && s; }, 15000);
+    ok('blob_get', !!sa, 'archived ' + (sa ? sa.archived : 'stuck') + ': every block read back from R2 with its bytes');
+  } else {
+    await call('tf_blob');
+    const want = hex((1n << 32n) | BigInt(block(1).length));
+    const sb = await until('blob', async () => { const s = await chainStatus(); return s.blob === want && s; }, 10000);
+    ok('blob_get', !!sb, 'BLOB event recorded ' + (sb ? sb.blob : 'nothing') + ' (found 1, ' + block(1).length + ' bytes)');
+  }
 
   // replica
   const sr = await until('replica', async () => {
@@ -170,10 +190,16 @@ try {
   ok('replica.snapshot', !!ss && st.snapshot === snap.seq, 'snapshot seq ' + snap.seq + ' (' + snap.bytes + ' bytes, ' + snap.parts + ' part), replica booted from it, applied to ' + st.applied);
 
   // alarm
-  const t1 = BigInt((await chainStatus()).ticks);
+  const a1 = (await (await fetch(base + '/_tf/stats')).json()).alarms;
   await sleep(1500);
-  const t2 = BigInt((await chainStatus()).ticks);
-  ok('alarm', t2 > t1, 'ticks ' + t1 + ' -> ' + t2 + ' in 1.5 s');
+  const a2 = (await (await fetch(base + '/_tf/stats')).json()).alarms;
+  if (TL) ok('alarm', a2 > a1, 'alarms run ' + a1 + ' -> ' + a2 + ' in 1.5 s');
+  else {
+    const t1 = BigInt((await chainStatus()).ticks);
+    await sleep(1500);
+    const t2 = BigInt((await chainStatus()).ticks);
+    ok('alarm', t2 > t1 && a2 > a1, 'ticks ' + t1 + ' -> ' + t2 + ' in 1.5 s, alarms ' + a1 + ' -> ' + a2);
+  }
 
   // restart: SIGKILL every process of wrangler dev while the follower is
   // mid-way to 30 (an eviction at any point of a step or its actions)
@@ -188,7 +214,7 @@ try {
   const g2 = await fetch(base + '/blob/' + encodeURIComponent('rpc/tf_getBlock/[5]'));
   ok('restart.r2', g2.status === 200 && Buffer.from(await g2.arrayBuffer()).equals(block(5)), 'R2 object survives');
   const s30 = await until('height 30', async () => { const s = await chainStatus(); return s.height === hex(30) && s; });
-  ok('restart.follow', s30 && s30.hash === expectHash(30) && BigInt(s30.ticks) > BigInt(before.ticks), 'height ' + s30?.height + ', hash matches, ticks ' + before.ticks + ' -> ' + s30?.ticks);
+  ok('restart.follow', s30 && s30.hash === expectHash(30) && (TL || BigInt(s30.ticks) > BigInt(before.ticks)), 'height ' + s30?.height + ', hash matches' + (TL ? '' : ', ticks ' + before.ticks + ' -> ' + s30?.ticks));
   const stats = await (await fetch(base + '/_tf/stats')).json();
   console.log('e2e: chain stats after restart ' + JSON.stringify(stats));
 } catch (e) {

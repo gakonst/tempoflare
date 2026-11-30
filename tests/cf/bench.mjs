@@ -108,6 +108,19 @@ async function perOp(name, mk, n) {
 const bench = (op, n, v) => ['/_tf/rpc', { jsonrpc: '2.0', id: 1, method: 'tf_bench', op, n, v }];
 const loop = (method) => (n) => ['/_tf/loop?n=' + n, { jsonrpc: '2.0', id: 1, method }];
 
+const loopTo = (method, path) => (n) => ['/_tf/loop?n=' + n, { jsonrpc: '2.0', id: 1, method }];
+if (process.env.TF_CORE) {
+  // a tl0c-built core: only what every core answers (tf_status)
+  console.log('bench: host/worker.js + ' + process.env.TF_CORE + ' under wrangler dev (local, not production)');
+  await start(1024);
+  try {
+    await perOp('step, tf_status (3 pg_get, JSON reply)', loopTo('tf_status'), 20000);
+    await perOp('step, unknown method (error reply)', loopTo('tf_unknown'), 20000);
+  } finally {
+    await stop();
+  }
+  process.exit(0);
+}
 console.log('bench: host/worker.js + toy core under wrangler dev (workerd, local DO SQLite, local R2); local is not production');
 await start(1024);
 try {
@@ -116,6 +129,7 @@ try {
   await perOp('raw SQLite upsert, no wasm, transactionSync each', (n) => ['/_tf/sqlbench?mode=each&n=' + n], 5000);
   await perOp('step, no-op (RPC event, REPLY)', loop('tf_noop'), 20000);
   await perOp('step, one pg_put + pg_sync (commit, diff)', loop('tf_count'), 2000);
+  await perOp('step, tf_status (5 pg_get, JSON reply)', loop('tf_status'), 20000);
   await perOp('now() from wasm', (n) => bench(3, n, 0), 1000000);
   const p32 = await perOp('pg_put 32 B in one transactionSync', (n) => bench(1, n, 32), 20000);
   await perOp('pg_get 32 B (hit) from wasm', (n) => bench(2, n, 20000), 200000);
