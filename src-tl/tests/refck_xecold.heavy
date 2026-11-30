@@ -1,0 +1,5 @@
+# longer bounds (TL_HEAVY=1): the full alphabet to depth 3, the small one
+# to depth 4, a 200,000-step walk with 4 r3 workers
+0 3
+0 4 0 2 1 2 2
+1 5 0 200000 4 4

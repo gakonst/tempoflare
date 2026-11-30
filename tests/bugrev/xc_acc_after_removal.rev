@@ -1,0 +1,16 @@
+# xe's cold tier stub over the in-memory store (src-tl/xe/xe_cold_mem.tl,
+# before cc292429): xc_put applied an ACC that follows an account group
+# whose ACH is zero (the account stays or becomes absent) as a commitment
+# write, and store/state.tl's commitment write re-created the removed
+# account as an empty leaf, so the root was wrong whenever a removal zeroed
+# a nonzero commitment (docs/engine/state_iface.md section 3: that ACC
+# carries the old commitment for an undo and applies nothing). The
+# refinement checker (src-tl/tests/refck_xecold.tl) rejects it at its first
+# removal of an account with a commitment: the account read back through
+# the cold tier exists where the reference's map has it absent.
+class=parity-semantics
+fix=cc292429
+file=xe/xe_cold_mem.tl
+edit='s/\n        let p = wsub\(i, 1\);\n        if xw_kind\(p\) == XsKind.ACh && xw_kid\(p\) == kid && xc_z32\(xc_vp\(p, old\)\) == 1 \{\n            return 1;\n        \}//'
+test='for f in $(cat src-tl/tests/refck_xecold.files); do cat "src-tl/$f"; printf "\n\034"; done > refck.src && "$TL0C" build0 < refck.src > refck && chmod +x refck && ./refck 0 2'
+want='refck_xecold: REJECT phase=[a-z]+ what=abs[.][a-z]+'

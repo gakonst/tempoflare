@@ -1,0 +1,9 @@
+# net/ecies.tl ei_mul ran the variable-time wNAF/GLV multiplication (k6_shamir) on the node's private key; the fix moved it to the constant-time ladder. cttaint (crypto/cttaint.tl) finds every function a declared
+# secret reaches and rejects the reintroduced form on its line.
+class=constant-time
+fix=11beed37
+file=net/ecies.tl
+edit='s/(\@trusted\("call into crypto\/secp256k1_ecdh.tl: the constant-time ladder"\) fn ei_mul\(k: u64, p: u64, out: u64\) -> u64 \{\n)    return ecdh_mul\(k, p, out\);\n/$1    sk_init();\n    let q = 0;\n    while q < 8 fuel 8 {\n        let o = k + 28 - 4 * q;\n        skf[EC_Z * 8 + q] = (load8(o) << 24) | (load8(o + 1) << 16) | (load8(o + 2) << 8) | load8(o + 3);\n        q = q + 1;\n    }\n    if ct_sk_iszero(EC_Z) == 1 || ct_sk_lt(EC_Z, SK_N) == 0 {\n        return 0;\n    }\n    if p == 0 {\n        ct_sk_copy(EC_R, SK_GX);\n        ct_sk_copy(EC_S, SK_GY);\n    } else {\n        q = 0;\n        while q < 8 fuel 8 {\n            let o = p + 28 - 4 * q;\n            skf[EC_R * 8 + q] = (load8(o) << 24) | (load8(o + 1) << 16) | (load8(o + 2) << 8) | load8(o + 3);\n            let o2 = o + 32;\n            skf[EC_S * 8 + q] = (load8(o2) << 24) | (load8(o2 + 1) << 16) | (load8(o2 + 2) << 8) | load8(o2 + 3);\n            q = q + 1;\n        }\n    }\n    ct_k6_from32(K6_RP, EC_R);\n    ct_k6_from32(K6_RP + 1, EC_S);\n    ct_k6_copy(K6_RP + 2, K6_ONE);\n    \/\/ wNAF + GLV Shamir on the secret scalar: variable time (the pre-11beed37 ei_mul)\n    if k6_shamir(SK_ZERO, EC_Z) == 1 {\n        return 0;\n    }\n    return ecdh_mul(k, p, out);\n/'
+ct=files:net_rlpx
+diag=': branch'
+at='ct_sk_iszero\(EC_Z\) == 1|k6_shamir\(SK_ZERO, EC_Z\) == 1'

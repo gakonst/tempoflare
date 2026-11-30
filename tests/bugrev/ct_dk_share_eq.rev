@@ -1,0 +1,8 @@
+# dk_take compared a resent dealing's share with the share it holds from that dealer with ep_eq, which returns at the first byte that differs, so the time it took followed how many leading bytes of our share the dealing matched. With the held shares declared secret (dk_priv_m's // ct-secret: return), cttaint (crypto/cttaint.tl) rejects the reintroduced form on its line.
+class=constant-time
+fix=2fbca997
+file=consensus/dkg.tl
+edit='s/dk_share_eq\(mem_sl\(m, n, sp, 32\), dk_priv_m\(\) \+ 32 \* d\)/ep_eq(mem_sl(m, n, sp, 32), dk_priv_m() + 32 * d, 32)/'
+ct=files:sx_validator
+diag=': pubfn'
+at='ep_eq\(mem_sl\(m, n, sp, 32\)'

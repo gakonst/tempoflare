@@ -1,0 +1,204 @@
+op transfer facts {
+    footprint depth 0: paused, invalid_recipient[to], may_send[sender], may_receive[to], reserved_recipient[to], balance[sender], balance[to];
+    algebra paused read;
+    algebra balance[sender] delta window amount;
+    algebra balance[to] delta;
+    cost sload 4, sstore 2, keccak 2;
+    width balance u128;
+}
+op transfer_with_memo facts {
+    footprint depth 0: paused, invalid_recipient[to], may_send[sender], may_receive[to], reserved_recipient[to], balance[sender], balance[to];
+    algebra paused read;
+    algebra balance[sender] delta window amount;
+    algebra balance[to] delta;
+    cost sload 4, sstore 2, keccak 2;
+    width balance u128;
+}
+op transfer_from facts {
+    footprint depth 0: paused, invalid_recipient[to], may_send[from], may_receive[to], allowance[from][sender], reserved_recipient[to], balance[from], balance[to];
+    algebra paused read;
+    algebra allowance[from][sender] exact;
+    algebra balance[from] delta window amount;
+    algebra balance[to] delta;
+    cost sload 7, sstore 3, keccak 4;
+    width balance u128;
+    width allowance u256;
+}
+op transfer_from_with_memo facts {
+    footprint depth 0: paused, invalid_recipient[to], may_send[from], may_receive[to], allowance[from][sender], reserved_recipient[to], balance[from], balance[to];
+    algebra paused read;
+    algebra allowance[from][sender] exact;
+    algebra balance[from] delta window amount;
+    algebra balance[to] delta;
+    cost sload 7, sstore 3, keccak 4;
+    width balance u128;
+    width allowance u256;
+}
+op approve facts {
+    footprint depth 0: allowance[sender][spender];
+    algebra allowance[sender][spender] exact;
+    cost sload 0, sstore 1, keccak 2;
+    width allowance u256;
+}
+op permit facts {
+    footprint depth 0: block_timestamp, permit_signature_ok, root_key_retired[owner], permit_nonces[owner], allowance[owner][spender];
+    algebra permit_nonces[owner] delta cap max_u256 - 1;
+    algebra allowance[owner][spender] exact;
+    cost sload 2, sstore 2, keccak 3;
+    width allowance u256;
+    width permit_nonces u256;
+}
+op mint facts {
+    footprint depth 0: roles[sender][ISSUER_ROLE], paused, invalid_recipient[to], may_mint_to[to], reserved_recipient[to], total_supply, supply_cap, balance[to];
+    algebra roles[sender][ISSUER_ROLE] read;
+    algebra paused read;
+    algebra total_supply delta cap max_u256 - amount, cap supply_cap - amount;
+    algebra supply_cap read;
+    algebra balance[to] delta;
+    cost sload 7, sstore 2, keccak 3;
+    width balance u128;
+    width total_supply u128;
+}
+op mint_with_memo facts {
+    footprint depth 0: roles[sender][ISSUER_ROLE], paused, invalid_recipient[to], may_mint_to[to], reserved_recipient[to], total_supply, supply_cap, balance[to];
+    algebra roles[sender][ISSUER_ROLE] read;
+    algebra paused read;
+    algebra total_supply delta cap max_u256 - amount, cap supply_cap - amount;
+    algebra supply_cap read;
+    algebra balance[to] delta;
+    cost sload 7, sstore 2, keccak 3;
+    width balance u128;
+    width total_supply u128;
+}
+op burn facts {
+    footprint depth 0: paused, roles[sender][ISSUER_ROLE], balance[sender], total_supply;
+    algebra paused read;
+    algebra roles[sender][ISSUER_ROLE] read;
+    algebra balance[sender] delta window amount;
+    algebra total_supply delta;
+    cost sload 5, sstore 2, keccak 3;
+    width balance u128;
+    width total_supply u128;
+}
+op burn_with_memo facts {
+    footprint depth 0: paused, roles[sender][ISSUER_ROLE], balance[sender], total_supply;
+    algebra paused read;
+    algebra roles[sender][ISSUER_ROLE] read;
+    algebra balance[sender] delta window amount;
+    algebra total_supply delta;
+    cost sload 5, sstore 2, keccak 3;
+    width balance u128;
+    width total_supply u128;
+}
+op burn_blocked facts {
+    footprint depth 0: paused, roles[sender][BURN_BLOCKED_ROLE], protected[from], may_send[from], balance[from], total_supply;
+    algebra paused read;
+    algebra roles[sender][BURN_BLOCKED_ROLE] read;
+    algebra balance[from] delta window amount;
+    algebra total_supply delta;
+    cost sload 5, sstore 2, keccak 3;
+    width balance u128;
+    width total_supply u128;
+}
+op burn_at facts {
+    footprint depth 0: paused, roles[sender][BURN_AT_ROLE], protected[from], balance[from], total_supply;
+    algebra paused read;
+    algebra roles[sender][BURN_AT_ROLE] read;
+    algebra balance[from] delta window amount;
+    algebra total_supply delta;
+    cost sload 5, sstore 2, keccak 3;
+    width balance u128;
+    width total_supply u128;
+}
+op set_supply_cap facts {
+    footprint depth 0: roles[sender][DEFAULT_ADMIN_ROLE], total_supply, supply_cap;
+    algebra roles[sender][DEFAULT_ADMIN_ROLE] read;
+    algebra total_supply read cap cap;
+    algebra supply_cap exact;
+    cost sload 2, sstore 1, keccak 2;
+    width supply_cap u128;
+}
+op pause facts {
+    footprint depth 0: roles[sender][PAUSE_ROLE], paused;
+    algebra roles[sender][PAUSE_ROLE] read;
+    algebra paused exact;
+    cost sload 1, sstore 1, keccak 2;
+}
+op unpause facts {
+    footprint depth 0: roles[sender][UNPAUSE_ROLE], paused;
+    algebra roles[sender][UNPAUSE_ROLE] read;
+    algebra paused exact;
+    cost sload 1, sstore 1, keccak 2;
+}
+op change_transfer_policy_id facts {
+    footprint depth 0: roles[sender][DEFAULT_ADMIN_ROLE], policy_exists[policy_id], transfer_policy_id;
+    algebra roles[sender][DEFAULT_ADMIN_ROLE] read;
+    algebra transfer_policy_id exact;
+    cost sload 1, sstore 1, keccak 2;
+    width transfer_policy_id u64;
+}
+op set_logo_uri facts {
+    footprint depth 0: roles[sender][DEFAULT_ADMIN_ROLE], logo_uri_too_long[uri], logo_uri_invalid[uri], logo_uri;
+    algebra roles[sender][DEFAULT_ADMIN_ROLE] read;
+    algebra logo_uri exact;
+    cost sload 1, sstore 1, keccak 2;
+}
+op set_next_quote_token facts {
+    footprint depth 0: roles[sender][DEFAULT_ADMIN_ROLE], valid_quote_token[token], next_quote_token;
+    algebra roles[sender][DEFAULT_ADMIN_ROLE] read;
+    algebra next_quote_token exact;
+    cost sload 1, sstore 1, keccak 2;
+}
+op complete_quote_token_update facts {
+    footprint depth 0: roles[sender][DEFAULT_ADMIN_ROLE], quote_update_cycles, next_quote_token, quote_token;
+    algebra roles[sender][DEFAULT_ADMIN_ROLE] read;
+    algebra next_quote_token read;
+    algebra quote_token exact;
+    cost sload 2, sstore 1, keccak 2;
+}
+op distribute_reward facts {
+    footprint depth 0;
+    cost sload 0, sstore 0, keccak 0;
+}
+op set_reward_recipient facts {
+    footprint depth 0;
+    cost sload 0, sstore 0, keccak 0;
+}
+op claim_rewards facts {
+    footprint depth 0: paused, may_send[TOKEN], may_receive[sender], reward_balance[sender], balance[TOKEN], balance[sender];
+    algebra paused read;
+    algebra reward_balance[sender] exact;
+    algebra balance[TOKEN] exact;
+    algebra balance[sender] exact;
+    cost sload 7, sstore 3, keccak 3;
+    width balance u128;
+    width reward_balance u256;
+}
+op grant_role facts {
+    footprint depth 1: role_admins[role], roles[sender][role_admins[role]], roles[account][role];
+    algebra role_admins[role] read;
+    algebra roles[sender][role_admins[role]] exact;
+    algebra roles[account][role] exact;
+    cost sload 2, sstore 1, keccak 5;
+}
+op revoke_role facts {
+    footprint depth 1: role_admins[role], roles[sender][role_admins[role]], roles[account][role];
+    algebra role_admins[role] read;
+    algebra roles[sender][role_admins[role]] exact;
+    algebra roles[account][role] exact;
+    cost sload 2, sstore 1, keccak 5;
+}
+op renounce_role facts {
+    footprint depth 0: roles[sender][role];
+    algebra roles[sender][role] exact;
+    cost sload 1, sstore 1, keccak 2;
+}
+op set_role_admin facts {
+    footprint depth 1: role_admins[role], roles[sender][role_admins[role]];
+    algebra role_admins[role] exact;
+    algebra roles[sender][role_admins[role]] read;
+    cost sload 2, sstore 1, keccak 3;
+}
+examples/tip20.tl: widths: balance u128, allowance u256, total_supply u128, supply_cap u128, transfer_policy_id u64, permit_nonces u256, reward_balance u256
+examples/tip20.tl: facts: 26 ops, 23 with every key a function of calldata (depth 0)
+examples/tip20.tl: (op, state) pairs: read 31, delta 17, order 0, exact 17

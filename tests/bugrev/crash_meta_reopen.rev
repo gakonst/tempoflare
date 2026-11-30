@@ -1,0 +1,14 @@
+# b1dd9c68 put back (as bugrev/v2_meta_reopen), caught by the crash-point
+# enumerator instead of the kill test: v2_load_chain read the superblock's
+# meta chain without setting v2_meta_pid, v2_meta_np and v2_meta_cs. A power
+# loss inside create, before the superblock that names the WAL id is
+# durable, leaves a datadir the recovering process (a fresh one, which never
+# merged) opens by writing that superblock, naming meta page 0, so its
+# clean close and reopen fail (store/drivers/v2_dst.tl mode E,
+# tests/store/crashmc.sh).
+class=out-of-order-state
+fix="b1dd9c68 (feat(store): v2 merges in a forked process)"
+file=store/v2.tl
+edit='s/    v2_meta_pid = pid;\n    v2_meta_np = np;\n    v2_meta_cs = cs;\n//'
+test='sh tests/store/crashmc.sh 1 6 2 1 0 1 3 64 0 0 6 1 3'
+want='crashmc FAIL point k=[0-9]+ .*kind=plain phase=create .*: reopen failed'

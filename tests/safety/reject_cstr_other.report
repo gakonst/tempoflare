@@ -1,0 +1,6 @@
+fn cmp line 6 cost 326 traps 5 unproven 0 raw 0 @total
+fn main line 16 cost 329 traps 4 unproven 1 raw 0 @total
+site 17 kind 17
+violation 65 line 17
+summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 9 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
+region: 2 raw sites and 2 additions proven, 3 call sites checked, 1 functions with requirements, 1 of 1 span arguments proven

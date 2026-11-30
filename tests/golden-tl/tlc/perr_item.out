@@ -1,0 +1,1 @@
+tests/tlc/perr_item.tl:2: error[syntax]: expected 'state', 'invariant' or 'op', found 'stat'

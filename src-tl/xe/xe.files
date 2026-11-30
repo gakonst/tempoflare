@@ -1,0 +1,54 @@
+# The xe files of a STATE_FILES=xe validator (node/sources.sh), one path
+# under src-tl per line, in link order: tl0c inlines a function only into
+# callers compiled after it. Comments and blank lines are skipped. A file
+# named *_glue.tl is the validator's glue (sources.sh XE_GLUE): linked
+# after node/val_glue.tl in place of node/val_glue_prop.tl, not into the
+# offline builder.
+# the kernel canaries' test-only seam (no-ops; the test builds link
+# src-tl/tests/xe_canary.tl in its place: node/sources.sh CANARIES=1)
+xe/xe_canary_none.tl
+xe/xe_rec.tl
+xe/xe_sys.tl
+xe/xe_mem.tl
+xe/xe_aix.tl
+xe/xe_st.tl
+xe/xe_cold_mem.tl
+xe/xe_ring.tl
+xe/xe_topo.tl
+# TL_XE=4's stage framework: what the leader publishes per block, the
+# stages' done words, the key-hash split (docs/engine/xe_shard_exec.md,
+# "Stage interface")
+xe/xe_stage.tl
+xe/xe_fe.tl
+# r3's provider over the in-memory store (xe/xe_r3p_mem.tl) links with r3
+# itself and its caller, store/state_r3.tl, in a STATE_FILES=full build
+# with FULL_R3=1 (node/sources.sh), which STATE_FILES=xe is; then
+#   xe/xe_r3.tl (the write set fed to r3 as WSR records; tests/xe_r3
+#                builds it today, src-tl/tests/xe_r3.files)
+xe/xe_seal.tl
+xe/xe_adm.tl
+xe/xe_seam_node.tl
+# general-tier footprints on the leader: admission keeps them (xe_adm.tl), the
+# leader interns them into the key table (xe_st.tl) before the pipeline runs
+# the general segment (xe_pipe.tl)
+xe/xe_fp.tl
+# the serial kernel in the offline builder (X-M1, docs/engine/xe_m1.md): on
+# with TL_XE=1 in a STATE_FILES=xe build of scripts/node-build/build.sh
+xe/xe_kern.tl
+xe/xe_idx.tl
+xe/xe_nst_c.tl
+xe/xe_nst.tl
+xe/xe_nb.tl
+xe/xe_shadow.tl
+xe/xe_src.tl
+xe/xe_pipe.tl
+# TL_XE=3: the pipeline's hot segment on the kernel over the slab's refs
+# (docs/engine/xe_x3.md)
+xe/xe_x3.tl
+# TL_XE=4: the leader only orders (docs/engine/xe_shard_exec.md); stage 1,
+# the sealer process: the hot segment's receipts and receipts root off L
+xe/xe_x4.tl
+# TL_XE_VERIFY=1: a peer's block's leading hot run on the kernel and the
+# cache kept across it (node/voter.tl vt_apply's xe_vfy_begin, xe_vfy_end)
+xe/xe_x3v.tl
+xe/xe_glue.tl

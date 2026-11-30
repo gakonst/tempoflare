@@ -1,0 +1,8 @@
+fn bump line 9 cost 4 traps 2 unproven 0 raw 0 @total
+fn count line 15 cost 85 traps 6 unproven 2 raw 0 @total
+fn main line 27 cost 88 traps 1 unproven 0 raw 0 @total
+site 20 kind 1
+site 25 kind 8
+violation 65 line 20
+violation 65 line 25
+summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 9 unproven 2 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 2 inferred 0 dropped 1

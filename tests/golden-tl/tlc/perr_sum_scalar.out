@@ -1,0 +1,1 @@
+tests/tlc/perr_sum_scalar.tl:3: error[type]: sum() needs a map, 's' is a scalar

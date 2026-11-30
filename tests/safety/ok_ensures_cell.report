@@ -1,0 +1,14 @@
+fn set_nonce line 13 cost 3 traps 2 unproven 0 raw 0 @total @pre
+fn get_nonce line 19 cost 2 traps 2 unproven 0 raw 0 @total @pre
+fn bump line 24 cost 7 traps 5 unproven 0 raw 0 halts 1 @total @pre
+fn bump_let line 34 cost 10 traps 9 unproven 0 raw 0 halts 1 @total @pre
+fn touch line 47 cost 4 traps 2 unproven 0 raw 0 @total
+fn keep line 55 cost 16 traps 3 unproven 0 raw 0 @total @pre
+fn main line 64 cost 52 traps 8 unproven 0 raw 0 @total
+summary fns 7 bounded 7 recursive 0 unbounded 0 bound_attr 0 total_attr 7 traps 31 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
+halt 27
+halt 37
+halts 2 fns 2
+ensures fns 5 returns 5 calls 5
+ensures cells 16 assumed 1
+modifies fns 1 reached 1

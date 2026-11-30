@@ -1,0 +1,10 @@
+fn t_alloc line 8 cost 3 traps 3 unproven 0 raw 0 alloc @total
+fn die line 12 cost 5 traps 1 unproven 0 raw 0 halts 1 @total
+fn init line 17 cost 7 traps 2 unproven 0 raw 0 @total
+fn tab line 22 cost 11 traps 3 unproven 1 raw 0 @total
+fn main line 27 cost 24 traps 1 unproven 0 raw 0 @total
+violation 65 line 23
+summary fns 5 bounded 5 recursive 0 unbounded 0 bound_attr 0 total_attr 5 traps 10 unproven 1 raw 0 alloc_fns 1 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
+halt 13
+halts 1 fns 1
+region: 1 raw sites and 0 additions proven, 0 call sites checked, 0 functions with requirements

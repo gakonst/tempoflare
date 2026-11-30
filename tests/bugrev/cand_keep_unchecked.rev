@@ -1,0 +1,15 @@
+# A failed keep still voted (node/pipe_glue.tl): ppc_keep appended our
+# proposal to JOURNAL.cand and fdatasync'd it, but returned 0 whether or not
+# the write or the fdatasync succeeded, and the glue dropped it and returned
+# ppc_voted(), so a proposal whose append failed went to the voter, which
+# journals its notarize vote for it: a restart could then hold a vote for a
+# block it cannot serve (the W3 restart, bugrev/cand_unkept_pipe). ppc_keep
+# now returns a PpcKept (1 kept, 0 not), and ppc_voted takes it with
+# @pre(k == 1): a glue that does not check the keep is 72.
+class=out-of-order-state
+fix="fix(node): decline a proposal JOURNAL.cand did not keep"
+file=node/pipe_glue.tl
+edit='s/    let k = ppc_keep\(out\);\n    if k != 1 \{\n        return 0;\n    \}\n    return ppc_voted\(k\);/    let k = ppc_keep(out);\n    return ppc_voted(k);/'
+build=validator_pipe
+expect=72
+at='return ppc_voted\(k\)'

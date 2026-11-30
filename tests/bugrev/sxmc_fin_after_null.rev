@@ -1,0 +1,13 @@
+# Planted (bugrev/sx_fin_after_null's bug, in a form that compiles): the
+# finalize token is given past our nullify (sx_open_f's nullify check
+# dropped) and the call site's own check is wrong too (sx_step_round's
+# nl == 0 dropped), so a node that nullified a view on its deadline still
+# votes finalize there once the view is notarized. The typestate case
+# stops the raw slot call (121); this one passes the compiler and the
+# model checker must reject it: rule F2 (no finalize after a nullify).
+class=out-of-order-state
+fix="planted (no past bug): the model checker over the real voter (sx_mc)"
+file=consensus/simplex.tl
+edit='s/sv_myfin\[s\] == 0 && \(sv_mynull\[s\] == 0 \|\| sx_mutant == SxMutant.FinAfterNull\)/sv_myfin[s] == 0/; s/if sv_certify\[s\] == 1 && nl == 0 && eq == 0 \{/if sv_certify[s] == 1 \&\& eq == 0 {/'
+test='sh scripts/sx_mc.sh "$TL0C" 2 0 0 0 0 0 0 1 3 0 22 99 1'
+want='code 12: a finalize vote the model does not journal'

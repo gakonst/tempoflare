@@ -1,0 +1,1 @@
+tests/tlc/perr_assign_bool.tl:3: error[type]: 'b' is a bool: assign true or false with =

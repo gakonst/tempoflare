@@ -1,0 +1,10 @@
+# The fast lanes' execution budget (tests/node/ft_budget/run.sh): the most
+# instructions:u a transaction the offline builder's execution may take
+# (exec_ins_tx: imp_execute less its roots, over all 11 blocks of 48,000
+# transfers, inputs signed with SIGNERS=2), per input. A max may only go down: a change that saves
+# instructions lowers its line (to its new figure + about 2%) in the same
+# change, with the figure and where it was measured.
+#
+# input budget  figure  measured
+expiring 44046 43182 main + span-length entry check and narrower taint of unbacked region facts, hosted Hand, AMD EPYC, Nov 30 2026 (main 2ec3a3c74: 43363)
+txg 46801 45883 main + span-length entry check and narrower taint of unbacked region facts, hosted Hand, AMD EPYC, Nov 30 2026 (main 2ec3a3c74: 46069)

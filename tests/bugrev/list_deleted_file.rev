@@ -1,0 +1,11 @@
+# fa968fa0: src-tl/tests/{aara,gens,hillclimb_facts,sugar}.files still
+# named gen.tl after 659e1809 deleted it, so those builds broke where no
+# one ran them. scripts/test.sh's lint/files (core group) checks every
+# path of every src-tl/tests/*.files list exists; putting gen.tl back into
+# aara.files fails it.
+class=harness
+fix="fa968fa0"
+file=tests/aara.files
+edit='s/^errs\.tl\n/errs.tl\ngen.tl\n/m'
+test='GROUP=core ONLY=lint/files bash scripts/test.sh'
+want='FAIL lint/files: .*aara.files:gen.tl'

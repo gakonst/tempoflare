@@ -1,0 +1,2 @@
+tests/lang3/flow_declassify_outside.tl:10: error[flow]: op `publish`: declassify outside a declassifier; only an op marked declassifier(ZONE) lowers a label
+tests/lang3/flow_declassify_outside.tl: rejected (1 error(s))

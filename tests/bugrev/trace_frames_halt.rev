@@ -1,0 +1,16 @@
+# A halt in place of an error. tr_enter (exec/trace.tl) stopped the process
+# (rt_fatal(91)) when one traced transaction opened its 262,145th call
+# frame, through debug_traceCall, trace_call or a replayed transaction's
+# trace: a loop of STATICCALLs to an account without code costs about 114
+# gas a frame, so a transaction under the 30M cap opens that many. Now the
+# frame and the frames inside it are dropped (tr_skip) and the trace answers
+# reth's response-size error (node/rpc_trace.tl trf_result). Here the halt
+# comes back. tr_enter is not @total, so the compile rule (224) does not see
+# it; the halt ratchet does (scripts/meter.sh --halts: one more input-facing
+# halt site).
+class=capacity
+fix="fix(exec) trace frames and account table, 2026-11-30"
+file=exec/trace.tl
+edit='s/        tr_fdrop = 1;\n        tr_over = 1;\n        if tr_skip < TR_MAXF \{\n            tr_skip = tr_skip \+ 1;\n        \}\n        return 0;/        rt_fatal(91);\n        return 0;/'
+test='sh scripts/meter.sh --halts-in src-tl/exec/trace.tl:tr_enter 3'
+want='tr_enter has [0-9]+ halt sites, more than 3'

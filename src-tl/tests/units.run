@@ -1,0 +1,114 @@
+# Units and sealed types (src-tl/tl0c/units.tl): past Tempo bugs as compile
+# errors. Each tests/units/reject_X.tl is the buggy shape and names in its
+# header the "tl0c: error N line L" build0 stops with (its .out); each
+# ok_X.tl is the fixed shape and builds (its "Runs: exit 0" was checked by
+# running the binary).
+!1 build0 < tests/units/reject_aa_chain_late.tl => tests/units/reject_aa_chain_late.out
+!1 build0 < tests/units/reject_auth_role.tl => tests/units/reject_auth_role.out
+!1 build0 < tests/units/reject_t20_unchecked.tl => tests/units/reject_t20_unchecked.out
+!1 build0 < tests/units/reject_body_unchecked.tl => tests/units/reject_body_unchecked.out
+!1 build0 < tests/units/reject_cert_unverified.tl => tests/units/reject_cert_unverified.out
+!1 build0 < tests/units/reject_body_catchup.tl => tests/units/reject_body_catchup.out
+!1 build0 < tests/units/reject_chain_fee.tl => tests/units/reject_chain_fee.out
+!1 build0 < tests/units/reject_keyid_forged.tl => tests/units/reject_keyid_forged.out
+!1 build0 < tests/units/reject_fee_args.tl => tests/units/reject_fee_args.out
+!1 build0 < tests/units/reject_intr_nonce_early.tl => tests/units/reject_intr_nonce_early.out
+!1 build0 < tests/units/reject_intr_total_unchecked.tl => tests/units/reject_intr_total_unchecked.out
+!1 build0 < tests/units/reject_packed_sstore.tl => tests/units/reject_packed_sstore.out
+!1 check0 < tests/units/reject_units_checked.tl => tests/units/reject_units_checked.out
+!1 build0 < tests/units/reject_chain_skipped.tl => tests/units/reject_chain_skipped.out
+!1 build0 < tests/units/reject_chain_unchecked.tl => tests/units/reject_chain_unchecked.out
+!1 build0 < tests/units/reject_tx_bypass.tl => tests/units/reject_tx_bypass.out
+!1 build0 < tests/units/reject_units_add.tl => tests/units/reject_units_add.out
+!1 build0 < tests/units/reject_units_arg.tl => tests/units/reject_units_arg.out
+!1 build0 < tests/units/reject_units_dup.tl => tests/units/reject_units_dup.out
+!1 build0 < tests/units/reject_units_millis.tl => tests/units/reject_units_millis.out
+!1 build0 < tests/units/reject_units_nonce_height.tl => tests/units/reject_units_nonce_height.out
+!1 build0 < tests/units/reject_units_return.tl => tests/units/reject_units_return.out
+!1 build0 < tests/units/reject_units_store.tl => tests/units/reject_units_store.out
+!1 build0 < tests/units/reject_sealed_param_reassigned.tl => tests/units/reject_sealed_param_reassigned.out
+!1 build0 < tests/units/reject_sealed_or_then.tl => tests/units/reject_sealed_or_then.out
+!1 build0 < tests/units/reject_pd_fork.tl => tests/units/reject_pd_fork.out
+!1 build0 < tests/units/reject_r3prod_fork.tl => tests/units/reject_r3prod_fork.out
+!1 build0 < tests/units/reject_fuel_range.tl => tests/units/reject_fuel_range.out
+!1 build0 < tests/units/reject_admok_unchecked.tl => tests/units/reject_admok_unchecked.out
+!1 build0 < tests/units/reject_sealed_okv_zero.tl => tests/units/reject_sealed_okv_zero.out
+!1 build0 < tests/units/reject_sealed_okv_unchecked.tl => tests/units/reject_sealed_okv_unchecked.out
+!1 build0 < tests/units/reject_sealed_okv_forged.tl => tests/units/reject_sealed_okv_forged.out
+!1 build0 < tests/units/reject_wrap_eq.tl => tests/units/reject_wrap_eq.out
+!1 build0 < tests/units/reject_wrap_ne_else.tl => tests/units/reject_wrap_ne_else.out
+!1 build0 < tests/units/reject_wrap_full.tl => tests/units/reject_wrap_full.out
+!1 build0 < tests/units/reject_wrap_arg.tl => tests/units/reject_wrap_arg.out
+!1 build0 < tests/units/reject_field_load.tl => tests/units/reject_field_load.out
+!1 build0 < tests/units/reject_field_store.tl => tests/units/reject_field_store.out
+!1 build0 < tests/units/reject_off_len.tl => tests/units/reject_off_len.out
+!1 build0 < tests/units/reject_wrap_order.tl => tests/units/reject_wrap_order.out
+build0 < tests/units/ok_aa_cert.tl
+build0 < tests/units/ok_auth_role.tl
+build0 < tests/units/ok_t20_checked.tl
+build0 < tests/units/ok_catchup.tl
+build0 < tests/units/ok_body.tl
+build0 < tests/units/ok_tx.tl
+build0 < tests/units/ok_intr_order.tl
+build0 < tests/units/ok_packed_store.tl
+build0 < tests/units/ok_sealed_param.tl
+build0 < tests/units/ok_sealed_or_guard.tl
+build0 < tests/units/ok_pd_fork.tl
+build0 < tests/units/ok_r3prod_fork.tl
+build0 < tests/units/ok_fuel_range.tl
+build0 < tests/units/ok_admok_ring.tl
+build0 < tests/units/ok_sealed_okv.tl
+check0 < tests/units/ok_admok_ring.tl => tests/units/ok_admok_ring.report
+build0 < tests/units/ok_wrap_eq.tl
+build0 < tests/units/ok_field.tl
+build0 < tests/units/ok_off_len.tl
+build0 < tests/units/ok_wrap_order.tl
+build0 < tests/units/ok_round_down.tl
+meter0 < tests/units/meter_names.tl => tests/units/meter_names.meter
+# Session types (src-tl/tl0c/session.tl, docs/TYPESTATE.md): protocol misuse as
+# compile errors. Each tests/session/reject_X.tl names in its header the
+# "tl0c: error N line L" build0 stops with (its .out); each ok_X.tl builds
+# (its "Runs: exit 0" was checked by running the binary).
+!1 build0 < tests/session/reject_double_exec.tl => tests/session/reject_double_exec.out
+!1 build0 < tests/session/reject_dropped.tl => tests/session/reject_dropped.out
+!1 build0 < tests/session/reject_outlives_exit.tl => tests/session/reject_outlives_exit.out
+!1 build0 < tests/session/reject_exec_unvalidated.tl => tests/session/reject_exec_unvalidated.out
+!1 build0 < tests/session/reject_forge.tl => tests/session/reject_forge.out
+!1 build0 < tests/session/reject_loop_consume.tl => tests/session/reject_loop_consume.out
+!1 build0 < tests/session/reject_malformed.tl => tests/session/reject_malformed.out
+!1 build0 < tests/session/reject_plain_copy.tl => tests/session/reject_plain_copy.out
+!1 build0 < tests/session/reject_some_paths.tl => tests/session/reject_some_paths.out
+!1 build0 < tests/session/reject_unbound.tl => tests/session/reject_unbound.out
+!1 build0 < tests/session/reject_unchecked.tl => tests/session/reject_unchecked.out
+!1 build0 < tests/session/reject_undeclared_op.tl => tests/session/reject_undeclared_op.out
+!1 build0 < tests/session/reject_use_consumes.tl => tests/session/reject_use_consumes.out
+!1 build0 < tests/session/reject_park_exit.tl => tests/session/reject_park_exit.out
+!1 build0 < tests/session/reject_park_drain.tl => tests/session/reject_park_drain.out
+!1 build0 < tests/session/reject_park_store.tl => tests/session/reject_park_store.out
+!1 build0 < tests/session/reject_park_caller.tl => tests/session/reject_park_caller.out
+!1 build0 < tests/session/reject_park_aend.tl => tests/session/reject_park_aend.out
+!1 build0 < tests/session/reject_park_callee.tl => tests/session/reject_park_callee.out
+!1 build0 < tests/session/reject_park_noout_store.tl => tests/session/reject_park_noout_store.out
+!1 build0 < tests/session/reject_park_noout_drain.tl => tests/session/reject_park_noout_drain.out
+!1 build0 < tests/session/reject_park_tail.tl => tests/session/reject_park_tail.out
+!1 build0 < tests/session/reject_park_two.tl => tests/session/reject_park_two.out
+!1 build0 < tests/session/reject_handshake_skip.tl => tests/session/reject_handshake_skip.out
+!1 build0 < tests/session/reject_handshake_drop.tl => tests/session/reject_handshake_drop.out
+!1 build0 < tests/session/reject_ret_live.tl => tests/session/reject_ret_live.out
+!1 build0 < tests/session/reject_else_past.tl => tests/session/reject_else_past.out
+build0 < tests/session/ok_flow.tl
+build0 < tests/session/ok_tx.tl
+build0 < tests/session/ok_outlives.tl
+build0 < tests/session/ok_park.tl
+build0 < tests/session/ok_park_caller.tl
+build0 < tests/session/ok_park_aend.tl
+build0 < tests/session/ok_park_callee.tl
+build0 < tests/session/ok_park_noout.tl
+build0 < tests/session/ok_park_tail.tl
+build0 < tests/session/ok_handshake.tl
+build0 < tests/session/ok_use_ret.tl
+build0 < tests/session/ok_else_checked.tl
+build0 < tests/session/ok_ghost_token.tl
+!1 build0 < tests/session/reject_ghost_token_closed.tl => tests/session/reject_ghost_token_closed.out
+!1 build0 < tests/session/reject_ghost_open_plain.tl => tests/session/reject_ghost_open_plain.out
+!1 build0 < tests/units/reject_fuel_nounit.tl => tests/units/reject_fuel_nounit.out

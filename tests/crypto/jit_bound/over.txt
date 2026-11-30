@@ -1,0 +1,1 @@
+jit bound: jit_keccak page decodes to 13 + 5797 * trips, over its declared 13 + 5796 * trips

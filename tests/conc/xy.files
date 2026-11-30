@@ -1,0 +1,18 @@
+# xe's sharded parallel kernel under the model checker (src-tl/tests/mc_xy.tl)
+rt.tl
+sys.tl
+store/lines.tl
+xe/xe_sys.tl
+xe/xe_mem.tl
+xe/xe_rec.tl
+!xe/xe_kern.tl
+!xe/xe_pool.tl
+!xe/xe_par.tl
+edit xe/xe_par.tl s/(    let s = 1;\n    while s < )np( && s < XY_PMAX fuel XY_PMAX \{\n        let cpu = s;)/${1}1$2/
+edit xe/xe_par.tl s/    xo_pin\(c0\);\n/\n/
+edit xe/xe_par.tl s/XO_PRIV \| XO_HUGETLB \| XO_POP/XO_PRIV/g
+edit xe/xe_par.tl s/xo_map\(XY_ARB \* np, XO_HUGETLB \| XO_POP\)/xo_map(XY_ARB * np, XO_NOTHP)/
+edit xe/xe_par.tl s/xo_map\(XY_DCB, XO_HUGETLB\)/xo_map(XY_DCB, XO_NOTHP)/
+edit xe/xe_par.tl s/xo_map\(XY_SLB \* np, 0\)/xo_map(XY_SLB * np, XO_NOTHP)/
+tests/mc.tl
+tests/mc_xy.tl

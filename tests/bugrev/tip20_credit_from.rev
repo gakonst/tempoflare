@@ -1,0 +1,9 @@
+# Planted (no past bug): the core transfer credits the sender instead of
+# the recipient. Supply is conserved (the debit and the credit cancel), so
+# only transfer's ensures (balance[to] == old(balance[to]) + amount when
+# from != to) rules it out.
+class=parity-semantics
+fix="this commit (tip20_core transfer ensures)"
+spec=examples/tip20_core.tl
+edit='s/    balance\[from\] -= amount;\n    balance\[to\] \+= amount;\n\}\n\nop mint/    balance[from] -= amount;\n    balance[from] += amount;\n}\n\nop mint/'
+diag='error[ensures]: op `transfer` may break `ensures balance[from] == old(balance[from]) - amount && balance[to] == old(balance[to]) + amount when from != to`'

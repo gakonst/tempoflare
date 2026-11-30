@@ -1,0 +1,14 @@
+# W3 (w3/store), the model checker's form of sealer_shared_regions (the
+# code retired with disk2; src-tl/tests/mc_model_v2r.tl is a model of it
+# from git history): the disk2 sealer forgot the node's root workers with
+# v2r_stop and started its own, but v2r_smap had mapped the job, output and
+# header regions once, MAP_SHARED, before the fork, so the sealer's round
+# and the node's wrote the same jobs. v2r_own (d70ae813) gives the sealer
+# regions of its own. Putting v2r_stop back makes tests/conc's v2r_own case
+# fail: the node and the sealer store the same job word.
+class=resource-lifecycle
+fix="w3/store (fix: the sealer's root workers get their own regions)"
+file=tests/mc_model_v2r.tl
+edit='s/    v2r_own\(\);/    v2r_stop();/'
+test='sh tests/conc/run.sh v2r_own'
+want='mc: error (race|writers|assert) tests/mc_model_v2r.tl:[0-9]+'

@@ -1,0 +1,1 @@
+tests/tlc/perr_ksum_op.tl:4: error[type]: sum(m[k]) is only allowed in an invariant

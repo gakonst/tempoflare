@@ -1,0 +1,6 @@
+#!/bin/sh
+# replay-bench: bench for scripts/verify/workload.sh runs of an EXP=1 file
+# (deferred signing): send gets --late-signing-spec WL_LATE_SPEC, so it signs
+# each transaction as it sends it; anything else goes to bench (WL_BENCH).
+if [ "${1:-}" = send ]; then exec "$WL_BENCH" "$@" --late-signing-spec "$WL_LATE_SPEC"; fi
+exec "$WL_BENCH" "$@"

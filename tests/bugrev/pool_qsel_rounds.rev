@@ -1,0 +1,13 @@
+# node/rpc_pool.tl pl_qsel (the quickselect pl_trim runs over a full
+# subpool's candidate keys) ran its outer loop under a fixed fuel 4096,
+# while the rounds a quickselect takes depend on the keys' order and are
+# bounded only by the candidate count (up to PL_N). pl_qsel is @total and
+# counts its rounds under the fuel, so a loop whose fuel may end before its
+# condition does is an unproven trap. Put back the uncounted loop.
+class=unbounded-cost
+fix="pl_qsel rounds (2026-11-28)"
+file=node/rpc_pool.tl
+edit='s/    while lo < hi && hi - lo > 1 && k > lo && k < hi && rounds < 4096 fuel 4096 \{/    while lo < hi \&\& hi - lo > 1 \&\& k > lo \&\& k < hi fuel 4096 {/'
+build=follow
+expect=65
+at='while lo < hi && hi - lo > 1 && k > lo && k < hi fuel 4096'

@@ -1,0 +1,1 @@
+tests/tlc/perr_declared.tl:3: error[name]: 's' is already declared

@@ -1,0 +1,12 @@
+# Planted (no past bug): imp_lanes_end's ratchet of the largest
+# non-payment lane gas stores half the block's figure, so the maximum can
+# go down. imp_lanes_end states
+# @ensures(imp_lane_np_gas_max >= old(imp_lane_np_gas_max)), which the max
+# ratchet "if v > g { g = v; }" proves: 130 at its first return.
+class=wrong-state-write
+fix="this commit (@ensures on imp_lanes_end's max ratchet)"
+file=node/import.tl
+edit='s/imp_lane_np_gas_max = imp_blk_np_gas;/imp_lane_np_gas_max = imp_blk_np_gas \/ 2;/'
+build=validator
+expect=130
+at='return ImpErr\.IncentiveGas;'

@@ -1,0 +1,4 @@
+# exec/drivers/createbench.tl, a hand-run bench (ENTRIES CREATES): a small
+# cache and a few creates, so the bench builds and runs; its timing is not
+# compared.
+1000 10

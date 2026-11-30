@@ -1,0 +1,1 @@
+tests/tlc/perr_lets_limit.tl:11: error[limit]: more than 8 let bindings

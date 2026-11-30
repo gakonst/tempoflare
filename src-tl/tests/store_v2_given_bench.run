@@ -1,0 +1,4 @@
+# store/drivers/v2_given_bench.tl, a hand-run bench (BLOCKS W K G [SIMMB
+# [W0 B0 [RECS]]]): a few small blocks over simdisk, so the bench builds and
+# runs; its timings are not compared.
+4 8 2 2

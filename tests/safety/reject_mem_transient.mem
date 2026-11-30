@@ -1,0 +1,7 @@
+mem bound 4198411587992 data 32 text 953 stack 8388608 arena 0 maps 4198403198399 files 0 sites 2 trusted_sys 0 call2 0 forks 0 trusted_once 0 trusted_grow 0 budget 1073741824
+mem init 8389593 arena 0 maps 0 files 0
+mem total 4198411587992
+mem site line 11 bytes unbounded kind maps
+mem tree 4198411587992 parent 4198411587992 children 0 causes 0
+mem tree form 4198411587992
+violation 212 line 11

@@ -1,0 +1,8 @@
+fn step line 16 cost 6 traps 1 unproven 0 raw 0 @total
+fn clamp line 26 cost 4 traps 1 unproven 0 raw 0 @total
+fn push line 35 cost 6 traps 3 unproven 0 raw 0 @total
+fn use_clamp line 44 cost 26 traps 6 unproven 0 raw 0 @total
+fn main line 53 cost 36 traps 1 unproven 0 raw 0 @total
+summary fns 5 bounded 5 recursive 0 unbounded 0 bound_attr 0 total_attr 5 traps 12 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 1 dropped 0
+ensures fns 3 returns 6 calls 4
+modifies fns 2 reached 2

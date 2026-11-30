@@ -1,0 +1,14 @@
+# disk3 under the xe seam (node/state_disk3.tl d3_scold, before landing):
+# a slot missing from the record table was taken as zero without a store
+# read when its account entry said absent or empty storage, but an account
+# xe holds (xe-owned) keeps the committed fields from before xe's first
+# write, so a slot of an account xe created and wrote, evicted and filled
+# again, read zero. Found by tests/node/state_disk3/xe.sh's evict-all runs
+# (TL_D3E_EVALL=1, which first made the seam's slots meet eviction). An
+# xe-owned account now sends its slot misses to the store.
+class=stale-read
+fix="xeseam, node/state_disk3.tl d3_scold (never landed)"
+file=node/state_disk3.tl
+edit='s/ \|\| v3t_xo_a\(a\) == 1\) \{/) {/'
+test='bash tests/node/state_disk3/xe.sh 2 300'
+want='FAIL evict-all seed [12]'

@@ -1,0 +1,10 @@
+op set_committee_members facts {
+    footprint depth 0: epoch, ids;
+    algebra epoch exact;
+    algebra ids exact;
+    cost sload 0, sstore 2, keccak 0;
+    width epoch u64;
+}
+examples/precompiles/current_committee.tl: widths: epoch u64
+examples/precompiles/current_committee.tl: facts: 1 ops, 1 with every key a function of calldata (depth 0)
+examples/precompiles/current_committee.tl: (op, state) pairs: read 0, delta 0, order 0, exact 2

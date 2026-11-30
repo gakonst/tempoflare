@@ -1,0 +1,12 @@
+# #654's recovery put back under the model checker: with no sibling-loss
+# break in imp_px_exec and imp_px_anydead blind to a window worker that
+# exited, the committer waits forever on owner A, which waits forever at
+# pax_bar for B's phase-1 word (B exited before storing it): every
+# participant spins, no shared word changes, the run passes MC_MAXD
+# (tests/conc's px_ahead_exit).
+class=resource-lifecycle
+fix="#654 (84af7b17)"
+file=node/import.tl
+edit='s/\n        \/\/ A live owner may be waiting at the phase-1 barrier for a dead sibling\.\n        if chk == 1 && imp_px_on == 2 && imp_px_state\(h\) == 0 && imp_px_anydead\(\) == 1 \{\n            break;\n        \}//; s/ \|\| \(imp_px_on == 2 && live < imp_px_nk\)//'
+test='CONC_LAX=1 sh tests/conc/run.sh px_ahead_exit'
+want='mc: error depth '

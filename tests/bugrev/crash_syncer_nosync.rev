@@ -1,0 +1,12 @@
+# Planted (v2w_canary 10 as an edit, no past bug): the WAL syncer's answer
+# taken without the sync, so a block is acknowledged before its record is
+# durable. The edit is in the simulated syncer (store/v2_wal_sim.tl
+# v2wd_sync_wait), the one simdisk runs; the real syncer is a forked
+# process over wal.v2 (store/v2_wal_file.tl), which the enumerator does
+# not run.
+class=out-of-order-state
+fix="planted: store/v2_wal_sim.tl v2wd_sync_wait"
+file=store/v2_wal_sim.tl
+edit='s/if v2w_canary == 10 \{/if v2w_canary != 10 {/'
+test='sh tests/store/crashmc.sh 1 6 2 1 0 1 3 64 0 0 6 1 3'
+want='crashmc FAIL point k=[0-9]+ .*phase=finalize blocks 1\.\.2 .*: recovered a block outside the range \(got 0\)'

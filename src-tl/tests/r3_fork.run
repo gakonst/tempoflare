@@ -1,0 +1,13 @@
+# r3's one producer (store/drivers/r3_fork.tl, docs/engine/r3.md "One
+# producer"): a child forked after r3 started halts at its publish (exit 100
+# in the child) and the parent's roots are those of a run without it.
+# R workers (0: inline), then the entry the child calls: 1 r3_slot,
+# 2 r3_acct, 3 r3_delacct, 4 r3_close, 5 r3_stop, 6 r3_kill_all, 7 r3_wsr
+# (the parent's first run on the write-set path).
+0 1
+1 4
+4 5
+4 6
+16 2
+0 7
+4 7

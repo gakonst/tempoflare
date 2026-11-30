@@ -1,0 +1,2 @@
+tests/aara/reject_len.tl:6: error[cost]: E172: op `f`: len(x) does not name a sized list or walk of the op
+tests/aara/reject_len.tl: rejected (1 error(s))

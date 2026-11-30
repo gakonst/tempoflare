@@ -1,0 +1,12 @@
+# tests/conc/fv.files with a request ring of 2 (D3E_FVN), so posts wait
+# for answers to be taken and slots are reused
+rt.tl
+store/lines.tl
+!node/state_disk3_xe.tl
+tests/mc.tl
+tests/mc_fv.tl
+edit node/state_disk3_xe.tl my %k=map{$_,1}qw(d3e_fvcp d3e_fvap d3e_fvq_at d3_fv_open d3_fv_post d3_fv_take d3_fv_stop d3_fv_sync d3_fv_serve d3_fv_loop); my($in,$o)=(0,""); for(split /^/m){ if(!$in && /^(?:\@\S.*?\s)?fn (\w+)\(/){ $in=$k{$1}?1:2 } elsif(!$in && /^session \w+/){ $in=1 } $o .= ($in==1 || (!$in && /^(?:const|var) /)) ? $_ : "\n"; $in=0 if $in && (/^\}/ || (/\bfn \w+\(.*\{.*\}\s*$/)); } $_=$o;
+edit node/state_disk3_xe.tl s/const D3E_FVN = 16384;/const D3E_FVN = 2;/
+edit node/state_disk3_xe.tl s/\bpf_r64\(([^,()]+(?:\(\))?), [^,]+, /load64($1 + /g
+edit node/state_disk3_xe.tl s/\bpf_w64\(([^,()]+(?:\(\))?), [^,]+, /store64($1 + /g
+edit node/state_disk3_xe.tl s/let o = v3t_own\(D3Site\.Fv\);/let o = 0;/

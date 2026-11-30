@@ -1,0 +1,31 @@
+op recover facts {
+    footprint depth 0: prim_ok[sig], prim_recovers[sig][hash], prim_signer[sig][hash], signer;
+    algebra signer exact;
+    cost sload 0, sstore 1, keccak 0;
+}
+op verify facts {
+    footprint depth 0: prim_ok[sig], prim_recovers[sig][hash], prim_signer[sig][hash], verdict;
+    algebra verdict exact;
+    cost sload 0, sstore 1, keccak 0;
+    width verdict u64;
+}
+op verify_keychain facts {
+    footprint depth 0: tempo_ok[sig], keychain[sig], legacy[sig], inner_primitive[sig], kc_recovers[sig][hash], verdict, user[sig], kc_key[sig][hash], retired[kc_key[sig][hash]], key_revoked[account][kc_key[sig][hash]], key_expiry[account][kc_key[sig][hash]], block_timestamp, key_sig_type[account][kc_key[sig][hash]], inner_type[sig];
+    algebra verdict exact;
+    algebra retired[kc_key[sig][hash]] read;
+    algebra key_revoked[account][kc_key[sig][hash]] read;
+    algebra key_expiry[account][kc_key[sig][hash]] read;
+    algebra key_sig_type[account][kc_key[sig][hash]] read;
+    cost sload 5, sstore 2, keccak 7;
+    width verdict u64;
+}
+op verify_keychain_admin facts {
+    footprint depth 0: tempo_ok[sig], keychain[sig], legacy[sig], inner_primitive[sig], kc_recovers[sig][hash], verdict, user[sig], kc_key[sig][hash], retired[kc_key[sig][hash]];
+    algebra verdict exact;
+    algebra retired[kc_key[sig][hash]] read;
+    cost sload 1, sstore 2, keccak 1;
+    width verdict u64;
+}
+examples/precompiles/signature_verifier.tl: widths: key_sig_type u64 (never written), key_expiry u64 (never written), verdict u64
+examples/precompiles/signature_verifier.tl: facts: 4 ops, 4 with every key a function of calldata (depth 0)
+examples/precompiles/signature_verifier.tl: (op, state) pairs: read 5, delta 0, order 0, exact 4

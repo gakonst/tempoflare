@@ -1,0 +1,14 @@
+mem bound 8455647 data 65568 text 1471 stack 8388608 arena 0 maps 0 files 0 sites 2 trusted_sys 0 call2 0 forks 2 trusted_once 0 trusted_grow 0
+mem init 8455647 arena 0 maps 0 files 0
+mem total 8455647
+mem child line 19 fn ward own 0 8191 total 8463838
+mem child line 32 fn respawn own 0 8191 total 8463838
+mem site line 13 bytes unbounded kind maps
+mem tree unbounded parent 8455647 children unbounded causes 3
+mem tree cow data 65568 stack 8388608 maps 0
+mem tree child line 19 fn ward x 1 arena 0 maps 8191 each 8462367
+mem tree child line 32 fn respawn x unbounded arena 0 maps 8191 each 8462367
+mem tree why line 42 fn main fork
+mem tree why line 19 fn ward leaves
+mem tree why line 32 fn respawn count
+mem tree form unbounded

@@ -1,0 +1,6 @@
+fn dtail line 9 cost 524322 traps 7 unproven 0 raw 0 @pre @trusted
+fn main line 23 cost 524325 traps 2 unproven 0 raw 0 @total
+violation 136 line 9
+summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 1 traps 9 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
+insns dtail line 9 ins 59 + 13 * n / 8 budget 60 + 3 * n / 2 cycles 19 + 5 * n / 8 top loop line 12 1703936, loop line 16 42
+insns budgets 1 over 1 unbounded 0 cost_assumed 0

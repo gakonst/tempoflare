@@ -1,0 +1,168 @@
+op initialize facts {
+    footprint depth 0: owner, is_init, cfg[V1_COUNT], cfg[SKIPPED];
+    algebra owner exact;
+    algebra is_init exact;
+    algebra cfg[V1_COUNT] exact;
+    algebra cfg[SKIPPED] exact;
+    cost sload 0, sstore 4, keccak 2;
+    width cfg u256;
+}
+op add_validator facts {
+    footprint depth 1: is_init, owner, pubkey_index[public_key], addr_active[validator], endpoint_error[ingress], ingress_holder[ingress], signature_error[public_key], validator_count, addr_index[validator], active_count, v_active_idx[validator_count], v_live[validator_count], v_pubkey[validator_count], v_ingress[validator_count], v_egress[validator_count], v_fee[validator_count];
+    algebra is_init read;
+    algebra owner read;
+    algebra pubkey_index[public_key] exact;
+    algebra addr_active[validator] exact;
+    algebra ingress_holder[ingress] exact;
+    algebra validator_count order;
+    algebra addr_index[validator] exact;
+    algebra active_count order;
+    algebra v_active_idx[validator_count] exact;
+    algebra v_live[validator_count] delta;
+    algebra v_pubkey[validator_count] exact;
+    algebra v_ingress[validator_count] exact;
+    algebra v_egress[validator_count] exact;
+    algebra v_fee[validator_count] exact;
+    cost sload 19, sstore 12, keccak 10;
+    width validator_count u64;
+    width active_count u64;
+    width v_active_idx u256;
+    width v_live u64;
+    width addr_index u64;
+    width pubkey_index u64;
+    width ingress_holder u64;
+}
+op transfer_ownership facts {
+    footprint depth 0: is_init, owner;
+    algebra is_init read;
+    algebra owner exact;
+    cost sload 2, sstore 1, keccak 0;
+}
+op set_network_identity_rotation_epoch facts {
+    footprint depth 0: is_init, owner, cfg[NEXT_EPOCH];
+    algebra is_init read;
+    algebra owner read;
+    algebra cfg[NEXT_EPOCH] exact;
+    cost sload 2, sstore 1, keccak 1;
+    width cfg u256;
+}
+op deactivate_validator facts {
+    footprint depth 1: validator_count, v_live[idx], addr_index[validator], owner, v_active_idx[idx], active_count, v_active_idx[moved], v_ingress[idx], ingress_holder[v_ingress[idx]], env[BLOCK_NUMBER], v_deactivated[idx], addr_active[validator];
+    algebra validator_count read window idx + 1;
+    algebra v_live[idx] delta window 1;
+    algebra addr_index[validator] read;
+    algebra owner read;
+    algebra v_active_idx[idx] exact;
+    algebra active_count order;
+    algebra v_active_idx[moved] exact;
+    algebra v_ingress[idx] read;
+    algebra ingress_holder[v_ingress[idx]] exact;
+    algebra v_deactivated[idx] exact;
+    algebra addr_active[validator] exact;
+    cost sload 11, sstore 7, keccak 8;
+    width active_count u64;
+    width v_active_idx u256;
+    width v_deactivated u256;
+    width v_live u64;
+    width ingress_holder u64;
+}
+op rotate_validator facts {
+    footprint depth 1: validator_count, v_live[idx], is_init, addr_index[validator], owner, pubkey_index[public_key], endpoint_error[ingress], ingress_holder[ingress], signature_error[public_key], v_ingress[idx], ingress_holder[v_ingress[idx]], env[BLOCK_NUMBER], v_deactivated[validator_count], v_pubkey[idx], pubkey_index[v_pubkey[idx]], v_egress[idx];
+    algebra validator_count order;
+    algebra v_live[idx] read window 1;
+    algebra is_init read;
+    algebra addr_index[validator] read;
+    algebra owner read;
+    algebra pubkey_index[public_key] exact;
+    algebra ingress_holder[ingress] exact;
+    algebra v_ingress[idx] exact;
+    algebra ingress_holder[v_ingress[idx]] exact;
+    algebra v_deactivated[validator_count] exact;
+    algebra v_pubkey[idx] exact;
+    algebra pubkey_index[v_pubkey[idx]] exact;
+    algebra v_egress[idx] exact;
+    cost sload 13, sstore 9, keccak 10;
+    width validator_count u64;
+    width v_deactivated u256;
+    width pubkey_index u64;
+    width ingress_holder u64;
+}
+op set_fee_recipient facts {
+    footprint depth 0: validator_count, v_live[idx], is_init, addr_index[validator], owner, v_fee[idx];
+    algebra validator_count read window idx + 1;
+    algebra v_live[idx] read window 1;
+    algebra is_init read;
+    algebra addr_index[validator] read;
+    algebra owner read;
+    algebra v_fee[idx] exact;
+    cost sload 5, sstore 1, keccak 3;
+}
+op set_ip_addresses facts {
+    footprint depth 1: validator_count, v_live[idx], is_init, addr_index[validator], owner, endpoint_error[ingress], ingress_holder[ingress], v_ingress[idx], ingress_holder[v_ingress[idx]], v_egress[idx];
+    algebra validator_count read window idx + 1;
+    algebra v_live[idx] read window 1;
+    algebra is_init read;
+    algebra addr_index[validator] read;
+    algebra owner read;
+    algebra ingress_holder[ingress] exact;
+    algebra v_ingress[idx] exact;
+    algebra ingress_holder[v_ingress[idx]] exact;
+    algebra v_egress[idx] exact;
+    cost sload 8, sstore 4, keccak 6;
+    width ingress_holder u64;
+}
+op transfer_validator_ownership facts {
+    footprint depth 0: validator_count, v_live[idx], is_init, addr_index[validator], owner, addr_active[new_address], addr_index[new_address], addr_active[validator];
+    algebra validator_count read window idx + 1;
+    algebra v_live[idx] read window 1;
+    algebra is_init read;
+    algebra addr_index[validator] exact;
+    algebra owner read;
+    algebra addr_active[new_address] exact;
+    algebra addr_index[new_address] exact;
+    algebra addr_active[validator] exact;
+    cost sload 6, sstore 4, keccak 5;
+    width addr_index u64;
+}
+op migrate_validator facts {
+    footprint depth 1: is_init, owner, v1_config[V1_COUNT], v1_is_owner[sender], cfg[SKIPPED], validator_count, v1_at[idx][validator], v1_record[idx][public_key], cfg[V1_COUNT], pubkey_index[public_key], addr_active[validator], v1_ingress_is[idx][ingress], ingress_holder[ingress], active_count, v_active_idx[validator_count], v_live[validator_count], env[BLOCK_NUMBER], v_deactivated[validator_count], v_pubkey[validator_count], v_ingress[validator_count], addr_index[validator];
+    algebra is_init read;
+    algebra owner exact;
+    algebra cfg[SKIPPED] order;
+    algebra validator_count order;
+    algebra cfg[V1_COUNT] exact;
+    algebra pubkey_index[public_key] exact;
+    algebra addr_active[validator] exact;
+    algebra ingress_holder[ingress] exact;
+    algebra active_count order;
+    algebra v_active_idx[validator_count] exact;
+    algebra v_live[validator_count] delta;
+    algebra v_deactivated[validator_count] exact;
+    algebra v_pubkey[validator_count] exact;
+    algebra v_ingress[validator_count] exact;
+    algebra addr_index[validator] exact;
+    cost sload 23, sstore 12, keccak 10;
+    width validator_count u64;
+    width active_count u64;
+    width v_active_idx u256;
+    width v_deactivated u256;
+    width v_live u64;
+    width addr_index u64;
+    width pubkey_index u64;
+    width ingress_holder u64;
+    width cfg u256;
+}
+op initialize_if_migrated facts {
+    footprint depth 0: is_init, owner, v1_config[V1_COUNT], v1_is_owner[sender], cfg[SKIPPED], validator_count, cfg[V1_COUNT], v1_config[V1_NEXT_DKG], cfg[NEXT_EPOCH];
+    algebra is_init exact;
+    algebra owner exact;
+    algebra cfg[SKIPPED] read;
+    algebra validator_count read window v1_config[V1_COUNT] - cfg[SKIPPED], window cfg[V1_COUNT] - cfg[SKIPPED];
+    algebra cfg[V1_COUNT] exact;
+    algebra cfg[NEXT_EPOCH] exact;
+    cost sload 9, sstore 4, keccak 3;
+    width cfg u256;
+}
+examples/precompiles/validator_config_v2.tl: widths: validator_count u64, active_count u64, v_active_idx u256, v_deactivated u256, v_live u64, addr_index u64, pubkey_index u64, ingress_holder u64, cfg u256
+examples/precompiles/validator_config_v2.tl: facts: 11 ops, 6 with every key a function of calldata (depth 0)
+examples/precompiles/validator_config_v2.tl: (op, state) pairs: read 29, delta 3, order 6, exact 43

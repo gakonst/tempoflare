@@ -1,0 +1,26 @@
+op increment_nonce facts {
+    footprint depth 0: nonces[account][nonce_key];
+    algebra nonces[account][nonce_key] delta cap 18446744073709551614;
+    cost sload 2, sstore 1, keccak 2;
+    width nonces u64;
+}
+op check_and_mark_expiring_nonce facts {
+    footprint depth 1: block_timestamp, pre_t11, expiring_nonce_seen[hash], expiring_nonce_ring_ptr, expiring_nonce_ring[expiring_nonce_ring_ptr], expiring_nonce_ring[idx], expiring_nonce_seen[expiring_nonce_ring[idx]];
+    algebra expiring_nonce_seen[hash] exact;
+    algebra expiring_nonce_ring_ptr order;
+    algebra expiring_nonce_ring[expiring_nonce_ring_ptr] exact;
+    algebra expiring_nonce_ring[idx] exact;
+    algebra expiring_nonce_seen[expiring_nonce_ring[idx]] exact;
+    cost sload 10, sstore 4, keccak 4;
+    width expiring_nonce_seen u256;
+    width expiring_nonce_ring_ptr u64;
+}
+op get_nonce facts {
+    footprint depth 0: nonces[account][nonce_key];
+    algebra nonces[account][nonce_key] read;
+    cost sload 1, sstore 0, keccak 2;
+    // ghost (a word of the module, not storage): nonce_out
+}
+examples/precompiles/nonce.tl: widths: nonces u64, expiring_nonce_seen u256, expiring_nonce_ring_ptr u64
+examples/precompiles/nonce.tl: facts: 3 ops, 2 with every key a function of calldata (depth 0)
+examples/precompiles/nonce.tl: (op, state) pairs: read 1, delta 1, order 1, exact 2

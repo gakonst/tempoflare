@@ -1,0 +1,3 @@
+tests/lang3/prop_ensures_path.tl:8: error[ensures]: op `bump` may break `ensures counter > old(counter)`
+    path: if fast == 1 -> else
+tests/lang3/prop_ensures_path.tl: rejected (1 error(s))

@@ -1,0 +1,12 @@
+# #654's fallback put back under the model checker: without imp_px_exec's
+# push after its wait loop, the transaction the committer gives up at the
+# sibling-loss break (header still pending, owner A live at the phase-1
+# barrier) has no pending fallback (imp_po), so A's later records would be
+# replayed trusted over reads of its own version of it
+# (src-tl/tests/mc_px.tl check 31, tests/conc's px_ahead_exit).
+class=resource-lifecycle
+fix="#654 (84af7b17)"
+file=node/import.tl
+edit='s/    if imp_px_on == 2 && st == 0 \{\n        \/\/ Any pending fallback may race a live worker, including a WAIT exit\n        \/\/ after sibling loss\. Resolve its eventual writes before later records\.\n        imp_po_push\(wadd\(imp_pa_g, k\)\);\n    \}\n//'
+test='CONC_LAX=1 sh tests/conc/run.sh px_ahead_exit'
+want='mc: error assert harness:0 p0 chek 31 '

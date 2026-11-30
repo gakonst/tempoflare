@@ -1,0 +1,12 @@
+# Planted (no past bug): ev_use checks only for an empty budget and takes
+# the charge with wsub, so a charge above the gas left wraps cf_gas to
+# almost 2^64 and the frame runs on gas it never had. ev_use states
+# @ensures(result <= 1 && cf_gas <= old(cf_gas)), so its return fails the
+# proof.
+class=out-of-order-state
+fix="this commit (@ensures on ev_use)"
+file=exec/evm.tl
+edit='s/    if cf_gas < g \{\n        return 0;\n    \}\n    cf_gas = cf_gas - g;\n/    if cf_gas == 0 {\n        return 0;\n    }\n    cf_gas = wsub(cf_gas, g);\n/'
+build=validator
+expect=130
+at='return 1;'

@@ -1,0 +1,1 @@
+tests/tlc/perr_assign_op.tl:3: error[syntax]: expected =, += or -=, found '=='

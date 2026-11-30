@@ -1,0 +1,2 @@
+tests/lang3/prop_completes_plus.tl:12: error[overflow]: op `h`: cannot prove `x + a` does not overflow u256 in `require a <= max_u256 - x else Overflow;`
+tests/lang3/prop_completes_plus.tl: rejected (1 error(s))

@@ -1,0 +1,3 @@
+tests/tlc/caps_key.tl:8: error[limit]: op `f`: a key reference exceeds the tl checker's bounds
+    aliasing: C0 != C1
+tests/tlc/caps_key.tl: rejected (1 error(s))

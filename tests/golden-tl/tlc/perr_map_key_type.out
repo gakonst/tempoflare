@@ -1,0 +1,1 @@
+tests/tlc/perr_map_key_type.tl:2: error[syntax]: expected 'address', 'bytes32' or 'u64', found 'u256'

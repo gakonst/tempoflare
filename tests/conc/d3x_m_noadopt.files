@@ -1,0 +1,25 @@
+# A planted bug: d3x_r3_settle forks the merge of the layers left but
+# does not wait for it (the d3x_mwait() after its v2m_start and d3x_mnote
+# gone, its line kept blank), so the new workers fork with it in flight.
+
+# disk3's stager (src-tl/node/state_disk3_stx.tl) and the forked merge it
+# adopts (src-tl/store/v2_merge.tl) under the model checker
+# (src-tl/tests/mc_d3x.tl). The real files do not link standalone (the
+# store), so each copy keeps only the functions the protocol runs, at their
+# own lines (every other line blanked: the harness always runs their
+# current text), and its control-page helpers inline (pf_r64 / pf_w64 on
+# the control page become the loads and stores they are, r3s_wait /
+# r3s_wake the futex calls), so the hooks name the caller's line. The
+# harness defines the rest: the store's layers, pages and superblock as a
+# model (one merge child, M), and r3's control page words.
+rt.tl
+store/lines.tl
+xe/xe_sys.tl
+!node/state_disk3_stx.tl
+edit node/state_disk3_stx.tl s/(            d3x_rc\(d3x_merge_fork\(\), 9\);\n            d3x_mnote\(\);\n)            d3x_mwait\(\);\n/$1\n/ or die
+edit node/state_disk3_stx.tl my %k=map{$_,1}qw(d3x_ringb d3x_merge_now d3x_merge_fork d3x_child d3x_mwait d3x_mnote d3x_adopt_pre d3xw_reap d3x_r3_fork d3x_r3_settle d3x_r3_request d3x_publish d3x_wait1 d3x_drain d3x_check d3x_fail d3x_rc d3x_er d3x_ew); my($in,$o)=(0,""); for(split /^/m){ if(!$in && /^(?:\@\S.*?\s)?fn (\w+)\(/){ $in=$k{$1}?1:2 } elsif(!$in && /^session (\w+)/){ $in=$k{$1}?1:2 } $o .= ($in==1 || (!$in && /^(?:const|var) /)) ? $_ : "\n"; $in=0 if $in && (/^\}/ || (/\bfn \w+\(.*\{.*\}\s*$/)); } $_=$o;
+edit node/state_disk3_stx.tl s/\bd3x_cbase\(\)/d3x_c/g; my $a = qr/(?:[^(),]++|\((?:[^()]++|\([^()]*\))*\))*/; s/\bpf_r64\(d3x_c, D3X_CRB, ($a)\)/load64(wadd(d3x_c, $1))/g; s/\bpf_w64\(d3x_c, D3X_CRB, ($a),/store64(wadd(d3x_c, $1),/g; s/\br3s_wait\(d3x_cwp\(($a)\),/xo_wait(wadd(d3x_c, $1),/g; s/\br3s_wake\(d3x_cwp\(($a)\)\)/xo_wake(wadd(d3x_c, $1), 2147483647)/g; s/\bd3x_cr\(($a)\)/load64(wadd(d3x_c, $1))/g; s/\bd3x_cw\(($a),/store64(wadd(d3x_c, $1),/g
+!store/v2_merge.tl
+edit store/v2_merge.tl my %k=map{$_,1}qw(v2m_start v2m_poll v2m_after v2m_exited v2m_reap v2m_park v2m_unpark v2m_kill v2m_abort v2m_stop); my($in,$o)=(0,""); for(split /^/m){ if(!$in && /^(?:\@\S.*?\s)?fn (\w+)\(/){ $in=$k{$1}?1:2 } elsif(!$in && /^session (\w+)/){ $in=$k{$1}?1:2 } $o .= ($in==1 || (!$in && /^(?:const|var) /)) ? $_ : "\n"; $in=0 if $in && (/^\}/ || (/\bfn \w+\(.*\{.*\}\s*$/)); } $_=$o;
+tests/mc.tl
+tests/mc_d3x.tl

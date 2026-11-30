@@ -1,0 +1,17 @@
+# d3rd (docs/BUGS.md), the model checker's form of
+# bugrev/v3t_miss_store_ahead: a forked reader's miss, answered from a store
+# view taken after its pin, kept when the TABLE's epoch is still the pinned
+# one. v2_finalize writes block E + 1 into the store before v3t_commit1
+# commits it, so in that window the view holds E + 1. tests/conc's v3_a
+# (src-tl/tests/mc_v3.tl: the owner's block writes B, which the reader
+# probed while it was not resident) finds the schedule: the reader pins 0
+# and misses B, the owner fills and writes B, raises the store's epoch,
+# finalizes block 1 into the store and buffers its commit; the reader's
+# view holds block 1 (B 17), v3t_rd_miss_ok reads the table's epoch, still
+# 0, and keeps it (check 2: the committed B at 0 is 7).
+class=stale-read
+fix="d3rd, store/v3_rt.tl v3t_rd_miss_ok (never landed)"
+file=store/v3_rt.tl
+edit='s/if v3t_r\(v3t_hd\(\), V3T_HDB, 8\) != ev \{/if v3t_r(v3t_hd(), V3T_HDB, 0) != ev {/'
+test='sh tests/conc/run.sh v3_a'
+want='mc: error assert harness:0 p1 chek 2 '

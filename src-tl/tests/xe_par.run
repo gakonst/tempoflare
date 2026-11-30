@@ -1,0 +1,10 @@
+# xe's sharded parallel kernel against its serial twin (src-tl/xe/xe_par.tl
+# on tests/xe_par.tl's generated blocks): 2,000 blocks, each on 1, 2, 3 and
+# 8 shards of one pool; exit 1 on a mismatch, 2 on a case that never
+# occurred.
+2000
+# Each mutant of the kernel must fail (exit 1): no recipient zero-balance
+# rule; inserts merged before evictions; no sender zero-balance rule.
+!1 2000 1
+!1 2000 2
+!1 2000 3

@@ -1,0 +1,9 @@
+# ct_ed_take_r copies the Ed25519 nonce only up to its last nonzero byte (a loop bound on the secret nonce). cttaint (crypto/cttaint.tl) finds every function a declared
+# secret reaches and rejects the reintroduced form on its line.
+class=constant-time
+fix=1acb0fbc
+file=crypto/ed25519.tl
+edit='s/(fn ct_ed_take_r\(\) -> u64 \{\n    ct_ed_sc_hash\(\);\n    let i = 0;\n    while i < 32 fuel 32 \{\n        ed_rb\[i\] = edsc_out\[i\];\n        ed_sb\[i\] = edsc_out\[i\];\n        i = i \+ 1;\n    \}\n)/$1    let top = 32;\n    while top > 1 && edsc_out[top - 1] == 0 fuel 31 {\n        top = top - 1;\n    }\n    i = 0;\n    while i < top fuel 32 {\n        ed_sb[i] = edsc_out[i];\n        i = i + 1;\n    }\n/'
+ct=files:crypto_ed25519
+diag=': loop'
+at='while top > 1 && edsc_out\[top - 1\] == 0'

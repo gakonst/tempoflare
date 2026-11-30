@@ -1,0 +1,12 @@
+# Planted (no past bug): np_lg_bw, the glue's scratch accessor, grows a
+# store to np_lg_mw, mint's window flag, so a store host that calls it
+# inside np_lg_mint's window would close the window early. np_lg_init
+# calls np_lg_bw and states @modifies without np_lg_mw, so the store is
+# 131 in np_lg_bw.
+class=out-of-order-state
+fix="this commit (@modifies on np_lg_init)"
+file=node/pc_tip20.tl
+edit='s/fn np_lg_bw\(\) -> u64 \{\n    return bufaddr\(np_lg_bb\);/fn np_lg_bw() -> u64 {\n    np_lg_mw = 0;\n    return bufaddr(np_lg_bb);/'
+build=validator
+expect=131
+at='np_lg_mw = 0;'

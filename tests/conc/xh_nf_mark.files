@@ -1,0 +1,10 @@
+# mc_xh with xh_mark's fence removed (a planted bug: a shard's done store
+# can sit in its store buffer while it reads L's asleep flag as 0, so L
+# sleeps on the old done value: a lost wake)
+rt.tl
+store/lines.tl
+xe/xe_sys.tl
+!xe/xe_pool.tl
+edit xe/xe_pool.tl s/(XH_S_DONE, step\);\n)    xo_fence\(\);\n/$1\n/
+tests/mc.tl
+tests/mc_xh.tl

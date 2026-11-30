@@ -1,0 +1,12 @@
+# Planted (no past bug): sb_store_load forks the stager (node/state_disk3_stx.tl
+# d3x_open, which owns the store from there) before the forked build child's
+# reader slot is reserved (node/state_disk3_kid.tl d3c_open), so the slot is
+# reserved by a parent that no longer owns the store. d3x_open is
+# @after(d3c_open).
+class=out-of-order-state
+fix="this commit (d3x_open @after(d3c_open))"
+file=node/state_disk3.tl
+edit='s/(    d3c_open\(\);\n)(.*?)(    d3x_open\(\);\n)/$3$1$2/s'
+build=validator_disk3
+expect=132
+at='d3x_open\(\)'

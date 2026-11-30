@@ -1,0 +1,11 @@
+# The parallel kernel (src-tl/xe/xe_par.tl xe_par_block on 1, 2, 3, 4 and 8
+# shards of one pool) against its serial twin and the sequential model
+# (src-tl/xe/xe_ref.tl) on xe_adv.tl's adversarial blocks, and its flags
+# against the model's conservative check: 2,000 blocks; exit 1 on a
+# mismatch, 2 on a case that never occurred.
+2000
+# Each mutant of the kernel must fail (exit 1): no recipient zero-balance
+# rule; inserts merged before evictions; no sender zero-balance rule.
+!1 500 1
+!1 500 2
+!1 500 3

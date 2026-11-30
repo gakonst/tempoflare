@@ -1,0 +1,12 @@
+tests/aara: AARA cost vectors (docs/HILLCLIMB.md, "Implemented: aara").
+
+ok_*.tl      tlc cost prints each op's vector; tlc check accepts the clause
+reject_*.tl  tlc cost and tlc check refuse the clause (error[cost]: E17x)
+golden/      their outputs, and tlc cost over examples/ (golden/examples)
+agree.py     check.tl's worst path vs the inferred ops over the goldens
+fuzz.py      random programs: bounds vs the interpreter's counted accesses
+fuzz.sh      builds tlc and a counting tlc, runs fuzz.py; "mutants" runs
+             the analysis mutants, each of which must be caught
+
+src-tl/tests/aara.run (and aara.heavy, TL_HEAVY=1) lists the golden runs;
+scripts/test.sh runs fuzz.sh and agree.py in the core group.

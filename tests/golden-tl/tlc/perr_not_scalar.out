@@ -1,0 +1,1 @@
+tests/tlc/perr_not_scalar.tl:3: error[type]: 'm' is not a scalar

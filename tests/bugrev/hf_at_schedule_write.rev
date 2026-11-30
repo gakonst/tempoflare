@@ -1,0 +1,11 @@
+# Planted (no past bug): imp_hf_at keeps the last timestamp it looked up in
+# the schedule's unused slot 0, a write to the fork schedule from a lookup
+# that must only read it. imp_hf_at's @modifies names only its one-entry
+# cache, so the store is 131.
+class=out-of-order-state
+fix="this commit (@modifies on imp_hf_at)"
+file=node/import.tl
+edit='s/    imp_hf_c_f = Hardfork\(f\);\n/    imp_hf_c_f = Hardfork(f);\n    imp_hf_ts[0] = ts;\n/'
+build=validator
+expect=131
+at='imp_hf_ts\[0\] = ts;'

@@ -1,0 +1,11 @@
+# mc_xh with xh_until's own fence removed (the waiter's, between raising
+# its asleep flag and reading the word again): it must still pass, since
+# the futex wait drains the store buffer and compares the word in memory
+# (which fence carries the no-lost-wake argument: the wakers')
+rt.tl
+store/lines.tl
+xe/xe_sys.tl
+!xe/xe_pool.tl
+edit xe/xe_pool.tl s/(            xh_wr\(slp, sv\);\n)            xo_fence\(\);\n/$1\n/
+tests/mc.tl
+tests/mc_xh.tl

@@ -1,0 +1,1 @@
+tests/tlc/perr_inv_keyed_ne.tl:3: error[syntax]: invariant 'i': != is not a linear invariant

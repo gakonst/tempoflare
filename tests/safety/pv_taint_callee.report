@@ -1,0 +1,7 @@
+fn fill line 11 cost 562949953421316 traps 5 unproven 0 raw 0 @total
+fn sum8 line 20 cost 1125899906842635 traps 5 unproven 0 raw 0 @total
+fn tcall line 31 cost 1125899906842638 traps 2 unproven 1 raw 0 @trusted
+fn main line 35 cost 1125899906842642 traps 1 unproven 0 raw 0 @total
+site 32 kind 19
+summary fns 4 bounded 4 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 13 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
+region: 2 raw sites and 2 additions proven, 2 call sites checked, 0 functions with requirements, 1 of 2 span arguments proven

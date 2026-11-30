@@ -1,0 +1,14 @@
+# A halt in place of a bound. pl_intrinsic (node/rpc_pool.tl) walked a
+# transaction's access list under a fixed 4,096-step budget, below the
+# counts a transaction inside the pool's size limit can carry, so such a
+# transaction ran the walk's fuel out and trapped (bugrev/pool_al_fuel).
+# Here the old walk comes back with a guard that stops the process past 4,096
+# items: the trap site is then proven, but the node still halts on the same
+# transaction. pl_intrinsic is @total, which forbids a halt (224).
+class=unbounded-cost
+fix="pl_intrinsic list walks (2026-11-28)"
+file=node/rpc_pool.tl
+edit='s/        while k < na && k < PL_MAXIN fuel PL_MAXIN \{/        if na > 4096 {\n            rt_fatal(99);\n        }\n        while k < na fuel 4096 {/'
+build=follow
+expect=224
+at='rt_fatal\(99\)'

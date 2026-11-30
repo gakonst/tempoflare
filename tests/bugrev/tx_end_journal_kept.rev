@@ -1,0 +1,12 @@
+# Planted (no past bug): sx_tx_end's dirty-list path ends the transaction
+# without emptying the journal (jr_n = 0), so the next transaction's
+# snapshots start past the last one's entries and a revert in it undoes
+# the previous transaction's committed changes. sx_tx_end states
+# @ensures(result == 0 && jr_n == 0), so that path's return fails the proof.
+class=out-of-order-state
+fix="this commit (@ensures on sx_tx_end)"
+file=exec/state.tl
+edit='s/        sx_tclear\(\);\n        jr_n = 0;\n        sx_sidx_due\(\);\n/        sx_tclear();\n        sx_sidx_due();\n/'
+build=validator
+expect=130
+at='return 0;'

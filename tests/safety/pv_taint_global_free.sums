@@ -1,0 +1,5 @@
+sum gload proven 1 trap 0
+sum give8 proven 1 trap 1
+sums proven 2 trap 1 region 2 entry 0
+loops proven 0 counter 0
+depth-free 6 of 6, r10 free 6

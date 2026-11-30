@@ -1,0 +1,15 @@
+# VOPR (drivers/vopr.tl: the real Simplex voter, four validators in one
+# process over world/sim.tl; docs/HILLCLIMB.md "Implemented: determinism").
+# 300 seeds of the protocol: no safety or liveness failure (about 2 s).
+swarm 1 300
+# A seed replayed in one process gives the same trace hash and steps.
+replay 7
+replay 174
+# Each planted bug is caught within 50 seeds (exit 0 when caught): the
+# voter's finalize after nullify, a dropped retransmit, a skipped fsync, the
+# voter's 2f quorum, the voter's lost journal.
+swarm 1 50 1
+swarm 1 50 2
+swarm 1 50 3
+swarm 1 100 4
+swarm 1 50 5

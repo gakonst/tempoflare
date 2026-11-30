@@ -1,0 +1,22 @@
+# disk3's xe seam (node/state_disk3_xe.tl, before bd7bd9d7), in part: an
+# account group without ACC took its commitment from elsewhere than zero
+# (the old rule was "ACC only when it changed", with a commitment map of
+# every account's commitment at r3's position, 2.68 GB, and the record
+# table's entry behind it). bd7bd9d7 made the rule "ACC whenever the
+# commitment is nonzero or changed, so no ACC means zero" and deleted the
+# map. Put back here: d3e_r3_one's fallback without the map, the
+# commitment of a group without ACC read from the account's record-table
+# entry (the old d3e_cc_get's second branch, which xc_block, d3_r3_range
+# and xc_undo all reach); the map itself is not restored. The entry holds
+# the committed commitment (xe-owned: from before xe's first write), so a
+# pending block that zeroes a nonzero commitment (with ACC, it changed)
+# and a block on it that writes the account again (no ACC: zero and
+# unchanged) streams the old commitment into r3. src-tl/tests/refck_d3xe
+# (from the base map, account 1 committed with commitment c1) rejects it
+# at the second block's root.
+class=parity-semantics
+fix="bd7bd9d7 (fix(disk3): the xe seam takes a group without ACC as commitment zero), in part"
+file=node/state_disk3_xe.tl
+edit='s/(        xs_cp32\(c, d3e_vp\(wadd\(i, 3\), old\)\);\n        t = 4;\n    \})\n/$1 else {\n        d3e_rt_aget(d3e_rt_acct(xk_addr(kid)), bufaddr(d3e_b));\n        xs_cp32(c, mpt_sl(bufaddr(d3e_b), 112, 80, 32));\n    }\n/'
+test='for f in $(cat src-tl/tests/refck_d3xe.files); do cat "src-tl/$f"; printf "\n\034"; done > rk.src && "$TL0C" build0 < rk.src > rk && chmod +x rk && ./rk 0 2 1 0 3 2 1 2 2 1'
+want='refck_d3xe: REJECT phase=apply what=root'

@@ -1,0 +1,381 @@
+# tests/conc/run.sh's cases: NAME HARNESS SHARDS ARGS (see run.sh);
+# !KIND first: a planted bug the checker must report as mc: error KIND.
+#
+# xe_ring (src-tl/xe/xe_ring.tl): pair N CAP POLLS OPT B PB RUNS TOUT CANARY
+xq_pair xq 2 pair 3 2 0 0 1 2
+xq_pair_batch xq 2 pair 4 2 0 0 2 2
+xq_pair_pb3 xq 4 pair 3 2 0 0 1 3
+xq_pair_poll xq 2 pair 3 2 1 0 1 2
+# XQ_O_NOFENCE rings lean on the futex backstop: with it (TOUT 2) every
+# run ends; without it a wake is lost
+xq_nofence xq 4 pair 3 2 0 1 1 2 1000000 2
+!deadlock xq_nofence_lost xq 1 pair 3 2 0 1 1 2 1000000 0
+# bar P G KIND STEP PB RUNS TOUT CANARY
+xq_bar_flat xq 2 bar 2 1 0 0 2
+xq_bar_central xq 2 bar 2 1 1 0 2
+xq_bar_step xq 2 bar 2 1 0 1 2
+xq_bar_step_central xq 2 bar 2 1 1 1 2
+xq_bar3_flat xq 4 bar 3 1 0 0 1
+xq_bar3_central xq 4 bar 3 1 1 0 1
+# arena N SIZE LEN PB RUNS TOUT CANARY
+xq_arena xq 2 arena 4 4096 1536 2
+# xe_ring's own canaries (xq_set_canary): 1 peek releases at once, 2 the
+# arena never pads, 3 the flat barrier skips the last participant
+!race xq_canary_peek xq 1 pair 3 2 0 0 1 2 1000000 0 1
+!crash xq_canary_pad xq 1 arena 4 4096 1536 2 1000000 0 2
+!assert xq_canary_bar xq 1 bar 2 1 0 0 2 1000000 0 3
+# xe_ring's fences removed (tests/conc/xq_m_*.files edit its copy): each
+# loses a wake
+!deadlock xq_mut_kick xq_m_kick 1 pair 3 2 0 0 1 2
+!deadlock xq_mut_arrive xq_m_arrive 1 bar 2 1 0 0 2
+!deadlock xq_mut_release xq_m_release 1 bar 2 1 1 0 2
+# xe_pool (src-tl/xe/xe_pool.tl), the shard pool's control page:
+# pool W R K A PB RUNS TOUT (src-tl/tests/mc_xh.tl). TOUT 0 throughout:
+# no wait relies on its 200 us timeout, so a lost wake deadlocks.
+xh_pool_w1 xh 4 pool 1 1 1 1 2
+xh_pool_w1_steps xh 4 pool 1 2 2 1 1
+xh_pool_w2 xh 4 pool 2 1 1 2 1
+xh_pool_w2_rounds xh 4 pool 2 2 2 2 1
+xh_pool_skip xh 4 pool 2 1 2 1 1
+# the waiter's fence in xh_until is not needed (the futex wait drains and
+# compares the word in memory); the wakers' fences are
+xh_until_nofence xh_nf_until 4 pool 2 1 1 2 1
+!deadlock xh_wake_nofence xh_nf_wake 1 pool 1 1 1 1 1
+!deadlock xh_mark_nofence xh_nf_mark 1 pool 2 1 1 2 1
+# fixed: a worker that dies mid-round halts L (XH_HALT, the crash these
+# expect): xh_alive polls the worker with wait4 each time one of L's
+# gather naps on its done word ends (it waited on that word for good:
+# TOUT 0 blocked, TOUT 2 napping forever). The nap's timeout is what
+# notices, so TOUT 1 (a wait times out when nothing else can move) or 2
+!crash xh_worker_death xh 1 pool 1 1 1 1 0 0 1 1
+!crash xh_worker_death_naps xh 1 pool 1 1 1 1 0 0 2 1
+!crash xh_worker_death_w2 xh 1 pool 2 1 1 2 1 0 1 2
+# xe_par (src-tl/xe/xe_par.tl) on the pool, one block of three transfers:
+# blk NP P W MUT PB RUNS TOUT NB (src-tl/tests/mc_xy.tl): the result
+# equals the serial kernel's (or the flag and the state before), is the
+# same in every schedule, and no data word races; NB 2 runs a second block
+# after the first (after L's serial fallback when the first is flagged)
+xy_w0_p2 xy 4 blk 2 2 0 0 1
+xy_w0_p1 xy 2 blk 2 1 0 0 1
+xy_w0_p3 xy 5 blk 3 3 0 0 1
+xy_w0_np3p2 xy 5 blk 3 2 0 0 1
+xy_w1_p2 xy 4 blk 2 2 1 0 1
+xy_w1_p3 xy 5 blk 3 3 1 0 1
+xy_w2_p2 xy 4 blk 2 2 2 0 1
+xy_w2_p3 xy 5 blk 3 3 2 0 1
+xy_w0_p1_pb2 xy 5 blk 2 1 0 0 2
+xy_two_w0_p2 xy 5 blk 2 2 0 0 1 0 0 2
+xy_two_w1_p2 xy 5 blk 2 2 1 0 1 0 0 2
+xy_two_w2_p2 xy 5 blk 2 2 2 0 1 0 0 2
+# tests/xe_par's mutants (xy_k_mut): 1 no recipient zero rule, 2 inserts
+# before evictions, 3 no sender zero rule: each differs from the serial run
+!assert xy_mut1 xy 1 blk 2 2 2 1 1
+!assert xy_mut2 xy 1 blk 3 3 0 2 1
+!assert xy_mut3 xy 1 blk 2 2 1 3 1
+# L releasing step 4 before its deferred B1 ops: they race the B2 inserts
+!race xy_def1_early xy_def1 1 blk 2 2 0 0 1
+!race xy_def1_early_p3 xy_def1 1 blk 3 3 0 0 1
+!deadlock xy_wake_nofence xy_nf_wake 1 blk 2 2 0 0 1
+
+# disk3's record table (src-tl/store/v3_rt.tl: one writer, forked readers
+# through each entry's seqlock word and the header's epochs; harness
+# src-tl/tests/mc_v3.tl):
+#   v3 MODE NB EVICT NR VAR PB RUNS TOUT CANARY
+# MODE a accounts, s slots and a destroy, l / m the lagging reader over
+# accounts / slots, x / y xe-owned entries (exact / lagging reader), f a
+# forked child of the owner, c the bulk operations' hooks; VAR bits: 1 the
+# stager's done epoch one block further (l, m, y) or the evicting child
+# (f), 2 the reader's index checks, 4 a probe limit of 1 cell (the
+# overflow). Every value a reader takes must be the committed state at the
+# epoch it pinned; every shared word has the owner as its one writer.
+v3_inst v3 1 c
+v3_a v3 4 a 1 0 1 0 2
+v3_a_evict v3 4 a 1 1 2 0 2
+v3_a_reuse v3 2 a 2 1 2 2 1
+v3_a_ovf v3 2 a 1 1 2 6 1
+v3_s v3 4 s 1 0 3 0 2
+v3_s_reuse v3 2 s 2 1 3 2 1
+v3_l_shift v3 4 l 1 0 2 0 2
+v3_l_evict v3 4 l 1 0 2 1 2
+v3_l_ovf v3 4 l 1 0 2 4 2
+v3_m v3 4 m 1 0 2 0 2
+v3_m2 v3 2 m 2 0 2 2 1
+v3_x v3 4 x 1 0 2 0 2
+v3_x2 v3 2 x 2 0 2 2 1
+v3_y v3 2 y 1 0 2 0 1
+v3_y_evict v3 2 y 1 0 2 1 1
+v3_fork v3 4 f 1 0 2 0 2
+# a fork site written later that evicts with its own token: v3t_own halts
+# it (exit 92) before its first write (tests/bugrev/mc_v3_own_write: with
+# the handle check gone, writers)
+!crash v3_fork_evict v3 1 f 1 0 2 1 1
+# v3_rt.tl's canaries (v3t_canary): 4 a reader ignores the seqlock, 5 it
+# trusts every miss, 7 a lagging reader ignores eviction's limit, 8 its
+# sequence, 9 the last committed wipe, 12 a reader trusts an xe-owned
+# entry, 13 a lagging reader answers one from a view behind its epoch, 16
+# probes skip the overflow
+!assert v3_canary_seqlock v3 1 a 1 0 1 0 1 0 0 4
+!assert v3_canary_miss v3 1 a 1 0 1 0 1 0 0 5
+!assert v3_canary_lim v3 2 l 1 0 2 1 2 0 0 7
+# (not caught since 6d57164e made the indexes bucketized cuckoo tables:
+# the harness explores no move or overflow there yet; back with its port)
+# !assert v3_canary_evseq v3 2 l 1 0 2 0 2 0 0 8
+!assert v3_canary_wipe v3 1 m 1 0 2 0 1 0 0 9
+!assert v3_canary_xo v3 1 x 1 0 2 0 1 0 0 12
+!assert v3_canary_xo_lag v3 1 y 1 0 2 0 1 0 0 13
+# (not caught since 6d57164e made the indexes bucketized cuckoo tables:
+# the harness explores no move or overflow there yet; back with its port)
+# !assert v3_canary_ovf v3 1 l 1 0 2 4 1 0 0 16
+# mutants (tests/conc/v3m_*.files): the epoch published before the
+# collapse, a change without the busy bit, the epoch before the last wipe's
+!assert v3m_pub v3m_pub 1 a 1 0 1 0 1
+!assert v3m_busy v3m_busy 1 a 1 0 1 0 1
+!assert v3m_wep v3m_wep 1 m 1 0 2 0 1
+# r3's rings, close session and root handoff (src-tl/store/r3.tl through
+# store/pages.tl and rlp.tl; src-tl/tests/mc_r3.tl):
+#   MODE R NA NS B SPIN PB RUNS TOUT SW SHOW NOORACLE
+# MODE 0 a producer and R workers, 1 plus a forked copy of the producer, 2
+# the copy calls r3_prod, 3 a warm-up first. The real code leans on its
+# futex timeouts for a full ring, so its cases run with TOUT 1 and r3fix
+# (tests/conc/r3fix.files: the fix proposed for it) with TOUT 0.
+r3_r1_pb2 r3 4 0 1 1 1 1 1 2 0 1 1
+r3_r1_b2 r3 4 0 1 1 0 2 1 1 0 1 1
+r3_r2 r3 4 0 2 0 0 1 1 1 0 1 1
+r3_fork_copy r3 4 1 1 1 1 1 1 1 0 1 1
+r3_warm r3 2 3 1 1 0 1 1 1 0 1 1
+r3fix_r1_pb2 r3fix 4 0 1 1 1 1 1 2 0 0 1
+r3fix_r1_b2 r3fix 4 0 1 1 0 2 1 1 0 0 1
+r3fix_r2 r3fix 4 0 2 0 0 1 1 1 0 0 1
+r3fix_r2_acct r3fix 4 0 2 2 1 1 1 1 0 0 1
+r3fix_warm r3fix 2 3 1 1 0 1 1 1 0 0 1
+r3fix_ring r3ringfix 4 0 1 1 3 1 1 1 0 0 1
+# the real code without timeouts: r3_stop's wait for C_GONE, which the
+# worker wakes, r3_wait_all's and r3_wait_p3's, which sleep on the value
+# their check read, and r3_warm_wait's, on a worker's warm-ups-done word
+# it wakes, need none
+r3_stop_gone r3 1 0 1 1 1 1 1 0 0 0 1
+r3_bar_wake r3 2 0 2 1 0 1 1 1 0 0 1
+r3_p3_wake r3 2 0 1 1 1 1 1 1 0 0 1
+r3_warm_wake r3 1 3 1 1 0 1 1 0 0 0 1
+# rings of 4 records: the producer spins on a full ring while the worker
+# naps on a head nobody woke (only its 1 ms timeout ends it)
+!depth r3_ring_nap r3ring 1 0 1 1 3 1 1 1 0 1 1
+# r3_prod halts a forked copy of the producer before it publishes (exit 100)
+!crash r3_fork_halt r3 1 2 1 1 0 1 1 0 0 1 1
+# planted bugs (tests/conc/r3m_*.files)
+!race r3m_nobar r3m_nobar 2 0 2 1 1 1 1 1 0 1 1
+!assert r3m_p3early r3m_p3early 2 0 1 1 0 1 1 2 0 1 1
+!race r3m_headearly r3m_headearly 2 0 1 1 1 1 1 2 0 1 1
+!deadlock r3m_nowake r3m_nowake 2 0 1 1 0 1 1 1 0 0 1
+!crash r3m_ringover r3m_ringover 1 0 1 1 3 1 1 1 0 0 1 0 1
+
+# xe_topo (src-tl/xe/xe_topo.tl, src-tl/tests/mc_xtopo.tl):
+#   MODE NS B N POLLS KIND PB RUNS TOUT DIE
+# the shard pool (L, two shards: xn_post/xn_wait1, the phase-A barrier, the stop)
+xn_pool xtopo 4 p 2 1 1 0 0 1
+xn_pool_central xtopo 4 p 2 1 1 0 1 1
+xn_pool_b2 xtopo 2 p 2 2 1 0 0 0
+xn_pool_b3_poll xtopo 2 p 2 3 1 1 0 0
+# the start gate (READY, GO), the stop and the supervisor (L and a cold role)
+xn_topo xtopo 4 t 2 0 0 0 0 2
+xn_topo_die_z xtopo 2 t 2 0 0 0 0 1 0 0 1
+xn_topo_die_l xtopo 2 t 2 0 0 0 0 1 0 0 2
+xn_topo_fail_z xtopo 2 t 2 0 0 0 0 1 0 0 3
+# the pool behind the supervisor; a shard, then L, dies inside block 1
+xn_full xtopo 2 f 2 0 0 0 0 0
+xn_full_die_s xtopo 2 f 2 1 1 0 0 0 0 0 1
+xn_full_die_l xtopo 2 f 2 1 1 0 0 0 0 0 2
+# planted: xn_post's fence gone, xn_post reading the wrong sleep flag, GO
+# never woken (check 9: every role asleep past GO), xn_died killing nobody
+!deadlock xn_post_nofence xtopo_nf_post 1 p 2 1 1 0 0 1
+!deadlock xn_post_flag xtopo_flag 1 p 2 1 1 0 0 0
+!assert xn_go_nowake xtopo_nogo 1 t 2 0 0 0 0 0
+!deadlock xn_died_nokill xtopo_nokill 1 t 2 0 0 0 0 0 0 0 2
+#
+# xe_stage (src-tl/xe/xe_stage.tl, src-tl/tests/mc_xstage.tl): E NP0 DROP PB RUNS TOUT
+# no timeouts (TOUT 0) but xsg_backstop's; three findings, fixed, each
+# case a must-fail one before: xsg_wait_free slept on L's own posted word,
+# which no stage wakes (only its 1 ms timeout ended the wait), and now
+# sleeps on the laggard's done word (xsg_lagw); xsg_wait_done slept on
+# whatever process 0's done word held after its check, so a done store in
+# between was slept through, and now sleeps on the laggard's word only
+# while the value it read is below the epoch; xsg_wait_free freed epoch
+# 1's slot after a drop of epoch 2 back to 1 (C_DROP >= old), and now
+# frees a slot early only for an epoch the drop abandoned (past C_DROPTO)
+xsg_backstop xstage 4 3 1 0 1 0 1
+xsg_wait_free xstage 1 3 1 0 0
+xsg_wait_done xstage 1 2 1 0 1
+xsg_drop xstage 1 3 1 1 0
+xsg_pb1 xstage 4 3 1 0 1
+xsg_np2 xstage 5 2 2 0 1
+xsg_drop_pb1 xstage 4 3 1 1 1
+# planted: xsg_done without its wake
+!deadlock xsg_done_nowake xstage_nowake 1 3 1 0 1
+#
+# xe_seal's root helper (src-tl/xe/xe_seal.tl xsl_, src-tl/tests/mc_xseal.tl):
+#   B N PB RUNS TOUT DIE
+xsl_pair xseal 2 2 2 1
+xsl_pair_pb2 xseal 4 2 2 2
+# the helper dies before it answers block 1 (or 2): the caller finds it
+# only through xsl_hwait's timeouts and wait4 poll (TOUT 1); without the
+# backstop it waits forever
+xsl_dies1 xseal 2 2 2 1 0 1 1
+xsl_dies2 xseal 2 2 2 1 0 1 2
+!deadlock xsl_dies_lost xseal 1 2 2 1 0 0 1
+# planted: the answer stored before the root, the answer never woken
+!race xsl_done_early xseal_early 1 2 2 1
+!deadlock xsl_nowake xseal_nowake 1 2 2 1
+# disk3's stager and r3's restart under it (src-tl/tests/mc_d3x.tl over the
+# real functions of node/state_disk3_stx.tl and store/v2_merge.tl):
+# NE RQ DR K CF PB RUNS TOUT. The stager's loop and d3x_r3_request lean on
+# their 100 ms and 1 ms naps (a lost wake each, below), so the cases on the
+# real code run with the backstop (TOUT 1)
+d3x_restart d3x 5 2 2 0 1 1 1 0 1
+d3x_restart_idle d3x 5 2 2 1 1 1 1 0 1
+d3x_restart2 d3x 5 3 5 1 1 1 1 0 1
+d3x_inline d3x 5 2 2 0 1 0 1 0 1
+d3x_k2 d3x 5 3 2 1 2 1 1 0 1
+# without the backstop: d3x_r3_request reads ACK again for its wait (the
+# answer between the two reads is slept through), and the stager loop
+# checks R3REQ, then sleeps on PUT, which the request does not change
+!deadlock d3x_ack_lost d3x 3 2 1 0 1 1 1 0 0
+!deadlock d3x_req_lost d3x_m_ackfix 3 2 2 1 1 1 1 0 0
+# both waits fixed (tests/conc/d3x_m_fix.files: ACK read once a wait, the stager
+# asleep on a bell PUT and R3REQ both ring): no backstop needed
+d3x_fixed d3x_m_fix 5 2 3 1 1 1 1 0 0
+d3x_fixed_busy d3x_m_fix 5 2 2 0 1 1 1 0 0
+# the corpus bug d3x_r3_merge_inflight (check 9: a merge in line beside the
+# one in flight) and a settle that forks the last merge without adopting it
+# (the stager's own d3x_fail 97: a layer left for the new workers)
+!assert d3x_merge_inflight d3x_m_inflight 3 2 2 0 1 1 1 0 1
+!assert d3x_settle_noadopt d3x_m_noadopt 3 3 5 0 2 1 1 0 1
+# disk3's verifier workers (src-tl/tests/mc_d3w.tl over the real d3w_*
+# functions of node/state_disk3_par.tl): S PB RUNS TOUT MUT. L hands a
+# worker a base (a stager ring segment and an export), then S: 0 nothing,
+# 1 a commit off its path, 2 one on it, 3 a cut and a rewrite of its
+# segment, 4 the stager ring wrapping over it, 5 the export ring wrapping
+# over its export, 6 its descriptor reused; a base the worker keeps holds
+# the hand's bytes (check 1) and a block d3w_end keeps read no later commit
+# (check 2)
+d3w_quiet d3w 1 0 2
+d3w_commit_off d3w 2 1 2
+d3w_commit_on d3w 1 2 2
+d3w_cut d3w 2 3 2
+d3w_wrap d3w 2 4 2
+d3w_xwrap d3w 3 5 2
+d3w_reuse d3w 2 6 2
+d3w_cut_pb3 d3w 4 3 3
+# planted (tests/conc/d3w_m_mut.files): d3w_live without the mark (1), d3w_held
+# without the cut (2), the ring's wrap (3) or the export's wrap (4) checks,
+# d3w_hand publishing XEND after the export (5), d3w_base checking before
+# its reads (6), d3w_cut lowering no hand's word (7)
+!assert d3w_m1 d3w_m_mut 1 1 2 0 0 1
+!assert d3w_m2 d3w_m_mut 1 3 2 0 0 2
+!assert d3w_m3 d3w_m_mut 1 4 2 0 0 3
+!assert d3w_m4 d3w_m_mut 1 5 2 0 0 4
+!assert d3w_m5 d3w_m_mut 2 5 2 0 0 5
+!assert d3w_m6 d3w_m_mut 1 4 2 0 0 6
+!assert d3w_m7 d3w_m_mut 1 3 2 0 0 7
+# disk2's root workers and the sealer (retired; a model from git history,
+# src-tl/tests/mc_model_v2r.tl): the node and its root worker, the sealer
+# forked from it and the sealer's worker, one root of N jobs each at once.
+# v2r OLD N PB RUNS TOUT SW SYNC (OLD 1: the sealer's v2r_stop before
+# d70ae813, its worker forked over the node's regions)
+v2r_own v2r 2 0 2 0 0 0 1
+!writers v2r_shared_writers v2r 1 1 2 0 0 0 1
+!race v2r_shared_race v2r 1 1 2 0 0 0 0
+!assert v2r_shared_root v2r 1 1 2 0 0 0 0 1
+# disk2's attach and the split mempool reader (retired; a model from git
+# history, src-tl/tests/mc_model_attach.tl): attach CANARY NA PB RUNS TOUT
+# SW SYNC (CANARY 4: in place, the attach before 5581bb9b)
+attach attach 4 0 2 2 0 0 1
+!race attach_inplace attach 1 4 2 2 0 0 1
+!assert attach_inplace_torn attach 1 4 2 1 0 0 1 1
+# the flip stored before the rooted fields; the reader re-reading the
+# entries' offset for every word it copies (tests/conc/attach_m_*.files)
+!race attach_m_flip attach_m_flip 1 0 2 2 0 0 1
+!assert attach_m_reload attach_m_reload 1 0 2 1 0 0 1
+# the xe fills' forked reader (src-tl/tests/mc_fv.tl over node/state_disk3_xe.tl):
+# fv N MID PB RUNS TOUT
+fv_pair fv 2 3 0 2 0 1
+fv_mid fv 2 3 1 2 0 1
+# every post and d3_fv_stop change the reader's futex word (D3E_FVC
+# 192), which d3_fv_loop reads before the stop flag and the head:
+# no wake is lost with the 2 ms timeout off (it was: the stop woke the head
+# word without changing it, so a reader that read the flag 0 and was about
+# to wait slept until the timeout)
+fv_stop fv 1 3 0 2 0 0
+fv_stop_mid fv 2 3 1 2 0 0
+fv_stop_n4 fv 2 4 1 2 0 0
+# the request ring of 2: posts wait for answers taken, slots reused
+fv_wrap fv_m_wrap 2 3 1 2 0 1
+# the block store's forked writer (src-tl/tests/mc_bs.tl over net/bstore.tl):
+# bs N BL MID PB RUNS TOUT
+bs_pair bs 4 3 8 0 2 0 1
+bs_mid bs 4 3 8 1 2 0 1
+# bs_wstop stores STOP and wakes HEAD, which it leaves as it is: a writer
+# that read STOP 0 and is about to wait sleeps until its 1 ms timeout
+# (bs_pair and bs_mid pass only with that backstop)
+!deadlock bs_stop_lost bs 1 2 8 0 1 0 0
+# a ring of three 128-byte entries: a skip entry and a reused slot
+bs_wrap bs_m_wrap 4 4 8 0 2 0 1
+# a proposed fix (tests/conc/bs_m_fix.files): every put and the stop change
+# the writer's futex word; no timeout needed
+bsfix_pair bs_m_fix 4 3 8 0 2 0 0
+bsfix_mid bs_m_fix 4 3 8 1 2 0 0
+# the publish order broken (tests/conc/*_m_order.files edit the copy): the
+# head stored before what it publishes is a race
+!race fv_mut_order fv_m_order 2 2 0 2 0 1
+!race bs_mut_order bs_m_order 2 2 8 0 2 0 1
+# TL_PAR / TL_PARX workers and the warm-build mailbox (src-tl/node/import.tl,
+# src-tl/exec/par_ahead.tl in the follower build: src-tl/tests/mc_px.tl,
+# tests/conc/px.files). Futex waits with a timeout (imp_px_nap's
+# PX_NAP_NS) need TOUT 1: a nap nobody wakes ends by it, as it does live.
+# par NW N DIE AT AFF WORK PB RUNS TOUT CAN
+px_nap px 4 par 1 1 0 1 1 10 2 0 1
+px_two px 2 par 2 1 0 1 1 0 1 0 1
+px_dead px 2 par 2 3 2 1 1 0 1 0 1
+px_dead_pub px 4 par 2 2 2 2 1 0 1 0 1
+# the publish/nap handshake is an unfenced store-then-load pair on both
+# sides: without the timeout a wake is lost (imp_px_pub reads the wake word
+# before imp_px_nap's store reaches memory, imp_px_nap reads the state
+# before imp_px_pub's does); with imp_px_pub's fence (canary 2, the
+# proposed fix) none is, timeout or not
+!deadlock px_nap_lost px 1 par 1 1 0 1 1 10 1 0 0
+px_nap_fence px 4 par 1 1 0 1 1 10 2 0 0 2
+# canaries: 1 the committer naps after giving its workers up
+# (px_wait_given_up), 6 phase 2 not waiting for the phase-1 marks
+!assert px_canary_given_up px 1 par 2 3 2 1 1 0 0 0 1 1
+!race px_canary_mark px 1 par 2 1 0 1 1 0 1 0 1 6
+# a worker dead before its phase 1: the others spin on its marks
+# (imp_px_child_aff's phase-2 spin has no exit of its own) while the
+# committer naps; live its naps time out (8 of them) and imp_px_stop kills
+# the spinners, here no timeout fires while another participant can move
+!depth px_spin_dead px 1 par 2 3 2 0 1 0 0 0 1
+# bar NW G DIE PB RUNS TOUT (imp_px_bar; a dead sibling blocks it: the
+# committer's group kill ends it)
+px_bar px 4 bar 2 2 0 2
+px_bar3 px 2 bar 3 1 0 1
+!deadlock px_bar_dead px 1 bar 2 1 2 1
+# ahead DIE WAIT PB RUNS TOUT CAN (TL_PARX's phase-1 barrier, #654)
+px_ahead px 5 ahead 0 1 1 0 1
+px_ahead_exit px 1 ahead 2 1 0 0 1
+px_ahead_kill px 1 ahead 3 1 0 0 1
+px_ahead_nowait px 1 ahead 2 0 0 0 1
+!depth px_canary_654 px 1 ahead 2 1 0 0 1 3
+!assert px_canary_654_push px 1 ahead 2 1 0 0 1 4
+# wm N STALE PB RUNS TOUT CAN (warm builds' mailbox)
+px_wm_stale px 4 wm 1 1 1 0 1
+!assert px_canary_wm_stale px 2 wm 1 1 1 0 1 5
+# two builders posting at once both pass imp_wm_hand's holder check (a
+# load of words 32 and 40, then the post's stores, no atomic claim): both
+# clear the headers and write the payload, with the same generation. A
+# finding of this harness: this case passes once the post is exclusive
+!race px_wm_two_posts px 1 wm 1 0 0 0 1
+# the same with the post's stores fenced (canary 7): not the store buffer,
+# the window between the check and the stores (imp_wm_idle, the header
+# clears, the payload copy): one preemption in it suffices
+!race px_wm_post_window px 1 wm 1 0 1 0 1 7
+# the proposed fix: the validator posts only while its speculative child
+# is not building (vpx_wm_busy), so one builder posts at a time
+px_wm_one_poster px 2 wm 1 2 1 0 1

@@ -1,0 +1,10 @@
+fn pick line 12 ins 11 cyc 5
+fn halt line 16 ins 12 cyc 74
+fn win line 21 ins 12 cyc 5
+fn win_u line 28 ins 12 cyc 5
+fn dec_t line 35 ins 17 cyc 7
+fn dec_u line 42 ins 13 cyc 6
+fn bad line 49 ins 25 cyc 10
+fn good line 55 ins 22 cyc 10
+fn tcall line 61 ins 24 cyc 10
+fn main line 65 ins 43 cyc 18

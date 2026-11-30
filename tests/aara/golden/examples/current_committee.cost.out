@@ -1,0 +1,2 @@
+examples/precompiles/current_committee.tl: op `set_committee_members`: 2 storage operations on the worst path (0 reads, 2 writes)
+examples/precompiles/current_committee.tl: op `set_committee_members`: sload 0, sstore 2, keccak 0, log 0 (worst path)

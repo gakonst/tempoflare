@@ -1,0 +1,12 @@
+# Between 4c319762 and ec354f25 the xe kernel (src-tl/xe/xe_kern.tl xe_tx)
+# rejected an expired valid_before before the gas caps, while hd_aa rejects
+# a gas limit over the block's or the fork's cap (node/handler.tl) first:
+# a transaction over the block's gas limit with an expired valid_before
+# got XeStat.InvTime where the generic handler's reason is the gas limit's.
+# Fixed in ec354f25; tests/refck_xekern's static lane rejects it.
+class=parity-semantics
+fix=ec354f25
+file=xe/xe_kern.tl
+edit='s/if gl > load64\(mi \+ XM_GASLIM\) \|\| gl > XE_TXCAP \{\n(\s+)xe_none\(m, res, XeStat.InvGas\);\n\s+return wo;\n\s+\}\n\s+(if vb != 0 && vb <= now \{\n\s+xe_none\(m, res, XeStat.InvTime\);\n\s+return wo;\n\s+\}\n)\s+if gl < intr \{\n/$2    if gl > load64(mi + XM_GASLIM) || gl > XE_TXCAP || gl < intr {\n/'
+test='for f in $(cat src-tl/tests/refck_xekern.files); do cat src-tl/$f; printf "\n\034"; done > rx.src && "$TL0C" build0 < rx.src > rx && chmod +x rx && ./rx 1 1'
+want='refck_xekern: MISMATCH lane=1 .*check=status model=3 kernel=4'

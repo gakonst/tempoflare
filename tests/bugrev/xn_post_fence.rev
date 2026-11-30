@@ -1,0 +1,16 @@
+# xe_topo's shard pool hands each block over with a Dekker pair
+# (src-tl/xe/xe_topo.tl): xn_post stores the word, fences, then reads the
+# sleepers' flags; xn_wait1 stores its flag, fences, then reads the word.
+# Put back an xn_post without its fence: the poster can read a flag before
+# the sleeper's store is out of its buffer while the sleeper reads the old
+# word before the poster's store is out of its own, so the sleeper sleeps
+# and nobody wakes it (in production the 200 us backstop, XN_TMO, ends
+# every such sleep). tests/conc's xn_pool case runs the real xe_topo code
+# under the model checker with futex waits that never time out: a
+# deadlock in xn_wait1's sleep.
+class=resource-lifecycle
+fix="this change (tests/conc: xe_topo under the model checker)"
+file=xe/xe_topo.tl
+edit='s/(    xn_w\(off, v\);\n)    xo_fence\(\);\n/$1/'
+test='sh tests/conc/run.sh xn_pool'
+want='mc: error deadlock xe/xe_topo.tl:1147'

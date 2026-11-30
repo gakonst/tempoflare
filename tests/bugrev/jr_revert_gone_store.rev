@@ -1,0 +1,13 @@
+# Planted (no past bug): undoing a Live entry (an account a transaction
+# created or deleted) also clears the account's sx_gone mark, which only
+# sx_tx_end sets and the node's write-back reads, so a reverted call inside
+# a transaction would hide an earlier deletion from the write-back.
+# jr_revert states @modifies with exactly the tables a revert restores, and
+# sx_gone is not one of them: the store is 131.
+class=out-of-order-state
+fix="this commit (@modifies on jr_revert)"
+file=exec/state.tl
+edit='s/            sx_live\[a\] = b & 1;\n/            sx_live[a] = b & 1;\n            sx_gone[a] = 0;\n/'
+build=validator
+expect=131
+at='sx_gone\[a\] = 0;'

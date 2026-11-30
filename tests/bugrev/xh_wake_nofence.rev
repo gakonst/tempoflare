@@ -1,0 +1,12 @@
+# Planted (no past bug): xe_pool's xh_wake_sh without its fence. L's store
+# of the epoch or go word can still sit in its store buffer while it reads
+# every shard's asleep flag as 0 and wakes nobody; the shard, which raised
+# its flag, fenced and read the old word, sleeps on it. In production the
+# 200 us futex timeout would hide it as a stall per step; the model checker
+# (tests/conc, mc_xh: no timeouts) reports the shard blocked for good.
+class=resource-lifecycle
+fix="none (planted: xe_pool.tl's design, fence before the flag reads)"
+file=xe/xe_pool.tl
+edit='s/(fn xh_wake_sh\(off: Off\) -> u64 \{\n)    xo_fence\(\);\n/$1/'
+test='sh tests/conc/run.sh xh_pool_w1'
+want='mc: error deadlock xe/xe_pool.tl:181 p1'

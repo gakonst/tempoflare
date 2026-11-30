@@ -1,0 +1,9 @@
+mem bound unbounded data 48 text 483 stack 8388608 arena 0 maps unbounded files 0 sites 2 trusted_sys 0 call2 0 forks 0 trusted_once 0 trusted_grow 0 budget 1073741824
+mem init 8389139 arena 0 maps 0 files 0
+mem total unbounded
+mem unbounded line 13
+mem why line 13 fn main maps xunbounded
+mem site line 13 bytes unbounded kind maps
+mem tree unbounded parent unbounded children 0 causes 0
+mem tree form unbounded
+violation 213 line 13

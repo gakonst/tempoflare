@@ -1,0 +1,16 @@
+# Merging the cuckoo record-table index over the found-slot handles: the
+# handles were stamped with header word 16, which every eviction pass moved
+# by 2 when its backward-shift delete moved index cells. The cuckoo index's
+# eviction moves no cell, so it no longer moves word 16 (only a fill's move
+# chain and the overflow's shift do), and a handle made before a pass that
+# freed its entry would still be taken once a fill gave that entry another
+# key. Handles now carry eviction's own pass count (header word 64,
+# v3t_hpass). Stamping them with word 16 again makes the DST's handle check
+# fail: after a pass v3t_hs_at must refuse every handle made before it
+# (kind 34), and a taken handle must name the entry a probe finds (33).
+class=stale-read
+fix="W1 v3idx3, store/v3_rt.tl v3t_hstamp / v3t_hpass"
+file=store/v3_rt.tl
+edit='s/(fn v3t_hstamp\(\) -> u64 \{\n    let s = v3t_r\(v3t_hd\(\), V3T_HDB, )64\);/${1}16);/'
+test='ONE="102 60000" sh tests/store/v3_rt.sh'
+want='fail=[1-9]'

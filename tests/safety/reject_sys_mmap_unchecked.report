@@ -1,0 +1,5 @@
+fn peek line 5 cost 5 traps 1 unproven 0 raw 1 alloc @total
+fn main line 10 cost 8 traps 1 unproven 0 raw 0 @total
+site 7 kind 15
+violation 65 line 7
+summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 2 unproven 0 raw 1 alloc_fns 1 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0

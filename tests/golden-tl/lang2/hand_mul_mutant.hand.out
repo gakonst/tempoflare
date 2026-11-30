@@ -1,0 +1,2 @@
+DST FAILURE seed=0x5eed0001 op#55: interpreter fault in op mul_small
+exit 1

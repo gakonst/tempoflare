@@ -1,0 +1,230 @@
+# TL_PAR / TL_PARX workers and the warm-build mailbox (src-tl/node/import.tl,
+# src-tl/exec/par_ahead.tl) under the model checker (src-tl/tests/mc_px.tl):
+# the follower build's files (scripts/node-follow/build.sh, STATE_FILES=full)
+# with the harness in place of its driver
+rt.tl
+lib/layout.tl
+node/hex.tl
+crypto/keccak.tl
+crypto/keccak_f.tl
+crypto/sha256.tl
+crypto/secp256k1.tl
+crypto/ecrecover.tl
+crypto/p256.tl
+crypto/webauthn.tl
+crypto/sha512.tl
+crypto/ed25519.tl
+crypto/hooks.tl
+crypto/jit_map.tl
+crypto/x86_jit.tl
+crypto/keccak_jit.tl
+crypto/sha256_shani.tl
+crypto/hash_jit.tl
+rlp.tl
+lib/mem.tl
+node/rlp.tl
+node/codec.tl
+node/tempo.tl
+node/sig.tl
+node/vectors.tl
+node/sighash.tl
+node/authhash.tl
+node/iface.tl
+node/pc.tl
+node/pc_abi.tl
+node/pc_ca.tl
+node/pc_chan.tl
+node/pc_dex.tl
+node/pc_fee.tl
+node/pc_guard.tl
+node/pc_ip.tl
+node/pc_kc.tl
+node/pc_lg.tl
+node/pc_lg_account_keychain.tl
+node/pc_lg_address_registry.tl
+node/pc_lg_current_committee.tl
+node/pc_lg_dex_price_kernel.tl
+node/pc_lg_fee_manager_node.tl
+node/pc_lg_nonce.tl
+node/pc_lg_receive_policy_guard.tl
+node/pc_lg_stablecoin_dex_node.tl
+node/pc_lg_storage_credits.tl
+node/pc_lg_tip20_channel_reserve_node.tl
+node/pc_lg_tip20_core.tl
+node/pc_lg_tip20_factory_node.tl
+node/pc_lg_tip20_node.tl
+node/pc_lg_tip403_registry.tl
+node/pc_lg_validator_config.tl
+node/pc_lg_validator_config_v2_node.tl
+node/pc_lg_zone_factory.tl
+node/pc_lg_zone_verifier.tl
+node/pc_nitro.tl
+node/pc_p384.tl
+node/pc_p384_jit.tl
+node/pc_reg.tl
+node/pc_sys.tl
+node/pc_tip20.tl
+node/pc_vc.tl
+node/pc_vc2.tl
+node/pc_zone.tl
+store/mpt_mem.tl
+store/state.tl
+store/state_r3_none.tl
+node/canary_none.tl
+node/state_full_canary_none.tl
+node/state_full.tl
+node/store_load_stub.tl
+exec/span.tl
+exec/abi.tl
+exec/word.tl
+exec/hash.tl
+exec/gas.tl
+exec/state.tl
+crypto/bn254.tl
+crypto/bn254_jit.tl
+crypto/bn254_precompile.tl
+crypto/ripemd160.tl
+crypto/blake2f.tl
+crypto/secp256k1_jit.tl
+crypto/bls12381_consts.tl
+crypto/bls12381_h2c_consts.tl
+crypto/bls12381_fp.tl
+crypto/bls12381_fpmul.tl
+crypto/bls12381_jit.tl
+crypto/bls12381_tower.tl
+crypto/bls12381_curve.tl
+crypto/bls12381_codec.tl
+crypto/bls12381_pairing.tl
+crypto/bls12381_h2c.tl
+crypto/bls12381_fr.tl
+crypto/bls12381_h2c_g2_consts.tl
+crypto/bls12381_h2c_g2.tl
+crypto/bls12381_eip2537.tl
+store/mpt.tl
+store/state_root.tl
+exec/precompile.tl
+exec/pc_jit.tl
+exec/pc_bn.tl
+exec/pc_modexp.tl
+exec/pc_kzg.tl
+exec/pc_p256.tl
+exec/pc_bls.tl
+exec/aot_prof.tl
+exec/evm.tl
+exec/alist.tl
+exec/trace.tl
+exec/tx.tl
+exec/tempo_canary_none.tl
+exec/tempo.tl
+exec/zone_runtimes.tl
+exec/forks.tl
+exec/init.tl
+lib/json.tl
+exec/logs.tl
+exec/root.tl
+exec/node_adapter.tl
+node/handler.tl
+node/handler_key.tl
+node/handler_fee.tl
+node/handler_ft.tl
+node/handler_par.tl
+node/handler_par_tail.tl
+xe/xe_none.tl
+node/pr_bp_none.tl
+node/dkg.tl
+store/trie_iface.tl
+world/os.tl
+consensus/vote.tl
+consensus/codec.tl
+consensus/verify.tl
+node/fin.tl
+!node/import.tl
+!exec/par_ahead.tl
+node/fpx.tl
+node/follow.tl
+node/snap.tl
+store/trie_async.tl
+node/rpc_json.tl
+node/rpc.tl
+node/rpc_leaf.tl
+node/rpc_store.tl
+node/rpc_logz.tl
+node/rpc_cache.tl
+node/rpc_memo.tl
+node/rpc_state_full.tl
+node/rpc_proof_full.tl
+node/rpc_tx.tl
+node/rpc_block.tl
+node/rpc_call.tl
+node/rpc_override.tl
+node/rpc_fee.tl
+node/rpc_proof.tl
+node/rpc_filter.tl
+node/adm_fast.tl
+node/rpc_pool.tl
+node/rpc_access.tl
+crypto/sha1.tl
+node/ws.tl
+node/rpc_ws.tl
+node/rpc_gas.tl
+node/rpc_http.tl
+node/rpc_workers.tl
+node/rpc_fw_ur_none.tl
+node/rpc_fw.tl
+node/rpc_sink_none.tl
+node/rpc_trace_state.tl
+node/rpc_trace.tl
+node/rpc_trace_struct.tl
+node/rpc_trace_parity.tl
+node/rpc_trace_call.tl
+store/lines.tl
+tests/mc.tl
+tests/mc_px.tl
+x86dec.tl
+crypto/jit_bound.tl
+# a hook call is not a raw access the region checker proves, so the copies'
+# @total functions (every trap site proven) are trusted instead
+edit node/import.tl s/\@total /\@trusted("mc: an instrumented copy") /g
+edit exec/par_ahead.tl s/\@total /\@trusted("mc: an instrumented copy") /g
+# and their step bounds go (a hook's cost is not the access's)
+edit node/import.tl s/\@bound\([A-Z_0-9]*\) //g
+# wait4 of a worker: the harness's mch_reap (a participant that died or
+# finished); nd_yield a sched_yield the scheduler sees
+edit node/import.tl s/syscall6\(61, pid, bufaddr\(imp_px_st\), 1, 0, 0, 0\)/mch_reap(pid)/g
+edit exec/par_ahead.tl s/\bnd_yield\(\)/syscall6(24, 0, 0, 0, 0, 0, 0)/g
+# imp_px_dead's forker chain (imp_px_unk: a worker still being forked) is
+# not modelled (the harness's workers are all forked): its px_set goes, so
+# no function the participants run may return with a worker parked (124
+# at mc.tl's exits otherwise)
+edit node/import.tl s/            px_set\(a, p\);\n/            imp_px_unk[a] = 0;\n/
+# par_ahead.tl's table words go through span accessors: plain loads and
+# stores in the copy, so the hooks see them
+edit exec/par_ahead.tl s/return span_ld64\(pax_g_tab\(\), PAX_TABW, ([^;]*)\);/return load64(pax_g_tab() + 8 * ($1));/g
+edit exec/par_ahead.tl s/return span_st64\(pax_g_tab\(\), PAX_TABW, ([^;]*), v\);/store64(pax_g_tab() + 8 * ($1), v); return 0;/g
+# canaries (src-tl/tests/mc_px.tl mch_can): each line's change is on only
+# while the case's canary is its number
+edit node/import.tl s/        if imp_px_on == 1 && imp_px_dall == 1 \{/        if imp_px_on == 1 \&\& imp_px_dall == 1 + 6 * mch_can(1) {/
+edit node/import.tl s/(\@span\(h, 8\) fn imp_px_pub\(h: u64, v: u64\) -> u64 \{\n    store64\(h, v\);)/$1 mch_fix_fence(0);/
+edit node/import.tl s/        if chk == 1 && imp_px_on == 2 && imp_px_state\(h\) == 0 && imp_px_anydead\(\) == 1 \{/        if chk == 1 \&\& imp_px_on == 2 \&\& imp_px_state(h) == 0 \&\& imp_px_anydead() == 1 \&\& mch_can(3) == 0 {/
+edit node/import.tl s/ \|\| \(imp_px_on == 2 && live < imp_px_nk\) \{/ || (imp_px_on == 2 \&\& live < imp_px_nk \&\& mch_can(3) == 0) {/
+edit node/import.tl s/    if imp_px_on == 2 && st == 0 \{\n(        \/\/ Any pending fallback)/    if imp_px_on == 2 \&\& st == 0 \&\& mch_can(4) == 0 {\n$1/
+# warm builds: imp_wm_hand's post (from its holder check on) cut out as
+# imp_wm_post, on the same lines (the harness's builders call it: their
+# blocks are not decoded); imp_wm_idle's 50 ms the jumping clock (64 looks);
+# imp_wm_alive's kill(pid, 0) the harness's mch_kill0
+edit node/import.tl s/(imp_execute1 runs it serially: the workers would only spend the cores\n    \})\n(    let bx = imp_wm_bx\(\);)/$1 return imp_wm_post(raw, rl, n, nh, pad); } \@trusted("mc: imp_wm_hand's post, cut out at its holder check") fn imp_wm_post(raw: u64, rl: u64, n: u64, nh: u64, pad: u64) -> u64 {\n$2/
+edit node/import.tl s/(    imp_px_pgen = g;\n    let t0 = )imp_now_ms\(\);/$1xo_now();/
+edit node/import.tl s/if \(i & 63\) == 0 && wsub\(imp_now_ms\(\), t0\) > ms \{/if (i \& 63) == 0 \&\& wsub(xo_now(), t0) > ms {/
+edit node/import.tl s/if pid == 0 \|\| syscall6\(62, pid, 0, 0, 0, 0, 0\) == wsub\(0, 3\) \{/if pid == 0 || mch_kill0(pid) == wsub(0, 3) {/
+edit node/import.tl s/(    store64\(bx \+ 8, g\);)(              \/\/ last: the workers take it)/$1 mch_post_fence(0);$2/
+edit node/import.tl s/        store64\(bx \+ 16, imp_wm_g\);/        if mch_can(5) == 1 { store64(bx + 16, load64(bx + 8)); } else { store64(bx + 16, imp_wm_g); }/
+# the worker steps src-tl/tests/mc_px.tl copies (its harness:LINE accesses)
+# must still be in the real functions: a copy whose statement is gone is
+# replaced by this message, so the harness does not build
+edit node/import.tl $_ = "mc_px: imp_px_child_aff's phase-1 mark (store8(h_1 + 52, 1)) is gone\n" unless /\n        if qd == 0 \{\n            store8\(h_1 \+ 52, 1\);/
+edit node/import.tl $_ = "mc_px: imp_px_child_aff's phase-2 spin on the marks is gone\n" unless /\n        while load8\(h_2 \+ 52\) == 0 fuel 18446744073709551615 \{\n            syscall6\(24, 0, 0, 0, 0, 0, 0\);/
+edit node/import.tl $_ = "mc_px: imp_px_child_aff's quit check after the spin is gone\n" unless /\n        if imp_wm_cur != 0 && imp_wm_quit\(\) == 1 \{\n            break;/
+edit node/import.tl $_ = "mc_px: imp_px_child_aff's tag, timing and publish are gone\n" unless /store64\(h_2 \+ 64, tag\);.*store64\(h_2 \+ 56, load64\(h_2 \+ 56\) \| .*imp_px_pub\(h_2, 2\);/s
+edit node/import.tl $_ = "mc_px: imp_px_shard's two barriers are gone\n" unless /imp_px_bar\(256, w, ep\);.*imp_px_bar\(512, w, ep\);/s
+edit exec/par_ahead.tl $_ = "mc_px: pax_child's phase-1 word and barrier are gone\n" unless /pax_tst\(8 \* w, \(pax_gen << 24\) \| f\);.*if pax_bar\(pb \/ sub \+ 1\) == 0 \{/s
+edit exec/par_ahead.tl $_ = "mc_px: pax_p2_block's publish is gone\n" unless /pax_hst\(gk, 0, gen \| 2\);/

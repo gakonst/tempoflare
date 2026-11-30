@@ -1,0 +1,11 @@
+# Planted (no past bug): the merge forks its child (store/v2_merge.tl
+# v2m_start) before the root-ahead rounds are answered (store/v2_root.tl
+# v2r_ah_wait), so a round planned over the old index may read pages the
+# merge's free list now hands out. v2m_fork is @after(v2r_ah_wait).
+class=out-of-order-state
+fix="this commit (v2m_fork @after(v2r_ah_wait))"
+file=store/v2_merge.tl
+edit='s/    v2r_ah_wait\(\);\n(    v2m_kfork = v2l_fcount\(\);\n.*?    let c = v2m_fork\(\);\n)/$1    v2r_ah_wait();\n/s'
+build=files:v3_pf
+expect=132
+at='let c = v2m_fork\(\)'

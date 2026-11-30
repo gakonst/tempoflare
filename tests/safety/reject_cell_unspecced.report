@@ -1,0 +1,8 @@
+fn get line 8 cost 2 traps 1 unproven 0 raw 0 @total
+fn bump line 15 cost 4 traps 2 unproven 0 raw 0 @total
+fn main line 22 cost 11 traps 1 unproven 0 raw 0 @total
+violation 139 line 15
+summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 4 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
+ensures fns 1 returns 1 calls 1
+spec bump nonce missing
+specs cells 1 writers 1 ensured 0 unspecced 0 generated 0 missing 1 stale 0

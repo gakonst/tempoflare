@@ -1,0 +1,16 @@
+# disk3's xe seam (node/state_disk3_xe.tl, before d71f2a8e landed): xc_undo
+# of a range no pending block holds (a block L closed, rooted and rejected
+# without d3_block_ws) took the committed head as the range's parent, so an
+# account the rejected block destroyed was rebuilt in r3 from the head's
+# storage, without the slots the pending path below it wrote. The same
+# edit as bugrev/xe_reject_undo_tip, caught here by the seam's refinement
+# checker (src-tl/tests/refck_d3xe.tl): every sequence of two block steps
+# from the base map, r3's root forced at its position after each, rejects
+# a block that creates account 0 with a slot followed by a rejected block
+# on it that destroys account 0 (r3 then lacks the pending block's slot).
+class=out-of-order-state
+fix="d71f2a8e (fix(disk3): xe seam undoes a rejected block at the block r3 stood on)"
+file=node/state_disk3_xe.tl
+edit='s/    if x >= D3E_OV \{\n        return d3e_r3pos;\n/    if x >= D3E_OV {\n        return D3E_NONE - 1;\n/'
+test='for f in $(cat src-tl/tests/refck_d3xe.files); do cat "src-tl/$f"; printf "\n\034"; done > rk.src && "$TL0C" build0 < rk.src > rk && chmod +x rk && ./rk 0 2 1 0 3 2 1 2 2 0'
+want='refck_d3xe: REJECT phase=reject what=(abs[.]r3pos|r3root)'

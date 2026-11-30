@@ -1,0 +1,1 @@
+tests/tlc/perr_map_inv.tl:3: error[type]: map 'm' in an invariant: use sum(m)

@@ -1,0 +1,17 @@
+# disk3's expiring-nonce tables (node/state_disk3_hot.tl) assumed the
+# T11 ring: the sync before each eviction walked the committed pointer's
+# move modulo 3,000,000 and took a lap only at 3,000,000 resident entries,
+# but before T11 the precompile wraps the pointer at 300,000
+# (node/pc_lg_nonce.tl), so 300,000 marks between two syncs left ring and
+# seen slots stale in the tables, and the misses they answered after the
+# eviction were wrong. Each commit's pointer move is now counted at full
+# width, a wrap below 300,000 marks the ring as pre-T11, and a lap of it is
+# synced whole (d3h_lap). Put back without the lap rule, tests/node/
+# state_disk3/wrap.sh's ring of 64 (TL_D3H_CAP0=64, several blocks between
+# syncs) halts in check mode (an answer differs from the store's, exit 75).
+class=wrong-fork-gate
+fix="fix(disk3): counters and ring offsets that wrapped or were reused"
+file=node/state_disk3_hot.tl
+edit='s/(fn d3h_lap\(cap: u64\) -> u64 \{\n    if d3h_adv >= cap \{\n        return )1;/${1}0;/'
+test='bash tests/node/state_disk3/wrap.sh nonce'
+want='FAIL nonce wrap seed'

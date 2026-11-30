@@ -1,0 +1,12 @@
+# Warm builds' stale generation (wm_stale_done), put back under the model
+# checker: builder A's build of generation 1 ends (imp_wm_done) after
+# builder B posted generation 2; leaving the mailbox's latest generation
+# makes the worker quit B's build (imp_wm_quit) and B's committer gives its
+# own transaction up (src-tl/tests/mc_px.tl check 40), in tests/conc's
+# px_wm_stale.
+class=resource-lifecycle
+fix="pxstall (fix(node): warm builds leave only their own generation)"
+file=node/import.tl
+edit='s/        store64\(bx \+ 16, imp_wm_g\);/        store64(bx + 16, load64(bx + 8));/'
+test='CONC_LAX=1 sh tests/conc/run.sh px_wm_stale'
+want='mc: error assert harness:0 p0 chek 40 '

@@ -1,0 +1,14 @@
+# d3fill (docs/BUGS.md), the model checker's form of bugrev/v3_fork_fill:
+# the owner's handle page without MADV_WIPEONFORK, so a forked child of the
+# owner holds the handle. tests/conc's v3_fork (src-tl/tests/mc_v3.tl
+# MODE f) runs that child on node/state_disk3.tl d3_rd's dispatch: with the
+# handle it takes the owner's read path, whose miss fills the shared table
+# (v3t_afill), and its fill zeroes the entry the owner's own fill made: a
+# second writer of an entry word (mc: error writers, store/v3_rt.tl:1036,
+# v3t_anew's pf_zero, in the child and the owner).
+class=resource-lifecycle
+fix="d3fill (v3t_own, V3Own until fork, the MADV_WIPEONFORK handle; d3_rd routes a forked process to the reader path)"
+file=store/v3_rt.tl
+edit='s/if p <= 18446744073709547520 && syscall6\(28, p, 4096, 18, 0, 0, 0\) == 0 \{/if p <= 18446744073709547520 {/'
+test='sh tests/conc/run.sh v3_fork'
+want='mc: error writers store/v3_rt.tl:1243 p1 '

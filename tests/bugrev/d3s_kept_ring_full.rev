@@ -1,0 +1,15 @@
+# r3's bucket records of kept slots (node/state_disk3_r3.tl d3s_bk_keep)
+# sat in a 256 MiB ring addressed by offsets: a keep that filled it exactly
+# left the chain's end at its bottom slot's offset, which the next keep
+# read as an empty ring, so it wrote over the bottom slot's records and v2
+# was handed another close's records for that block. Positions are now
+# absolute and the chain's span a full-width difference (d3s_bk_place).
+# Put back with the span taken modulo the ring, tests/node/state_disk3/
+# wrap.sh's model of the kept chain over rings of 1 to 40 records finds a
+# record placed over a live one (exit 76).
+class=overflow-width
+fix="fix(disk3): counters and ring offsets that wrapped or were reused"
+file=node/state_disk3_r3.tl
+edit='s/let free = wsub\(cap, wsub\(e, b0\)\);/let free = wsub(cap, wsub(e, b0) % cap);/'
+test='bash tests/node/state_disk3/wrap.sh r3'
+want='FAIL r3 kept ring placement'

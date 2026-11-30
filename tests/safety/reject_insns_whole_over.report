@@ -1,0 +1,9 @@
+fn main line 5 cost 4194315 traps 1 unproven 0 raw 0 @total
+fn b135 line 10 cost 4194312 traps 1 unproven 0 raw 0 @total
+fn w136 line 15 cost 4194309 traps 6 unproven 2 raw 0 @trusted
+site 18 kind 2
+site 18 kind 14
+violation 136 line 10
+summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 8 unproven 2 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
+insns b135 line 10 ins 29 budget 28 cycles 11 top w136 20
+insns budgets 1 over 1 unbounded 0 cost_assumed 0

@@ -1,0 +1,4 @@
+seed/tlc binary
+
+# Genuine oracle protocol uses ": " for empty log data; preserve those bytes.
+tests/node/pcvec/dump_logs.ref whitespace=-blank-at-eol

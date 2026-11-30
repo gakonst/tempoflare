@@ -1,0 +1,12 @@
+fn main line 7 cost inf traps 1 unproven 0 raw 0 @total
+fn many line 13 cost inf traps 5 unproven 2 raw 1 @trusted
+fn w136 line 24 cost inf traps 12 unproven 2 raw 0 @trusted
+site 27 kind 2
+site 27 kind 14
+site 16 kind 14
+site 17 kind 1
+site 17 kind 15
+violation 137 line 13
+summary fns 3 bounded 0 recursive 0 unbounded 0 bound_attr 0 total_attr 1 traps 18 unproven 4 raw 1 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
+insns many line 13 ins inf budget 1000 unbounded size n of w136 line 17
+insns budgets 1 over 0 unbounded 1 cost_assumed 0

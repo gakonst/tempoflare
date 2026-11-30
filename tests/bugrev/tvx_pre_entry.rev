@@ -1,0 +1,14 @@
+# tl0c (tl0c/safety.tl, gen.tl t0_pre_entry) dropped the traps of sums and
+# indexes proven only by a @pre that a @trusted caller need not meet: the
+# fix checks an unproven @pre on entry. Put back (t0_pre_entry returns
+# before its checks), tlc compiles tests/tl0/pv_index_trap.tl's get with
+# neither the entry check nor the index's bounds check, and main's call
+# reads past the array. tvx built from the edited tree (it runs tl0c's
+# passes in process) must refuse that code: the source traps where the
+# x86 does not.
+class=checker-unsound
+fix=179f9a92
+file=tl0c/gen.tl
+edit='s/(    if sf_pv_ck\(i\) == 0) \{\n        return 0;/$1 || i < MAX_FN {\n        return 0;/'
+test='TL0C=$TL0C sh scripts/tvx.sh --prog tests/tl0/pv_index_trap.tl'
+want='tvx: (get|main) FAIL'

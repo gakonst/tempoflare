@@ -1,0 +1,32 @@
+op store_blocked facts {
+    footprint depth 1: nonce, receipt_key[FIRST_NONCE], receipt_key[nonce], balances[key];
+    algebra nonce order;
+    algebra balances[key] exact;
+    cost sload 6, sstore 2, keccak 1;
+    width nonce u64;
+    width balances u256;
+    // ghost (a word of the module, not storage): escrowed
+}
+op claim facts {
+    footprint depth 0: receipt_invalid, receiver_invalid, is_recovery_authority[sender], balances[key], token_paused, virtual_destination_invalid[to], destination_invalid[to], release_forbidden[to], spending_limit_exceeded;
+    algebra balances[key] exact;
+    cost sload 1, sstore 1, keccak 1;
+    width balances u256;
+    // ghost (a word of the module, not storage): escrowed
+}
+op burn_blocked_receipt facts {
+    footprint depth 0: receipt_invalid, receiver_invalid, balances[key], token_paused, may_burn_blocked[sender], owner_may_send;
+    algebra balances[key] exact;
+    cost sload 1, sstore 1, keccak 1;
+    width balances u256;
+    // ghost (a word of the module, not storage): escrowed
+}
+op balance_of facts {
+    footprint depth 0: receipt_invalid, balances[key];
+    algebra balances[key] read;
+    cost sload 1, sstore 0, keccak 1;
+    // ghost (a word of the module, not storage): balance_out
+}
+examples/precompiles/receive_policy_guard.tl: widths: nonce u64, balances u256
+examples/precompiles/receive_policy_guard.tl: facts: 4 ops, 3 with every key a function of calldata (depth 0)
+examples/precompiles/receive_policy_guard.tl: (op, state) pairs: read 1, delta 0, order 1, exact 3

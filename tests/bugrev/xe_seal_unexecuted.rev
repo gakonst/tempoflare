@@ -1,0 +1,13 @@
+# xe's block pipeline (src-tl/xe/xe_pipe.tl, session XeBlock: selected ->
+# executed -> sealed -> finalized): put back a proposal that seals its
+# selection without executing it (the header's state and receipts roots
+# would never see its transactions). xe_seal_block takes an XeExecuted, and
+# only xe_exec_run makes one from an XeSelected: a selection passed to the
+# seal is 112.
+class=out-of-order-state
+fix="planted (xe_pipe.tl: session XeBlock)"
+file=xe/xe_pipe.tl
+edit='s/    let exe = xe_exec_run\(sel, ts, view, nanc\);/    let exe = sel;/'
+build=validator_xe
+expect=112
+at='let sealed = xe_seal_block\(exe, parent'

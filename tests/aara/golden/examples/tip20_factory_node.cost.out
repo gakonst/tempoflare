@@ -1,0 +1,4 @@
+examples/precompiles/tip20_factory_node.tl: op `is_tip20_token`: 1 storage operations on the worst path (0 reads, 1 writes)
+examples/precompiles/tip20_factory_node.tl: op `is_tip20_token`: sload 0, sstore 1, keccak 0, log 0 (worst path)
+examples/precompiles/tip20_factory_node.tl: op `get_token_address`: 1 storage operations on the worst path (0 reads, 1 writes)
+examples/precompiles/tip20_factory_node.tl: op `get_token_address`: sload 0, sstore 1, keccak 0, log 0 (worst path)

@@ -1,0 +1,9 @@
+# ct_sg_mulg reads the j G table at the nonce's 4-bit window digit instead of scanning all 16 entries. cttaint (crypto/cttaint.tl) finds every function a declared
+# secret reaches and rejects the reintroduced form on its line.
+class=constant-time
+fix=b0c8106b
+file=crypto/secp256k1_sign.tl
+edit='s/ct_sk_copy\(SG_SEL, SG_TAB\);\n        ct_sk_copy\(SG_SEL \+ 1, SG_TAB \+ 1\);\n        let j = 1;\n.*?\n            j = j \+ 1;\n        \}/ct_sk_copy(SG_SEL, SG_TAB + 2 * digit);\n        ct_sk_copy(SG_SEL + 1, SG_TAB + 2 * digit + 1);/s'
+ct=files:crypto_sign
+diag=': pubarg'
+at='ct_sk_copy\(SG_SEL, SG_TAB \+ 2 \* digit\)'

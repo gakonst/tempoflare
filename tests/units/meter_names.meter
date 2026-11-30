@@ -1,0 +1,9 @@
+C 0 T 0 L 12
+D 0 0 0 0 0 0
+V 5 tx_nonce
+V 7 blk_ts
+V 10 hd_gas.len
+V 10 hd_gas.off
+V 10 hd_gas.bn
+V 10 hd_gas()
+U 2 2 6

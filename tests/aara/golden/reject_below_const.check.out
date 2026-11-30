@@ -1,0 +1,2 @@
+tests/aara/reject_below_const.tl:9: error[cost]: E173: op `g`: states sload 2, below the inferred sload 3
+tests/aara/reject_below_const.tl: rejected (1 error(s))

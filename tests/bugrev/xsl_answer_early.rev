@@ -1,0 +1,12 @@
+# xe_seal's root helper (src-tl/xe/xe_seal.tl xsl_serve) writes the root
+# and the error, then its answer (XSL_S_DONE = the request's sequence
+# number), which the caller (xsl_hwait) waits for before it copies the
+# root. Put back a helper that answers first: the caller can copy a root
+# the helper has not written yet. tests/conc's xsl_pair case runs the real
+# helper and caller under the model checker: a race on the root's words.
+class=out-of-order-state
+fix="this change (tests/conc: xe_seal's helper under the model checker)"
+file=xe/xe_seal.tl
+edit='s/(\n            )xsl_cp32\(sh \+ XSL_S_ROOT, bufaddr\(xsl_hroot\)\);(\n            store64\(sh \+ XSL_S_ERR, e\);\n            )store64\(sh \+ XSL_S_DONE, r\);/$1store64(sh + XSL_S_DONE, r);$2xsl_cp32(sh + XSL_S_ROOT, bufaddr(xsl_hroot));/'
+test='sh tests/conc/run.sh xsl_pair'
+want='mc: error race xe/xe_seal.tl:[0-9]+ '

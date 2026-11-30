@@ -1,0 +1,1 @@
+tests/tlc/perr_char_euro.tl:3: error[syntax]: unexpected character '€'

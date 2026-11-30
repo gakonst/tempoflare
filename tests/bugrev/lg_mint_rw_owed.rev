@@ -1,0 +1,12 @@
+# Planted (no past bug): np_lg_mint no longer clears the rewards step it
+# owes (np_lg_rw) after the module's mint, so on a path where no store
+# host ran it the step stays owed past the call and the next store host
+# runs it for the wrong operation. np_lg_mint states
+# @ensures(np_lg_mw == 0 && np_lg_rw == 0), so the return fails the proof.
+class=out-of-order-state
+fix="this commit (@ensures on np_lg_mint)"
+file=node/pc_tip20.tl
+edit='s/    np_lg_mw = 0;\n    np_lg_rw = 0;\n/    np_lg_mw = 0;\n/'
+build=validator
+expect=130
+at='return r;'

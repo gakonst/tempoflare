@@ -1,0 +1,26 @@
+# the block store's forked writer (src-tl/tests/mc_bs.tl): the whole real
+# net/bstore.tl, its control-word helpers and the ring entry's head written
+# as the loads, stores and futex calls they are at their callers' lines,
+# bs_wstart's fork left to mc (the writer is participant 1)
+rt.tl
+world/os.tl
+lib/mem.tl
+lib/layout.tl
+sys.tl
+net/sock.tl
+store/lines.tl
+!net/bstore.tl
+tests/mc.tl
+tests/mc_bs.tl
+edit net/bstore.tl s/\bbs_wcr\((BS_W_[A-Z]+)\)/load64(bs_wcp() + $1)/g
+edit net/bstore.tl s/\bbs_wcw\((BS_W_[A-Z]+), /store64(bs_wcp() + $1, /g
+edit net/bstore.tl s/\bbs_futex\((BS_W_[A-Z]+), 0, (.*?)\);/xo_wait(bs_wcp() + $1, $2, 1000000);/g
+edit net/bstore.tl s/\bbs_futex\((BS_W_[A-Z]+), 1, 0\);/xo_wake(bs_wcp() + $1, 2147483647);/g
+edit net/bstore.tl s/\bbs_put64\((s|s \+ 8|at|at \+ 8), /store64($1, /g
+edit net/bstore.tl s/\bbs_get64\((at|at \+ 8)\)/load64($1)/g
+edit net/bstore.tl s/let pid = bs_sysc\(57, 0, 0\);/let pid = 1;/
+# the file's @deterministic roots would reach mc's own futex and fork calls
+# through the hooks
+edit net/bstore.tl s/^\@deterministic;$//m
+# bs_wstart's prefault of the 64 MiB ring (16384 page faults a run) left out
+edit net/bstore.tl s/(while i < BS_WRN fuel 16384 \{\n\s*)mem_st8\(p, BS_WRN, i, 0\);/$1/

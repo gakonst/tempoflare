@@ -1,0 +1,6 @@
+# disk2's root workers and the sealer: a model from git history (src-tl/tests/mc_model_v2r.tl)
+rt.tl
+store/lines.tl
+!tests/mc_model_v2r.tl
+tests/mc.tl
+tests/mc_v2r.tl

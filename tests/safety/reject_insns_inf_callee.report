@@ -1,0 +1,7 @@
+fn deep line 4 cost inf traps 7 unproven 0 raw 0 @total
+fn top line 23 cost inf traps 1 unproven 0 raw 0 @total
+fn main line 30 cost inf traps 1 unproven 0 raw 0 @total
+violation 137 line 23
+summary fns 3 bounded 0 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 9 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
+insns top line 23 ins inf budget 1000 unbounded past 2^62 in top
+insns budgets 1 over 0 unbounded 1 cost_assumed 0

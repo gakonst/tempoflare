@@ -1,0 +1,18 @@
+# The journal epoch (docs/engine/xe_x3.md, step 4: found by
+# tests/node/xe_x3's mix before 3202edf0 landed TL_XE=3): xe_hot_put wrote
+# the hot segment's values into the node state and then let the general
+# segment run in the same journal epoch; store/state.tl journals a record
+# once an epoch, so exec's batched write-back of a balance the hot segment
+# had written left no journal entry, x3_after's refresh (x3_inv) never saw
+# it, the stale cached balance went into a later block and the validator
+# refused it (ImpErr.StateRoot). The fix opens a new epoch (xn_jmark:
+# state_checkpoint) after the segment's writes; the edit marks the
+# journal's length without one. tests/refck_x3 (src-tl/tests/refck_x3.tl)
+# rejects it after the first block with a hot transfer from a and a's
+# general transaction: the cached balance against the node state.
+class=stale-read
+fix=3202edf0
+file=xe/xe_x3.tl
+edit='s/    x3_jm = xn_jmark\(\);\n/    x3_jm = st_jn;\n/'
+test='RUNS="x 1 2 hg" sh tests/xe/refck_x3.sh'
+want='refck_x3: FAIL cache-balance st=1 i=[0-9]+ engine=[0-9a-f]{32} ref=[0-9a-f]{32} seq=hg'

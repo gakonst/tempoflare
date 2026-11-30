@@ -1,0 +1,35 @@
+op update_config facts {
+    footprint depth 0: directly_authorized_account, configurable[sender], current_matches[sender], config_version[sender], next_bad_owner[sender], next_too_many_owners[sender], next_bad_threshold[sender], next_bad_weight[sender], next_duplicate_owner[sender], next_bad_order[sender], next_hash_invalid[sender];
+    algebra directly_authorized_account read;
+    algebra configurable[sender] read;
+    algebra config_version[sender] order;
+    cost sload 4, sstore 1, keccak 2;
+    width config_version u64;
+}
+op set_authority facts {
+    footprint depth 0: tx_origin, directly_authorized_account, upgrade_eligibility;
+    algebra tx_origin exact;
+    algebra directly_authorized_account exact;
+    algebra upgrade_eligibility exact;
+    cost sload 0, sstore 3, keccak 0;
+    width upgrade_eligibility u64;
+}
+op upgrade_account facts {
+    footprint depth 0: tx_origin, upgrade_eligibility, invalid_code[sender], configurable[sender], next_config_invalid[sender], next_hash_invalid[sender], config_version[sender];
+    algebra tx_origin read;
+    algebra upgrade_eligibility read;
+    algebra configurable[sender] exact;
+    algebra config_version[sender] exact;
+    cost sload 4, sstore 2, keccak 2;
+    width config_version u64;
+}
+op register facts {
+    footprint depth 0: configurable[account], config_version[account];
+    algebra configurable[account] exact;
+    algebra config_version[account] exact;
+    cost sload 1, sstore 2, keccak 2;
+    width config_version u64;
+}
+examples/precompiles/configurable_account.tl: widths: config_version u64, upgrade_eligibility u64
+examples/precompiles/configurable_account.tl: facts: 4 ops, 4 with every key a function of calldata (depth 0)
+examples/precompiles/configurable_account.tl: (op, state) pairs: read 4, delta 0, order 1, exact 7

@@ -1,0 +1,112 @@
+op mint facts {
+    footprint depth 0: paused[TOKEN], invalid_recipient[to], may_receive[to], reserved_recipient[to], reserve_balance, held, balance[to];
+    algebra reserve_balance read;
+    algebra held delta cap max_u128 - reserve_balance - amount;
+    algebra balance[to] delta;
+    cost sload 4, sstore 2, keccak 1;
+    width balance u128;
+    width held u128;
+}
+op open facts {
+    footprint depth 0: invalid_payee[payee][operator], signer_retired[sender][signer], open_context_unset[sender], ch_open[channel], opened_this_tx[channel], transfer_forbidden[sender][payee], receive_blocked[sender][payee], paused[TOKEN], receive_blocked[sender][RESERVE], balance[sender], held, reserve_balance, escrow[channel], headroom[channel], storage_credits[sender];
+    algebra ch_open[channel] exact;
+    algebra opened_this_tx[channel] exact;
+    algebra balance[sender] delta window deposit;
+    algebra held delta;
+    algebra reserve_balance delta;
+    algebra escrow[channel] delta;
+    algebra headroom[channel] exact;
+    algebra storage_credits[sender] order;
+    cost sload 9, sstore 8, keccak 6;
+    width balance u128;
+    width held u128;
+    width reserve_balance u128;
+    width escrow u128;
+    width headroom u256;
+    width storage_credits u64;
+}
+op settle facts {
+    footprint depth 0: ch_open[channel], is_zero[operator], settled[channel], escrow[channel], voucher_ok[channel], transfer_forbidden[payer][payee], paused[TOKEN], reserved_recipient[payee], receive_blocked[payer][payee], reserve_balance, held, balance[payee];
+    algebra ch_open[channel] read;
+    algebra settled[channel] exact;
+    algebra escrow[channel] delta window cumulative - settled[channel];
+    algebra reserve_balance delta;
+    algebra held delta;
+    algebra balance[payee] delta;
+    cost sload 10, sstore 5, keccak 4;
+    width balance u128;
+    width held u128;
+    width reserve_balance u128;
+    width settled u128;
+    width escrow u128;
+}
+op top_up facts {
+    footprint depth 0: ch_open[channel], close_requested_at[channel], signer_retired[payer][signer], headroom[channel], transfer_forbidden[sender][payee], receive_blocked[sender][payee], paused[TOKEN], receive_blocked[sender][RESERVE], balance[sender], held, reserve_balance, escrow[channel];
+    algebra ch_open[channel] read;
+    algebra close_requested_at[channel] exact;
+    algebra headroom[channel] delta window additional;
+    algebra balance[sender] delta window additional;
+    algebra held delta;
+    algebra reserve_balance delta;
+    algebra escrow[channel] delta;
+    cost sload 9, sstore 6, keccak 5;
+    width balance u128;
+    width held u128;
+    width reserve_balance u128;
+    width escrow u128;
+    width headroom u256;
+    width close_requested_at u64;
+}
+op request_close facts {
+    footprint depth 0: ch_open[channel], close_requested_at[channel], now;
+    algebra ch_open[channel] read;
+    algebra close_requested_at[channel] exact;
+    cost sload 2, sstore 1, keccak 2;
+    width close_requested_at u64;
+}
+op close facts {
+    footprint depth 0: ch_open[channel], is_zero[operator], settled[channel], capture_above_voucher[channel], escrow[channel], voucher_ok[channel], transfer_forbidden[payer][payee], paused[TOKEN], reserved_recipient[payee], receive_blocked[payer][payee], receive_blocked[RESERVE][payer], reserve_balance, held, balance[payee], balance[payer], headroom[channel], close_requested_at[channel], storage_credits[payer];
+    algebra ch_open[channel] exact;
+    algebra settled[channel] exact;
+    algebra escrow[channel] exact;
+    algebra reserve_balance delta;
+    algebra held delta;
+    algebra balance[payee] delta;
+    algebra balance[payer] delta;
+    algebra headroom[channel] exact;
+    algebra close_requested_at[channel] exact;
+    algebra storage_credits[payer] order;
+    cost sload 14, sstore 10, keccak 8;
+    width balance u128;
+    width held u128;
+    width reserve_balance u128;
+    width settled u128;
+    width escrow u128;
+    width headroom u256;
+    width close_requested_at u64;
+    width storage_credits u64;
+}
+op withdraw facts {
+    footprint depth 0: ch_open[channel], close_requested_at[channel], now, escrow[channel], paused[TOKEN], receive_blocked[RESERVE][payer], reserve_balance, held, balance[payer], settled[channel], headroom[channel], storage_credits[payer];
+    algebra ch_open[channel] exact;
+    algebra close_requested_at[channel] exact;
+    algebra escrow[channel] exact;
+    algebra reserve_balance delta;
+    algebra held delta;
+    algebra balance[payer] delta;
+    algebra settled[channel] exact;
+    algebra headroom[channel] exact;
+    algebra storage_credits[payer] order;
+    cost sload 10, sstore 9, keccak 7;
+    width balance u128;
+    width held u128;
+    width reserve_balance u128;
+    width settled u128;
+    width escrow u128;
+    width headroom u256;
+    width close_requested_at u64;
+    width storage_credits u64;
+}
+examples/precompiles/tip20_channel_reserve.tl: widths: balance u128, held u128, reserve_balance u128, settled u128, escrow u128, headroom u256, close_requested_at u64, storage_credits u64
+examples/precompiles/tip20_channel_reserve.tl: facts: 7 ops, 7 with every key a function of calldata (depth 0)
+examples/precompiles/tip20_channel_reserve.tl: (op, state) pairs: read 4, delta 21, order 3, exact 16

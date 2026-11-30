@@ -1,0 +1,8 @@
+# xe_ring with a planted bug: xq_bawait's fence between the central release store and the followers' flags removed
+rt.tl
+store/lines.tl
+xe/xe_sys.tl
+!xe/xe_ring.tl
+tests/mc.tl
+tests/mc_xq.tl
+edit xe/xe_ring.tl s/(        store64\(r \+ XQ_BREL, g\);\n)        xo_fence\(\);\n(        let woke = 0;\n        j = 1;)/$1$2/

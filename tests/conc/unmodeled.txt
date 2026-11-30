@@ -1,0 +1,21 @@
+# Futex functions with no model yet, each with its reason: FILE:FUNCTION reason
+# (tests/conc/meter.sh; docs/ARCHITECTURE.md, "Concurrency: model checking the real code").
+drivers/engine_decode.tl:dbx_futex_wake a benchmark of FUTEX_WAKE's cost on a private word nobody waits on: no protocol
+node/fpx.tl:fpx_wake the follower's persistent workers' ring wake: their ring replay and done words have no harness yet (mc_px covers the TL_PAR handshake they share)
+node/fpx.tl:fpx_worker the follower's persistent workers' ring wait: no harness yet (mc_px covers the TL_PAR handshake they share)
+node/state_disk3_stx.tl:d3x_fail the stager's failure exit (a wake of TAKEN before it exits): tests/conc/d3x.files links it, but no passing case fails
+node/state_disk3_stx.tl:d3x_r3_layers the stager's streamed restart (TL_D3X_SETTLE=stream): tests/conc/d3x.files runs settle with d3x_stream 0, so this path, its R3HELD wait and the merge it leaves in flight are not explored yet
+node/state_disk3_stx.tl:d3x_rc the stager's failure exit (a wake of TAKEN before it exits): tests/conc/d3x.files links it, but no passing case fails
+node/voter.tl:vs_wake the voter's eventcount (the job, then the count bumped, then FUTEX_WAKE): no harness yet
+node/voter.tl:vs_worker the voter's eventcount wait (the count read before the job, the futex compares it): no harness yet
+store/drivers/r3_fork.tl:f_stager a test driver of r3's one-producer guard
+store/drivers/r3_fork.tl:x_main a test driver of r3's one-producer guard
+store/r3.tl:r3_wsr_w r3's write-set wake: mc_r3 links it, but no case publishes write-set records
+xe/drivers/xe_sysbench.tl:xb_brounds a benchmark driver of the barrier's futex round trip, no protocol of its own (xe_ring's barrier is model-checked)
+xe/drivers/xe_sysbench.tl:xb_bwait a benchmark driver of the barrier's futex round trip, no protocol of its own (xe_ring's barrier is model-checked)
+xe/xe_in.tl:xin_aloop admission's nap on a word nobody writes (XIN_C_NAP): a timed sleep, not a handshake; xe_in links only in the node
+xe/xe_stage.tl:xsg_close xe_stage's close post: mc_xstage links it, but no case closes a stage
+xe/xe_stage.tl:xsg_sealed xe_stage's seal post: mc_xstage links it, but no case seals a stage
+xe/xe_x4.tl:x4_post xe_x4's sealer post: x4 links only in the STATE_FILES=xe node; no harness yet
+xe/xe_x4.tl:x4_wait xe_x4's sealer wait: x4 links only in the STATE_FILES=xe node; no harness yet
+xe/xe_x4.tl:x4_zmain xe_x4's sealer loop: x4 links only in the STATE_FILES=xe node; no harness yet

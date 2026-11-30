@@ -1,0 +1,9 @@
+# ns_eq returns at the first differing byte of the 32-byte key confirmation. cttaint (crypto/cttaint.tl) finds every function a declared
+# secret reaches and rejects the reintroduced form on its line.
+class=constant-time
+fix=36506ab5
+file=net/stream.tl
+edit='s/(        d = d \| \(mem_ld8\(a, n, i\) \^ mem_ld8\(b, n, i\)\);)/        if mem_ld8(a, n, i) != mem_ld8(b, n, i) {\n            return 0;\n        }\n$1/'
+ct=files:net_stream
+diag=': branch'
+at='if mem_ld8\(a, n, i\) != mem_ld8\(b, n, i\)'

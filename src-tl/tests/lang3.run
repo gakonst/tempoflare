@@ -1,0 +1,85 @@
+# lang3 (agent 173): checked MulV/DivV and cost bounds, tlc built from
+# src-tl/tlc.files. Goldens in tests/golden-tl/lang3/.
+check tests/lang3/gas_fee.tl => tests/golden-tl/lang3/gas_fee.out
+check tests/lang3/gas_fee_u64.tl => tests/golden-tl/lang3/gas_fee_u64.out
+check tests/lang3/lp_burn.tl => tests/golden-tl/lang3/lp_burn.out
+check tests/lang3/arith_rt.tl => tests/golden-tl/lang3/arith_rt.out
+check tests/lang3/cost_paths.tl => tests/golden-tl/lang3/cost_paths.out
+check tests/lang3/tip20_cost.tl => tests/golden-tl/lang3/tip20_cost.out
+!1 check tests/lang3/gas_fee_nobound.tl => tests/golden-tl/lang3/gas_fee_nobound.out
+!1 check tests/lang3/lp_burn_noguard.tl => tests/golden-tl/lang3/lp_burn_noguard.out
+!1 check tests/lang3/lp_burn_divzero.tl => tests/golden-tl/lang3/lp_burn_divzero.out
+!1 check tests/lang3/big_const.tl => tests/golden-tl/lang3/big_const.out
+!1 check tests/lang3/div_zero_const.tl => tests/golden-tl/lang3/div_zero_const.out
+# for loops over bounded array parameters (each body an entry of its own).
+check tests/lang3/for_loop.tl => tests/golden-tl/lang3/for_loop.out
+!1 check tests/lang3/for_loop_noinv.tl => tests/golden-tl/lang3/for_loop_noinv.out
+!1 check tests/lang3/for_loop_late.tl => tests/golden-tl/lang3/for_loop_late.out
+!1 check tests/lang3/for_loop_nested.tl => tests/golden-tl/lang3/for_loop_nested.out
+!1 check tests/lang3/for_loop_rae.tl => tests/golden-tl/lang3/for_loop_rae.out
+# walks over linked lists (each body an entry of its own, the cursor a fresh u128).
+check tests/lang3/walk.tl => tests/golden-tl/lang3/walk.out
+!1 check tests/lang3/walk_noinv.tl => tests/golden-tl/lang3/walk_noinv.out
+!1 check tests/lang3/walk_late.tl => tests/golden-tl/lang3/walk_late.out
+!1 check tests/lang3/walk_nested.tl => tests/golden-tl/lang3/walk_nested.out
+!1 check tests/lang3/walk_rae.tl => tests/golden-tl/lang3/walk_rae.out
+!1 check tests/lang3/walk_head.tl => tests/golden-tl/lang3/walk_head.out
+!1 check tests/lang3/walk_next.tl => tests/golden-tl/lang3/walk_next.out
+# rollback ops: a require after a write (the revert rolls the writes back).
+check tests/lang3/rollback.tl => tests/golden-tl/lang3/rollback.out
+!1 check tests/lang3/rollback_off.tl => tests/golden-tl/lang3/rollback_off.out
+!1 check tests/lang3/rollback_inv.tl => tests/golden-tl/lang3/rollback_inv.out
+# Worst-path storage operations per op (tlc cost).
+cost examples/tip20.tl => tests/golden-tl/lang3/tip20.cost.out
+cost tests/lang3/cost_paths.tl => tests/golden-tl/lang3/cost_paths.cost.out
+cost tests/lang3/gas_fee.tl => tests/golden-tl/lang3/gas_fee.cost.out
+cost tests/lang3/for_loop.tl => tests/golden-tl/lang3/for_loop.cost.out
+# Run time: the interpreter on MulV/DivV, loops, walks and rollback ops (the DST's lines on arith_rt and gas_fee are in dst.run).
+run tests/lang3/arith_rt.tl < tests/lang3/arith_rt.cmds => tests/golden-tl/lang3/arith_rt.run.out
+run tests/lang3/for_loop.tl < tests/lang3/for_loop.cmds => tests/golden-tl/lang3/for_loop.run.out
+run tests/lang3/walk.tl < tests/lang3/walk.cmds => tests/golden-tl/lang3/walk.run.out
+run tests/lang3/rollback.tl < tests/lang3/rollback.cmds => tests/golden-tl/lang3/rollback.run.out
+# Structurally certified foreach counters: positive plus reset/write/control negatives.
+check tests/lang3/for_count.tl => tests/golden-tl/lang3/for_count.out
+!1 check tests/lang3/for_count_clobber.tl => tests/golden-tl/lang3/for_count_clobber.out
+!1 check tests/lang3/for_count_leak.tl => tests/golden-tl/lang3/for_count_leak.out
+!1 check tests/lang3/for_count_nonzero.tl => tests/golden-tl/lang3/for_count_nonzero.out
+!1 check tests/lang3/for_count_noreset.tl => tests/golden-tl/lang3/for_count_noreset.out
+!1 check tests/lang3/for_count_overstep.tl => tests/golden-tl/lang3/for_count_overstep.out
+!1 check tests/lang3/for_count_wrongscalar.tl => tests/golden-tl/lang3/for_count_wrongscalar.out
+# Properties (docs/PROPERTIES.md): an op's ensures (two-state, old() the
+# pre-state, 'when' a pre-state condition) and modifies clauses.
+check tests/lang3/prop_ensures.tl => tests/golden-tl/lang3/prop_ensures.out
+!1 check tests/lang3/prop_ensures_wrong.tl => tests/golden-tl/lang3/prop_ensures_wrong.out
+!1 check tests/lang3/prop_ensures_path.tl => tests/golden-tl/lang3/prop_ensures_path.out
+!1 check tests/lang3/prop_ensures_when.tl => tests/golden-tl/lang3/prop_ensures_when.out
+!1 check tests/lang3/prop_modifies.tl => tests/golden-tl/lang3/prop_modifies.out
+!1 check tests/lang3/prop_modifies_key.tl => tests/golden-tl/lang3/prop_modifies_key.out
+!1 check tests/lang3/prop_old_nested.tl => tests/golden-tl/lang3/prop_old_nested.out
+# read(cell) in ensures: the cells a path reads, && short-circuiting.
+check tests/lang3/prop_read.tl => tests/golden-tl/lang3/prop_read.out
+!1 check tests/lang3/prop_read_short.tl => tests/golden-tl/lang3/prop_read_short.out
+!1 check tests/lang3/prop_read_skip.tl => tests/golden-tl/lang3/prop_read_skip.out
+!1 check tests/lang3/prop_read_extern.tl => tests/golden-tl/lang3/prop_read_extern.out
+# Step invariants: invariant N: C with old() (and 'when P', the pre-state)
+# holds across every op, not at genesis.
+check tests/lang3/prop_step.tl => tests/golden-tl/lang3/prop_step.out
+!1 check tests/lang3/prop_step_reset.tl => tests/golden-tl/lang3/prop_step_reset.out
+!1 check tests/lang3/prop_step_scalar.tl => tests/golden-tl/lang3/prop_step_scalar.out
+!1 check tests/lang3/prop_step_once.tl => tests/golden-tl/lang3/prop_step_once.out
+# Two-variable step invariants (invariant N[a: T][b: T]: C when P) and the
+# reflexivity of keyed step invariants at keys an op leaves alone.
+check tests/lang3/prop_step2.tl => tests/golden-tl/lang3/prop_step2.out
+!1 check tests/lang3/prop_step2_resurrect.tl => tests/golden-tl/lang3/prop_step2_resurrect.out
+!1 check tests/lang3/prop_step2_scalar.tl => tests/golden-tl/lang3/prop_step2_scalar.out
+!1 check tests/lang3/prop_step_strict.tl => tests/golden-tl/lang3/prop_step_strict.out
+# completes [when P] / reverts when P: when an op must succeed or revert.
+check tests/lang3/prop_completes.tl => tests/golden-tl/lang3/prop_completes.out
+!1 check tests/lang3/prop_completes_narrow.tl => tests/golden-tl/lang3/prop_completes_narrow.out
+!1 check tests/lang3/prop_completes_extra.tl => tests/golden-tl/lang3/prop_completes_extra.out
+!1 check tests/lang3/prop_reverts.tl => tests/golden-tl/lang3/prop_reverts.out
+# Pre-state reads (old(), when conditions) in a diagnostic's obligation
+# text: as written, and no crash on a completes clause's x + a.
+!1 check tests/lang3/prop_completes_plus.tl => tests/golden-tl/lang3/prop_completes_plus.out
+!1 check tests/lang3/prop_when_text.tl => tests/golden-tl/lang3/prop_when_text.out
+!1 check tests/lang3/prop_old_text.tl => tests/golden-tl/lang3/prop_old_text.out

@@ -1,0 +1,22 @@
+op transfer_ownership facts {
+    footprint depth 0: owner;
+    algebra owner exact;
+    cost sload 1, sstore 1, keccak 0;
+}
+op create_zone facts {
+    footprint depth 1: owner, is_tip20[token], transfer_policy_set[token], closed_loop_invalid[config], admin_zero[config], sequencer_set_invalid[config], metadata_too_long[token], next_zone_id, zone_config[next_zone_id];
+    algebra owner read;
+    algebra next_zone_id order;
+    algebra zone_config[next_zone_id] exact;
+    cost sload 4, sstore 2, keccak 1;
+    width next_zone_id u64;
+}
+op is_zone_portal facts {
+    footprint depth 0: next_zone_id;
+    algebra next_zone_id read;
+    cost sload 1, sstore 0, keccak 0;
+    // ghost (a word of the module, not storage): portal_out
+}
+examples/precompiles/zone_factory.tl: widths: next_zone_id u64
+examples/precompiles/zone_factory.tl: facts: 3 ops, 2 with every key a function of calldata (depth 0)
+examples/precompiles/zone_factory.tl: (op, state) pairs: read 2, delta 0, order 1, exact 2

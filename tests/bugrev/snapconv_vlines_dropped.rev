@@ -1,0 +1,12 @@
+# drivers/node_snapconv.tl read the C line and ignored V lines, so a
+# genesis chainspec's fork lines never reached imp_init and the snapshot
+# converter ran the chain id's built-in schedule (ba7b200d's class: 1337
+# is every fork through T13, any unknown id mainnet's). It now applies them
+# (imp_v_line) and calls imp_init(imp_sched_spec(chain)); dropping the V
+# branch again is error 163 at that call.
+class=wrong-fork-gate
+fix="driver V lines (2026-11-30)"
+file=drivers/node_snapconv.tl
+edit='s/        \} else if tag == .V. \{\n(            \/\/[^\n]*\n)*            if imp_v_line\(\) != 0 \{\n                exit\(41\);\n            \}\n/        /'
+test='DRIVER=src-tl/drivers/node_snapconv.tl STATE_FILES=full sh scripts/node-follow/build.sh tests/crypto/tlc.sh snapconv.bin 2>&1'
+want='error 163 line [0-9]+: imp_sched_spec needs a call of imp_v_line'

@@ -1,0 +1,11 @@
+# xe's block pipeline (src-tl/xe/xe_pipe.tl, session XeBlock): put back a
+# proposal that seals its block and never finalizes it (its refs would stay
+# out of the ready queue for good and the block never reach the follower
+# path). An XeSealed ends only by xe_fin_keep: one left live is 124.
+class=out-of-order-state
+fix="planted (xe_pipe.tl: session XeBlock)"
+file=xe/xe_pipe.tl
+edit='s/    xe_fin_keep\(sealed, out, parent, num\);\n//'
+build=validator_xe
+expect=124
+at='let sealed = xe_seal_block\(exe, parent'

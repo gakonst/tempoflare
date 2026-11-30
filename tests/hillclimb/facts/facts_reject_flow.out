@@ -1,0 +1,2 @@
+tests/hillclimb/facts_reject_flow.tl:20: error[flow]: op `leak`: `pub_total = notes[a];` writes a secret(Z) value to public `pub_total`
+tests/hillclimb/facts_reject_flow.tl: rejected (1 error(s))

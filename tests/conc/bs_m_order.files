@@ -1,0 +1,22 @@
+# net/bstore.tl with a planted bug: bs_wput publishes HEAD before it
+# stores the entry's head (file offset, length)
+rt.tl
+world/os.tl
+lib/mem.tl
+lib/layout.tl
+sys.tl
+net/sock.tl
+store/lines.tl
+!net/bstore.tl
+tests/mc.tl
+tests/mc_bs.tl
+edit net/bstore.tl s/(\n\s*)bs_put64\(s, sz\);/$1bs_wcw(BS_W_HEAD, wadd(hd, need)); bs_put64(s, sz);/
+edit net/bstore.tl s/\bbs_wcr\((BS_W_[A-Z]+)\)/load64(bs_wcp() + $1)/g
+edit net/bstore.tl s/\bbs_wcw\((BS_W_[A-Z]+), /store64(bs_wcp() + $1, /g
+edit net/bstore.tl s/\bbs_futex\((BS_W_[A-Z]+), 0, (.*?)\);/xo_wait(bs_wcp() + $1, $2, 1000000);/g
+edit net/bstore.tl s/\bbs_futex\((BS_W_[A-Z]+), 1, 0\);/xo_wake(bs_wcp() + $1, 2147483647);/g
+edit net/bstore.tl s/\bbs_put64\((s|s \+ 8|at|at \+ 8), /store64($1, /g
+edit net/bstore.tl s/\bbs_get64\((at|at \+ 8)\)/load64($1)/g
+edit net/bstore.tl s/let pid = bs_sysc\(57, 0, 0\);/let pid = 1;/
+edit net/bstore.tl s/^\@deterministic;$//m
+edit net/bstore.tl s/(while i < BS_WRN fuel 16384 \{\n\s*)mem_st8\(p, BS_WRN, i, 0\);/$1/

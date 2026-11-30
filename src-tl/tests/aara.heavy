@@ -1,0 +1,7 @@
+# tlc cost over the examples whose check takes minutes (TL_HEAVY=1).
+cost examples/fees.tl => tests/aara/golden/examples/fees.cost.out
+cost examples/precompiles/account_keychain.tl => tests/aara/golden/examples/account_keychain.cost.out
+cost examples/precompiles/stablecoin_dex.tl => tests/aara/golden/examples/stablecoin_dex.cost.out
+cost examples/precompiles/tip20_channel_reserve.tl => tests/aara/golden/examples/tip20_channel_reserve.cost.out
+cost examples/precompiles/tip403_registry.tl => tests/aara/golden/examples/tip403_registry.cost.out
+cost examples/precompiles/validator_config_v2.tl => tests/aara/golden/examples/validator_config_v2.cost.out

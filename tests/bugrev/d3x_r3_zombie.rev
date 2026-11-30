@@ -1,0 +1,15 @@
+# disk3's r3 restarted under the stager (node/state_disk3_stx.tl
+# d3x_r3_fork, before landing): the stager reaped the old workers once
+# without waiting (r3_reap_forked, WNOHANG) right after they left on the
+# validator's STOP, then r3_fork_workers wrote the new pids over theirs, so
+# a worker that had not exited yet was never reaped: 36 zombies in one test
+# run, and a run stopped with exit 97 once fork hit the user's process
+# limit. d3x_r3_fork now reaps them before forking (10 s at most) and counts
+# any left (unreaped= in the stx line, which the test wants 0); the edit
+# takes the wait out again.
+class=resource-lifecycle
+fix="W1 review of W2's r3 restart under the stager (never landed)"
+file=node/state_disk3_stx.tl
+edit='s/while r3_reap_forked\(\) > 0 && t < 10000 fuel 10000/while r3_reap_forked() > 0 && t < 0 fuel 10000/'
+test='XREST_ONLY=1 bash tests/node/state_disk3/run.sh 1 300'
+want='FAIL stager restart R=[12].* unreaped [1-9]'

@@ -1,0 +1,15 @@
+# 37645e2e's bucket-record tables (store/v2_root.tl v2f_init: the record
+# map, its index and its pages) were mapped on first use behind a guard on
+# v2f_m alone, from a function disk3's block path reaches (store/v2_merge.tl
+# v2g_buckets -> v2f_init, under d3s_fin's finalization): a first-use block
+# may only allocate the global its guard reads, so v2f_ix's and v2f_p's
+# mappings were run-phase allocations and main at de7b9ed failed the
+# STATE_FILES=disk3 build with error 61. 9c9d142e made the initializer @once
+# with its own ready flag. Put the guarded block back.
+class=run-phase-allocation
+fix="9c9d142e (fix(store): bucket-record tables are @once, so the disk3 validator builds)"
+file=store/v2_root.tl
+edit='s/\@once fn v2f_init\(\) -> u64 \{\n    if v2f_ready == 1 \{\n        return 0;\n    \}\n    v2f_m = mpt_block\(V2F_MB, 1\);\n    v2f_ix = mpt_block\(V2F_IB, 1\);\n    v2f_p = mpt_block\(V2F_PB, 1\);\n    v2f_gen = 1;\n    v2f_ready = 1;\n/fn v2f_init() -> u64 {\n    if v2f_m == 0 {\n        v2f_m = mpt_block(V2F_MB, 1);\n        v2f_ix = mpt_block(V2F_IB, 1);\n        v2f_p = mpt_block(V2F_PB, 1);\n        v2f_gen = 1;\n    }\n/'
+build=validator_disk3
+expect=61
+at='^        return arena_alloc\(n\);$'

@@ -1,0 +1,7 @@
+# the attach with its flip moved before the rooted fields are written: the reader reads them as they are written
+rt.tl
+store/lines.tl
+!tests/mc_model_attach.tl
+tests/mc.tl
+tests/mc_attach.tl
+edit tests/mc_model_attach.tl s/(    \/\/ the layer's accounts with their rooted fields\n)(.*?)(    if anew != aold \{\n        store64\(v2l_tp\(l\) \+ 32, anew\);\n.*?\n    \}\n)/$3$1$2/s

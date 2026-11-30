@@ -1,0 +1,9 @@
+# the RFC 6979 retry branches on whether the secret nonce candidate is valid instead of a masked select. cttaint (crypto/cttaint.tl) finds every function a declared
+# secret reaches and rejects the reintroduced form on its line.
+class=constant-time
+fix=b0c8106b
+file=crypto/secp256k1_sign.tl
+edit='s/ct_sk_cmov\(SG_K, SG_K2, 1 \^ ok\);/if ok == 0 {\n        ct_sk_copy(SG_K, SG_K2);\n    }/'
+ct=files:crypto_sign
+diag=': branch'
+at='if ok == 0 \{'

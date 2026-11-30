@@ -1,0 +1,12 @@
+fn mem_copy line 6 cost 20484 traps 6 unproven 3 raw 2 @trusted
+fn len line 15 cost 197 traps 4 unproven 0 raw 0 @total
+fn main line 23 cost 20688 traps 2 unproven 1 raw 0 @total
+site 8 kind 14
+site 9 kind 1
+site 9 kind 1
+site 9 kind 15
+site 9 kind 15
+site 25 kind 19
+violation 65 line 25
+summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 12 unproven 4 raw 2 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
+region: 1 raw sites and 1 additions proven, 1 call sites checked, 0 functions with requirements, 0 of 1 span arguments proven

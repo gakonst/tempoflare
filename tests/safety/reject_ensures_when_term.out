@@ -1,0 +1,1 @@
+tl0c: error 134 line 7: @ensures when-condition term is not result, a parameter, a number, a const or old(x) +/- K

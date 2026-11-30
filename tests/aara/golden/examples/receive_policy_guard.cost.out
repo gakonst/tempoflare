@@ -1,0 +1,8 @@
+examples/precompiles/receive_policy_guard.tl: op `store_blocked`: 11 storage operations on the worst path (8 reads, 3 writes)
+examples/precompiles/receive_policy_guard.tl: op `store_blocked`: sload 8, sstore 3, keccak 2, log 0 (worst path)
+examples/precompiles/receive_policy_guard.tl: op `claim`: 4 storage operations on the worst path (2 reads, 2 writes)
+examples/precompiles/receive_policy_guard.tl: op `claim`: sload 2, sstore 2, keccak 2, log 0 + host (worst path)
+examples/precompiles/receive_policy_guard.tl: op `burn_blocked_receipt`: 4 storage operations on the worst path (2 reads, 2 writes)
+examples/precompiles/receive_policy_guard.tl: op `burn_blocked_receipt`: sload 2, sstore 2, keccak 2, log 0 + host (worst path)
+examples/precompiles/receive_policy_guard.tl: op `balance_of`: 2 storage operations on the worst path (1 reads, 1 writes)
+examples/precompiles/receive_policy_guard.tl: op `balance_of`: sload 1, sstore 1, keccak 1, log 0 (worst path)

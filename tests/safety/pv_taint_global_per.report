@@ -1,0 +1,10 @@
+fn keep line 10 cost 2 traps 2 unproven 0 raw 0 @total
+fn gset line 14 cost 6 traps 2 unproven 0 raw 0 @total
+fn hset line 19 cost 6 traps 2 unproven 0 raw 0 @total
+fn tset line 24 cost 9 traps 2 unproven 1 raw 0 @trusted
+fn gload line 28 cost 5 traps 2 unproven 0 raw 0 @total
+fn hload line 35 cost 5 traps 2 unproven 0 raw 0 @total
+fn main line 42 cost 35 traps 2 unproven 0 raw 0 @total
+site 25 kind 19
+summary fns 7 bounded 7 recursive 0 unbounded 0 bound_attr 0 total_attr 6 traps 14 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
+region: 2 raw sites and 2 additions proven, 4 call sites checked, 0 functions with requirements, 3 of 4 span arguments proven

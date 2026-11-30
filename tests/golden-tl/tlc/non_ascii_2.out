@@ -1,0 +1,1 @@
+tests/tlc/non_ascii_2.tl:3: error[syntax]: unexpected character '€'

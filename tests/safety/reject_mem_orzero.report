@@ -1,0 +1,11 @@
+fn rawmap line 9 cost 6 traps 1 unproven 0 raw 1 alloc @trusted
+fn shm line 16 cost 9 traps 1 unproven 0 raw 0
+fn ring_get line 19 cost 25 traps 2 unproven 0 raw 0
+fn main line 26 cost 29000004 traps 3 unproven 0 raw 0
+site 10 kind 15
+violation 212 line 10
+summary fns 4 bounded 4 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 7 unproven 0 raw 1 alloc_fns 1 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
+infer shm line 16
+infer ring_get line 19
+infer main line 26
+infer: 3 functions, 18 lines

@@ -1,0 +1,9 @@
+mem bound 17974306 data 65592 text 878 stack 8388608 arena 73854 maps 9445374 files 0 sites 6 trusted_sys 0 call2 0 forks 0 trusted_once 0 trusted_grow 0 budget 67108864
+mem init 17904555 arena 4103 maps 9445374 files 0
+mem init form maps 1056766 + 8 * cap
+mem form maps 1056766 + 8 * cap
+mem total 9585698 + 8 * cap
+mem site line 30 bytes 8392703 kind maps
+mem site line 33 bytes 69751 kind arena
+mem tree 17974306 parent 17974306 children 0 causes 0
+mem tree form 9585698 + 8 * cap

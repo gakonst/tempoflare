@@ -1,0 +1,1 @@
+tests/tlc/perr_expect_word.tl:2: error[syntax]: expected 'u256', found 'u8'

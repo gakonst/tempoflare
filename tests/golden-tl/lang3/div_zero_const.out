@@ -1,0 +1,2 @@
+tests/lang3/div_zero_const.tl:9: error[division_by_zero]: op `f`: cannot prove `0` is nonzero in `s = x / ZERO;`
+tests/lang3/div_zero_const.tl: rejected (1 error(s))

@@ -1,0 +1,8 @@
+# The scalar multiplications' table lookup (ct_sm_lookup_tl, the tl0 body of ct_g1_lookup and ct_g2_lookup) read the entry the secret window digit names directly instead of reading every entry under a mask, so the address it loads depends on the BLS share's digits. With the share declared secret (cws_set_share's // ct-secret: sk), cttaint (crypto/cttaint.tl) follows the digit from the share through the scratch slots signing writes and rejects the load on its line.
+class=constant-time
+fix=1e5588ef
+file=crypto/bls12381_curve.tl
+edit='s/        let j = 0;\n        while j < n fuel 16 \{\n            let x = j \^ e;\n.*?            j = j \+ 1;\n        \}\n/        let o = (t + e * m + i) * NL;\n        r0 = fe[o + 0];\n        r1 = fe[o + 1];\n        r2 = fe[o + 2];\n        r3 = fe[o + 3];\n        r4 = fe[o + 4];\n        r5 = fe[o + 5];\n/s'
+ct=files:sx_validator
+diag=': index'
+at='r0 = fe\[o \+ 0\]'

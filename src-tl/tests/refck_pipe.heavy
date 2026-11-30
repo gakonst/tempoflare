@@ -1,0 +1,7 @@
+# TL_HEAVY=1: 24^4 = 331,776 schedules (~65 s); 144^3 = 2,985,984
+# schedules in four parts (~90-135 s each on a loaded 4-core host)
+4 2 0 0
+3 0 0 0 0 746496
+3 0 0 0 746496 746496
+3 0 0 0 1492992 746496
+3 0 0 0 2239488 746496

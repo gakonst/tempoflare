@@ -1,0 +1,6 @@
+fn spin line 17 cost 3005 traps 3 unproven 0 raw 0 @total
+fn two line 25 cost 12 traps 3 unproven 0 raw 0 @total
+fn gtwo line 33 cost 208 traps 5 unproven 0 raw 0 @total
+fn main line 45 cost 3237 traps 3 unproven 0 raw 0 @total
+summary fns 4 bounded 4 recursive 0 unbounded 0 bound_attr 0 total_attr 4 traps 14 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
+region: 8 raw sites and 2 additions proven, 2 call sites checked, 0 functions with requirements, 2 of 2 span arguments proven

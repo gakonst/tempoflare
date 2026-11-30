@@ -1,0 +1,10 @@
+# The keccak and record cipher pages' decoded bounds (crypto/jit_bound.tl on
+# x86dec.tl) against keccak.tl's and chacha20poly1305.tl's @jit consts and
+# within 5% of them, keccak_use_jit's and cp_use_jit's own checks, the
+# synthetic pages, and on this CPU each page's instructions:u within its
+# bound (stderr).
+=> tests/crypto/jit_bound/expected.txt
+# A declared bound below the decoded one halts at setup (exit 22).
+!22 over => tests/crypto/jit_bound/over.txt
+# The same for the Poly1305 page (jit_bound_cp.tl jb_cp_check).
+!22 over cp => tests/crypto/jit_bound/over_cp.txt

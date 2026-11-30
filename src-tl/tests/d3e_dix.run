@@ -1,0 +1,10 @@
+# The xe seam's pending blocks by digest (node/state_disk3_dix.tl) against
+# a model: clustered homes and shared first words (raw 1), the seeded hash
+# up to every slot live (raw 0); canaries 1-3 (no backward shift, the first
+# word alone, a miss that skips the stash) each fail.
+20000 1 1 0
+20000 2 1 0
+200000 3 0 0
+!1 20000 1 1 1
+!1 20000 1 1 2
+!1 20000 1 1 3

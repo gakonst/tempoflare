@@ -1,0 +1,7 @@
+fn settle line 13 cost 8 traps 2 unproven 0 raw 0 @total
+fn run line 25 cost 27 traps 6 unproven 0 raw 0 @total
+fn main line 40 cost 31 traps 1 unproven 0 raw 0 @total
+summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 9 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 1 dropped 1
+ensures fns 1 returns 3 calls 2
+ensures when 2 vacuous 3 assumed 4
+modifies fns 1 reached 1

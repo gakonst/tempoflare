@@ -1,0 +1,10 @@
+# mc_xh with xh_wake_sh's fence removed (a planted bug: the waker's go or
+# epoch store can sit in its store buffer while it reads every asleep flag
+# as 0, so a shard sleeps on the old value: a lost wake)
+rt.tl
+store/lines.tl
+xe/xe_sys.tl
+!xe/xe_pool.tl
+edit xe/xe_pool.tl s/(fn xh_wake_sh\(off: Off\) -> u64 \{\n)    xo_fence\(\);\n/$1\n/
+tests/mc.tl
+tests/mc_xh.tl

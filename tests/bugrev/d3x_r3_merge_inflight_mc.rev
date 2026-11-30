@@ -1,0 +1,15 @@
+# The corpus bug d3x_r3_merge_inflight (docs/BUGS.md, r3bound) under the
+# model checker instead of a node run: node/state_disk3_stx.tl
+# d3x_r3_settle merges the stager's layers in-line on a real file without
+# adopting the merge v2m_after forked first. tests/conc's d3x_restart runs
+# the real d3x_child, d3x_r3_fork, d3x_r3_settle, d3x_r3_request and
+# v2m_start / v2m_poll / v2m_after over a model of the store (one merge
+# child, its free pages and superblock; src-tl/tests/mc_d3x.tl), and with
+# the edit a restart while a merge is in flight merges beside it (check 9;
+# the pages and the flip both merges then make are checks 1 to 3).
+class=out-of-order-state
+fix="W1 review of W2's r3 restart under the stager (never landed)"
+file=node/state_disk3_stx.tl
+edit='s/\@after\(d3x_mwait\) //g; s/    let t0 = r3s_now\(\);\n    d3x_mwait\(\);\n/    let t0 = r3s_now();\n/; s/(    if v2l_fcount\(\) != 0 \{\n        if v2wd_can_fork\(\) == )0 \{\n            d3x_rc\(d3x_merge_now/${1}1 {\n            d3x_rc(d3x_merge_now/'
+test='sh tests/conc/run.sh d3x_restart'
+want='mc: error assert harness:0 p1 chek 9 '

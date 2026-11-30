@@ -1,0 +1,2 @@
+# net/peers.tl's sender (TL_NSEND, a cloned process seals and writes): nq_build frames as np_build does, connections handed over mid-stream, per-member order over interleaved channels with the ring wrapping, a full ring, a member that never reads, a member cut mid-stream and its redial with a fresh state (loopback, two processes; ~10 s).
+=> tests/net/nsend.expected

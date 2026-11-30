@@ -1,0 +1,17 @@
+layout: cpus=4 cores=4 l3=1 quota=- mem=32768M leader=- adm=- seal=- pool=0-3 front=4* adms=1* r3=2* r3d3=2* v2root=4* v2imp=4* par=0* vsw=2* rcw=2* pipe=2* bsw=1* nsend=1* d3tab=8192*M
+layout: cpus=8 cores=8 l3=2 quota=- mem=24576M leader=- adm=- seal=- pool=0-7 front=8* adms=1* r3=4* r3d3=4* v2root=8* v2imp=8* par=2* vsw=4* rcw=2* pipe=4* bsw=1* nsend=1* d3tab=8192*M
+layout: cpus=8 cores=8 l3=2 quota=- mem=24576M leader=0 adm=- seal=- pool=1-7 front=7* adms=1* r3=4* r3d3=4* v2root=8* v2imp=8* par=2* vsw=4* rcw=2* pipe=4* bsw=1* nsend=1* d3tab=8192*M
+layout: cpus=8 cores=8 l3=2 quota=- mem=24576M leader=0 adm=1 seal=- pool=2-7 front=6* adms=1* r3=4* r3d3=4* v2root=8* v2imp=8* par=2* vsw=4* rcw=2* pipe=4* bsw=1* nsend=1* d3tab=8192*M
+layout: cpus=8 cores=8 l3=2 quota=4 mem=24576M leader=0 adm=1 seal=- pool=2-7 front=2* adms=1* r3=2* r3d3=2* v2root=4* v2imp=4* par=0* vsw=2* rcw=2* pipe=2* bsw=1* nsend=1* d3tab=8192*M
+layout: cpus=48 cores=24 l3=4 quota=- mem=524288M leader=0 adm=1 seal=2 pool=3-23,27-47 front=16* adms=1* r3=16* r3d3=16* v2root=16* v2imp=32* par=12* vsw=16* rcw=12* pipe=16* bsw=1* nsend=10* d3tab=8192*M
+layout: cpus=16 cores=16 l3=2 quota=- mem=8192M leader=0 adm=1 seal=- pool=2-15 front=14* adms=1* r3=8* r3d3=1* v2root=16* v2imp=16* par=4* vsw=8* rcw=4* pipe=8* bsw=1* nsend=3* d3tab=8192*M
+layout: cpus=8 cores=8 l3=2 quota=- mem=65536M leader=0 adm=1 seal=- pool=2-7 front=6* adms=1* r3=4* r3d3=4* v2root=8* v2imp=8* par=2* vsw=4* rcw=2* pipe=4* bsw=1* nsend=1* d3tab=8192*M
+layout: cpus=9 cores=9 l3=2 quota=- mem=65536M leader=0 adm=1 seal=2 pool=3-8 front=6* adms=1* r3=4* r3d3=4* v2root=9* v2imp=9* par=2* vsw=4* rcw=2* pipe=4* bsw=1* nsend=1* d3tab=8192*M
+pool: slots=131072 pending=50000 queued=50000 pending_mib=64 queued_mib=64
+pool: slots=262144 pending=120000 queued=50000 pending_mib=64 queued_mib=64
+pool: slots=524288 pending=261120(clamped TL_POOL_PENDING=900000) queued=1(clamped TL_POOL_QUEUED=0) pending_mib=64 queued_mib=64
+pool: slots=131072 pending=64512(clamped TL_POOL_PENDING=120000) queued=50000 pending_mib=64 queued_mib=64
+pool: slots=262144 pending=120000 queued=50000 pending_mib=64 queued_mib=64
+layout: cpus=8 cores=8 l3=2 quota=- mem=24576Mc leader=0 adm=1 seal=- pool=2-7 front=6* adms=1* r3=4* r3d3=4* v2root=8* v2imp=8* par=2* vsw=4* rcw=2* pipe=4* bsw=1* nsend=1* d3tab=4096*M
+layout: cpus=8 cores=8 l3=2 quota=- mem=4096Mc leader=0 adm=1 seal=- pool=2-7 front=6* adms=1* r3=4* r3d3=1* v2root=8* v2imp=8* par=2* vsw=4* rcw=2* pipe=4* bsw=1* nsend=1* d3tab=1024*M
+layout: cpus=8 cores=8 l3=2 quota=- mem=4096Mc leader=0 adm=1 seal=- pool=2-7 front=6* adms=1* r3=4* r3d3=1* v2root=8* v2imp=8* par=2* vsw=4* rcw=2* pipe=4* bsw=1* nsend=1* d3tab=2048M

@@ -1,0 +1,1 @@
+tests/tlc/perr_key_depth.tl:3: error[limit]: map keys nested more than 3 deep

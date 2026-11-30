@@ -1,0 +1,1 @@
+tests/tlc/perr_div_zero.tl:3: error[type]: constant factor '0' is 0 or does not fit in u64

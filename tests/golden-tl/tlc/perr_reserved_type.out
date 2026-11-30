@@ -1,0 +1,1 @@
+tests/tlc/perr_reserved_type.tl:2: error[name]: 'bool' is reserved

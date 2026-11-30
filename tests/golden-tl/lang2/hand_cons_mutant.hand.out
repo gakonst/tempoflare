@@ -1,0 +1,2 @@
+DST FAILURE seed=0x5eed0001 op#5: invariant cons fails in the interpreter
+exit 1

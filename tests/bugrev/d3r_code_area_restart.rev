@@ -1,0 +1,15 @@
+# A forked reader's private code area (node/state_disk3_rd.tl
+# d3r_set_code: 4,096 codes) started over when full, inside a block, and
+# nothing else emptied it, so in a process's life the 4,097th new code hid
+# the codes its block had set: a later read of one answered invalid and the
+# dump dropped its code record. The area now empties at each block's end
+# (d3r_clear) and a full one inside a block is the overlay full (95; since
+# 96a48d6c through dc, one halt for 95 and 96). Put
+# back, tests/node/state_disk3/wrap.sh's reader (src-tl/tests/
+# d3rs_front.tl TL_D3RS_T=2) reads a code of its block back absent.
+class=capacity
+fix="fix(disk3): counters and ring offsets that wrapped or were reused"
+file=node/state_disk3_rd.tl
+edit='s/(overlay full\n            if d3r_cn >= D3R_CC \|\| d3r_cbn > D3R_CBYTES - D3R_CODE_CAP \{\n)                dc = 95;\n            \} else \{/${1}                d3r_cn = 0;\n                d3r_cbn = 0;\n            }\n            if dc == 0 {/'
+test='bash tests/node/state_disk3/wrap.sh codes'
+want="FAIL forked reader's codes"

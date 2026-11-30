@@ -1,0 +1,218 @@
+op create_policy facts {
+    footprint depth 1: pre_t2, policy_id_counter, policy_type[FIRST_POLICY_ID], policy_admin[FIRST_POLICY_ID], policy_type[policy_id_counter], policy_admin[policy_id_counter];
+    algebra policy_id_counter exact;
+    algebra policy_type[FIRST_POLICY_ID] exact;
+    algebra policy_admin[FIRST_POLICY_ID] exact;
+    algebra policy_type[policy_id_counter] exact;
+    algebra policy_admin[policy_id_counter] exact;
+    cost sload 6, sstore 3, keccak 2;
+    width policy_id_counter u64;
+    width policy_type u64;
+    // ghost (a word of the module, not storage): view_out
+    // ghost (a word of the module, not storage): created_out
+}
+op create_policy_with_accounts facts {
+    footprint depth 1: pre_t2, is_virtual[a], policy_id_counter, policy_type[FIRST_POLICY_ID], policy_admin[FIRST_POLICY_ID], policy_type[policy_id_counter], policy_admin[policy_id_counter], is_virtual[account], policy_set[created_out][account];
+    algebra policy_id_counter exact;
+    algebra policy_type[FIRST_POLICY_ID] exact;
+    algebra policy_admin[FIRST_POLICY_ID] exact;
+    algebra policy_type[policy_id_counter] exact;
+    algebra policy_admin[policy_id_counter] exact;
+    algebra policy_set[created_out][account] exact;
+    // cost: not derived for an op with a loop (tlc cost does not cover loops)
+    width policy_id_counter u64;
+    width policy_type u64;
+    // ghost (a word of the module, not storage): view_out
+    // ghost (a word of the module, not storage): created_out
+}
+op create_compound_policy facts {
+    footprint depth 1: policy_id_counter, policy_type[sender_policy_id], policy_admin[sender_policy_id], policy_type[recipient_policy_id], policy_admin[recipient_policy_id], policy_type[mint_recipient_policy_id], policy_admin[mint_recipient_policy_id], policy_type[FIRST_POLICY_ID], policy_admin[FIRST_POLICY_ID], compound_sender[FIRST_POLICY_ID], compound_recipient[FIRST_POLICY_ID], compound_mint_recipient[FIRST_POLICY_ID], policy_type[policy_id_counter], policy_admin[policy_id_counter], compound_sender[policy_id_counter], compound_recipient[policy_id_counter], compound_mint_recipient[policy_id_counter];
+    algebra policy_id_counter exact;
+    algebra policy_type[sender_policy_id] exact;
+    algebra policy_admin[sender_policy_id] exact;
+    algebra policy_type[recipient_policy_id] exact;
+    algebra policy_admin[recipient_policy_id] exact;
+    algebra policy_type[mint_recipient_policy_id] exact;
+    algebra policy_admin[mint_recipient_policy_id] exact;
+    algebra policy_type[FIRST_POLICY_ID] exact;
+    algebra policy_admin[FIRST_POLICY_ID] exact;
+    algebra compound_sender[FIRST_POLICY_ID] exact;
+    algebra compound_recipient[FIRST_POLICY_ID] exact;
+    algebra compound_mint_recipient[FIRST_POLICY_ID] exact;
+    algebra policy_type[policy_id_counter] exact;
+    algebra policy_admin[policy_id_counter] exact;
+    algebra compound_sender[policy_id_counter] exact;
+    algebra compound_recipient[policy_id_counter] exact;
+    algebra compound_mint_recipient[policy_id_counter] exact;
+    cost sload 24, sstore 6, keccak 11;
+    width policy_id_counter u64;
+    width policy_type u64;
+    width compound_sender u64;
+    width compound_recipient u64;
+    width compound_mint_recipient u64;
+    // ghost (a word of the module, not storage): created_out
+}
+op set_policy_admin facts {
+    footprint depth 0: pre_t2, policy_type[policy_id], policy_admin[policy_id], policy_id_counter;
+    algebra policy_type[policy_id] read;
+    algebra policy_admin[policy_id] exact;
+    algebra policy_id_counter read;
+    cost sload 4, sstore 1, keccak 2;
+}
+op modify_policy_whitelist facts {
+    footprint depth 0: is_virtual[account], pre_t2, policy_type[policy_id], policy_admin[policy_id], policy_id_counter, policy_set[policy_id][account];
+    algebra policy_type[policy_id] read;
+    algebra policy_admin[policy_id] read;
+    algebra policy_id_counter read;
+    algebra policy_set[policy_id][account] exact;
+    cost sload 6, sstore 1, keccak 4;
+}
+op modify_policy_blacklist facts {
+    footprint depth 0: is_virtual[account], pre_t2, policy_type[policy_id], policy_admin[policy_id], policy_id_counter, policy_set[policy_id][account];
+    algebra policy_type[policy_id] read;
+    algebra policy_admin[policy_id] read;
+    algebra policy_id_counter read;
+    algebra policy_set[policy_id][account] exact;
+    cost sload 6, sstore 1, keccak 4;
+}
+op set_receive_policy facts {
+    footprint depth 0: is_virtual[sender], invalid_recovery_authority[recovery_authority], policy_id_counter, policy_type[sender_policy_id], policy_type[token_filter_id], has_receive_policy[sender], recv_sender_policy_id[sender], recv_sender_policy_type[sender], recv_token_filter_id[sender], recv_token_filter_type[sender], recv_recovery_mode[sender], recv_recovery_address[sender];
+    algebra policy_id_counter read window sender_policy_id + 1, window token_filter_id + 1, window token_filter_id + 1;
+    algebra policy_type[sender_policy_id] read;
+    algebra policy_type[token_filter_id] read;
+    algebra has_receive_policy[sender] exact;
+    algebra recv_sender_policy_id[sender] exact;
+    algebra recv_sender_policy_type[sender] exact;
+    algebra recv_token_filter_id[sender] exact;
+    algebra recv_token_filter_type[sender] exact;
+    algebra recv_recovery_mode[sender] exact;
+    algebra recv_recovery_address[sender] exact;
+    cost sload 4, sstore 7, keccak 9;
+    width recv_sender_policy_id u64;
+    width recv_sender_policy_type u64;
+    width recv_token_filter_id u64;
+    width recv_token_filter_type u64;
+    width recv_recovery_mode u64;
+}
+op receive_policy facts {
+    footprint depth 0: recv_sender_policy_type[account], recv_token_filter_type[account], recv_recovery_mode[account], recv_recovery_address[account];
+    algebra recv_sender_policy_type[account] read cap 2;
+    algebra recv_token_filter_type[account] read cap 2;
+    algebra recv_recovery_mode[account] read;
+    algebra recv_recovery_address[account] read;
+    cost sload 5, sstore 0, keccak 4;
+    // ghost (a word of the module, not storage): admin_out
+}
+op check_receive_policy facts {
+    footprint depth 1: has_receive_policy[receiver], recv_token_filter_id[receiver], recv_recovery_mode[receiver], recv_recovery_address[receiver], recv_sender_policy_id[receiver], policy_set[recv_sender_policy_id[receiver]][sender], recv_sender_policy_type[receiver], pre_t2, policy_set[recv_token_filter_id[receiver]][token], recv_token_filter_type[receiver];
+    algebra has_receive_policy[receiver] read;
+    algebra recv_token_filter_id[receiver] read;
+    algebra recv_recovery_mode[receiver] read;
+    algebra recv_recovery_address[receiver] read;
+    algebra recv_sender_policy_id[receiver] read;
+    algebra policy_set[recv_sender_policy_id[receiver]][sender] read;
+    algebra recv_sender_policy_type[receiver] read;
+    algebra policy_set[recv_token_filter_id[receiver]][token] read;
+    algebra recv_token_filter_type[receiver] read;
+    cost sload 18, sstore 0, keccak 11;
+    // ghost (a word of the module, not storage): auth_out
+    // ghost (a word of the module, not storage): view_out
+    // ghost (a word of the module, not storage): admin_out
+}
+op migrate_transfer_policy_ids facts {
+    footprint depth 0: migration_is_tip20[token], binding_is_set[token], legacy_transfer_policy_id[token], binding_policy_id[token];
+    algebra binding_is_set[token] exact;
+    algebra legacy_transfer_policy_id[token] exact;
+    algebra binding_policy_id[token] exact;
+    // cost: not derived for an op with a loop (tlc cost does not cover loops)
+    width binding_policy_id u256;
+    width legacy_transfer_policy_id u64;
+    // ghost (a word of the module, not storage): view_out
+}
+op migrate_transfer_policy_id facts {
+    footprint depth 0: factory_is_tip20[token], binding_is_set[token], legacy_transfer_policy_id[token], binding_policy_id[token];
+    algebra binding_is_set[token] exact;
+    algebra legacy_transfer_policy_id[token] exact;
+    algebra binding_policy_id[token] exact;
+    cost sload 2, sstore 3, keccak 3;
+    width binding_policy_id u256;
+    width legacy_transfer_policy_id u64;
+}
+op set_token_transfer_policy facts {
+    footprint depth 0: binding_policy_id[token], binding_is_set[token];
+    algebra binding_policy_id[token] exact;
+    algebra binding_is_set[token] exact;
+    cost sload 0, sstore 2, keccak 2;
+    width binding_policy_id u256;
+}
+op token_policy_id facts {
+    footprint depth 0: pre_t9, binding_is_set[token], binding_policy_id[token], legacy_transfer_policy_id[token];
+    algebra binding_is_set[token] read;
+    algebra binding_policy_id[token] read;
+    algebra legacy_transfer_policy_id[token] read;
+    cost sload 2, sstore 0, keccak 2;
+    // ghost (a word of the module, not storage): view_out
+}
+op token_transfer_policy_id facts {
+    footprint depth 0: factory_is_tip20[token], binding_is_set[token], binding_policy_id[token], legacy_transfer_policy_id[token];
+    algebra binding_is_set[token] read;
+    algebra binding_policy_id[token] read;
+    algebra legacy_transfer_policy_id[token] read;
+    cost sload 2, sstore 0, keccak 2;
+    // ghost (a word of the module, not storage): auth_out
+    // ghost (a word of the module, not storage): view_out
+}
+op is_authorized_as facts {
+    footprint depth 1: pre_t6, policy_type[policy_id], pre_t2, compound_recipient[policy_id], policy_type[compound_recipient[policy_id]], policy_admin[compound_recipient[policy_id]], policy_id_counter, policy_set[compound_recipient[policy_id]][user], compound_mint_recipient[policy_id], policy_type[compound_mint_recipient[policy_id]], policy_admin[compound_mint_recipient[policy_id]], policy_set[compound_mint_recipient[policy_id]][user], compound_sender[policy_id], policy_type[compound_sender[policy_id]], policy_admin[compound_sender[policy_id]], policy_set[compound_sender[policy_id]][user], policy_admin[policy_id], policy_set[policy_id][user];
+    algebra policy_type[policy_id] read;
+    algebra compound_recipient[policy_id] read;
+    algebra policy_type[compound_recipient[policy_id]] read;
+    algebra policy_admin[compound_recipient[policy_id]] read;
+    algebra policy_id_counter read;
+    algebra policy_set[compound_recipient[policy_id]][user] read;
+    algebra compound_mint_recipient[policy_id] read;
+    algebra policy_type[compound_mint_recipient[policy_id]] read;
+    algebra policy_admin[compound_mint_recipient[policy_id]] read;
+    algebra policy_set[compound_mint_recipient[policy_id]][user] read;
+    algebra compound_sender[policy_id] read;
+    algebra policy_type[compound_sender[policy_id]] read;
+    algebra policy_admin[compound_sender[policy_id]] read;
+    algebra policy_set[compound_sender[policy_id]][user] read;
+    algebra policy_admin[policy_id] read;
+    algebra policy_set[policy_id][user] read;
+    cost sload 25, sstore 0, keccak 11;
+    // ghost (a word of the module, not storage): auth_out
+}
+op get_policy_id_counter facts {
+    footprint depth 0: policy_id_counter;
+    algebra policy_id_counter read;
+    cost sload 1, sstore 0, keccak 0;
+    // ghost (a word of the module, not storage): view_out
+}
+op policy_exists facts {
+    footprint depth 0: policy_id_counter;
+    algebra policy_id_counter read;
+    cost sload 1, sstore 0, keccak 0;
+    // ghost (a word of the module, not storage): view_out
+}
+op policy_data facts {
+    footprint depth 0: pre_t2, policy_id_counter, policy_type[policy_id], policy_admin[policy_id];
+    algebra policy_id_counter read window policy_id + 1, window policy_id + 1;
+    algebra policy_type[policy_id] read;
+    algebra policy_admin[policy_id] read;
+    cost sload 6, sstore 0, keccak 2;
+    // ghost (a word of the module, not storage): view_out
+    // ghost (a word of the module, not storage): admin_out
+}
+op compound_policy_data facts {
+    footprint depth 0: policy_type[policy_id], policy_admin[policy_id], policy_id_counter, compound_sender[policy_id];
+    algebra policy_type[policy_id] read;
+    algebra policy_admin[policy_id] read;
+    algebra policy_id_counter read;
+    algebra compound_sender[policy_id] read;
+    cost sload 7, sstore 0, keccak 3;
+    // ghost (a word of the module, not storage): view_out
+}
+examples/precompiles/tip403_registry.tl: widths: policy_id_counter u64, policy_type u64, compound_sender u64, compound_recipient u64, compound_mint_recipient u64, recv_sender_policy_id u64, recv_sender_policy_type u64, recv_token_filter_id u64, recv_token_filter_type u64, recv_recovery_mode u64, binding_policy_id u256, legacy_transfer_policy_id u64
+examples/precompiles/tip403_registry.tl: facts: 19 ops, 14 with every key a function of calldata (depth 0)
+examples/precompiles/tip403_registry.tl: (op, state) pairs: read 44, delta 0, order 0, exact 31

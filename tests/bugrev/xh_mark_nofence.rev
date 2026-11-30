@@ -1,0 +1,11 @@
+# Planted (no past bug): xe_pool's xh_mark without its fence. A shard's done
+# store can still sit in its store buffer while it reads L's asleep flag as
+# not its own and wakes nobody; L, which raised the flag, fenced and read
+# the old done word, sleeps on it (a stall of one 200 us timeout per step
+# in production; for good under the model checker, which has none).
+class=resource-lifecycle
+fix="none (planted: xe_pool.tl's design, fence between the done store and the flag read)"
+file=xe/xe_pool.tl
+edit='s/(XH_S_DONE, step\);\n)    xo_fence\(\);\n/$1/'
+test='sh tests/conc/run.sh xh_pool_w2'
+want='mc: error deadlock xe/xe_pool.tl:181 p0'

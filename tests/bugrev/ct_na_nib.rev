@@ -1,0 +1,9 @@
+# net/args.tl na_nib decoded each hex digit of a key argument (the validator's and the stream driver's signing key) with an if per digit range, so its timing followed the key's digits; the fix decodes it with masks (na_hexd). cttaint (crypto/cttaint.tl) finds every function a declared
+# secret reaches and rejects the reintroduced form on its line.
+class=constant-time
+fix=59347380
+file=net/args.tl
+edit='s/(fn na_hexd\(c: u64\) -> u64 \{\n).*?\n\}\n/$1    if c >= 97 {\n        return wsub(c, 87);\n    }\n    if c >= 65 {\n        return wsub(c, 55);\n    }\n    if c >= 48 {\n        return wsub(c, 48);\n    }\n    rt_fatal(70);\n    return 0;\n}\n/s'
+ct=files:net_echo
+diag=': branch'
+at='if c >= 97'

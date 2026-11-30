@@ -1,0 +1,2 @@
+# 2000 seeds (~145 s).
+2000 $B 1000 < src-tl/consensus/fixtures/epoch_dkg.txt

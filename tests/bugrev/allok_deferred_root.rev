@@ -1,0 +1,16 @@
+# The follower's summary counted a block all ok when its deferred state
+# root (Q's root every, settled before a snapshot or at EOF) did not match
+# its header's: root_settle printed "deferred_root <n> bad" and stopped
+# snapshots, but the block stayed in all_ok and the run exited 0 ("Q 100 1
+# 10" with block 39's root flipped: all_ok=40 of 40). A bad deferred root
+# is now a DefBad token that only fol_root_bad makes and only fol_all_off
+# ends, taking the block out of all_ok; the run exits 44 at EOF. Putting
+# the old settle back (the verdict printed, the block left counted) drops
+# the token: 124 at its let. tests/node/snap 5 is the run-time test.
+class=missing-validation
+fix="all_ok deferred root, 2026-11-30"
+file=drivers/node_follow.tl
+edit='s/(let b = fol_root_bad\(num\);)\n    fol_all_off\(b\);\n/$1\n/'
+build=follow
+expect=124
+at='let b = fol_root_bad\(num\);'

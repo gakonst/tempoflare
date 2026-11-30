@@ -1,0 +1,13 @@
+# Planted (no past bug): jr_push writes the journal entry at jr_n but no
+# longer moves the counter past it, so the next push overwrites the entry
+# and a revert to a snapshot taken before both undoes one change instead of
+# two. jr_push states @ensures(jr_n >= 1 when result != 0): on the path
+# that returns the entry's address the counter must have moved, so that
+# return fails the proof.
+class=out-of-order-state
+fix="this commit (@ensures on jr_push)"
+file=exec/state.tl
+edit='s/    jr_b\[j\] = b;\n    jr_n = j \+ 1;\n/    jr_b[j] = b;\n/'
+build=validator
+expect=130
+at='return jr_w \+ 32 \* j;'

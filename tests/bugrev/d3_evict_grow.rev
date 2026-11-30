@@ -1,0 +1,21 @@
+# The disk2 record-budget bug's class put back into disk3: node/state_disk2_ev.tl
+# emptied the record tables only at a commit with nothing above the
+# committed state, so under a record budget (MEM_CAP=24G) its tables grew
+# without bound. disk3 holds the record table to its budget between blocks
+# (node/state_disk3.tl d3_idle -> d3_evict_idle -> v3t_evict_idle). The edit
+# makes the idle pass grow the table instead of evicting when it is over
+# budget: it maps a new slot slab (v3t_shm(V3T_SSLAB), 20 GiB of shared
+# memory) each time. d3_idle carries @mem_budget(0) (it maps and allocates
+# nothing): tl0c/mem.tl proves each call's bytes and stops it with 212 on
+# the mapping's line. Eviction skipped while a layer is pending (disk2's
+# gate) maps nothing: the slabs' touched pages are bounded by their fill
+# counters (store/v3_rt.tl @mem_fill), which v3t_snew holds under the
+# budget-derived v3t_smaxn whether eviction runs or not, so the table halts
+# full instead of growing; bugrev/d3_fill_unheld puts back the slot table
+# held only by its slab's size, which 214 refuses.
+class=capacity
+fix="w3/store disk2 eviction (2026-11-26, e4bdaf91); disk3 d3_evict_idle"
+file=node/state_disk3.tl
+edit='s/    let n = v3t_evict_idle\(o, v3t_budget\(1\), v3t_budget\(2\)\);\n/    v3t_sslab = v3t_shm(V3T_SSLAB);\n    let n = 0;\n/'
+test='sh tests/bugrev/mem0.sh validator_disk3'
+want='violation 212 line [0-9]+: v3t_sslab = v3t_shm\(V3T_SSLAB\);'

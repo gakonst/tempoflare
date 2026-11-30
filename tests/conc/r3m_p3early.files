@@ -1,0 +1,30 @@
+# A planted bug (tests/conc/cases: must be caught): r3 (tests/conc/r3.files) whose worker 0
+# publishes p3 (ctl 320) before it writes the root (r3_close_end).
+rt.tl
+store/lines.tl
+lib/layout.tl
+crypto/keccak.tl
+crypto/keccak_f.tl
+crypto/jit_map.tl
+crypto/x86_jit.tl
+crypto/keccak_jit.tl
+x86dec.tl
+crypto/jit_bound.tl
+!rlp.tl
+store/mpt.tl
+!store/pages.tl
+!store/r3_sys.tl
+!store/r3.tl
+store/r3_nostore.tl
+tests/mc.tl
+tests/mc_r3.tl
+# The harness's shims (each keeps the file's lines where they were):
+# rlp_copy's 32-byte chunks are a vector intrinsic: the same four word
+# copies, so the hooks see them
+edit rlp.tl s/vcopy\(dst \+ i, src \+ i, 32\);/store64(dst + i, load64(src + i)); store64(dst + i + 8, load64(src + i + 8)); store64(dst + i + 16, load64(src + i + 16)); store64(dst + i + 24, load64(src + i + 24));/
+# a worker leaving on a STOP exits: in a run that is its end (mch_exit)
+edit store/r3_sys.tl s/(\@halts\("halt primitive: stops the process"\) fn r3s_exit\(code: u64\) -> ! \{\n    )exit\(code\);/$1mch_exit(code); exit(code);/
+# the instrumented load8 returns a u64: the region checker's byte range
+# (pf_r16 and the like build words from bytes) comes back with a mask
+edit store/pages.tl s/\bload8\(((?:[^()]++|\((?1)\))*)\)/(load8($1) & 255)/g
+edit store/r3.tl s/(        r3_combine\(r3_sh\(\), R3_SHB, R3_AOFF)/        r3_shw(320, wadd(bn, 1)); r3_combine(r3_sh(), R3_SHB, R3_AOFF/

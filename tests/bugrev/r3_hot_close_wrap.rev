@@ -1,0 +1,19 @@
+# r3's hot leaves (store/r3.tl r3_heat, r3_hot), checked per close against
+# the abstract state by the refinement checker (src-tl/tests/refck_r3.tl):
+# put back the rule before 1812e072, where a write counted as the same
+# close's from the leaf header's 8-bit close number alone. A leaf written
+# twice in close 1 (hot, listed, walked at that close) and written again
+# 256 closes later looked already listed: its write marked no path and the
+# close hashed a stale branch. refck_r3's wrap family (every gap 1..300, a
+# leaf group written twice in close 1 and once in close 1 + gap, alone)
+# must reject close 257 with the engine's and the reference's roots, at 1
+# and 4 forked workers. The header's close number is untyped here too
+# (let ep: R3Cl8 becomes let ep): typed, the old rule is error 147 at
+# compile time (bugrev/r3_close8_wrap), and this case checks the run-time
+# net under it.
+class=overflow-width
+fix="1812e072 fix(r3): a hot leaf counts on only while listed in this close"
+file=store/r3.tl
+edit='s/let ep: R3Cl8 = /let ep = /; s/if ep == cur && \(cnt < 2 \|\| \(h & R3_H_HL\) != 0 \|\| r3_canary == 22\) \{/if ep == cur {/; s/\(\(h >> 32\) & 255\) >= 2 && \(\(h & R3_H_HL\) != 0 \|\| r3_canary == 22\) \{/((h >> 32) \& 255) >= 2 {/'
+test='(cd src-tl && for f in $(cat tests/refck_r3.files); do cat "$f"; printf "\n\034"; done) > refck.src && "$TL0C" build0 < refck.src > refck && chmod +x refck && ./refck 1 1 0 2 1 0 1 300 && ./refck 1 4 0 2 1 0 1 300'
+want='refck_r3: REJECT close=257 what=root engine=[0-9a-f]{64} ref=[0-9a-f]{64}'

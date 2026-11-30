@@ -1,0 +1,1 @@
+tl0c: error 134 line 6: @ensures g[x] needs an array global g of integers and x a parameter, a number or a const

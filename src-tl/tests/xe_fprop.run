@@ -1,0 +1,14 @@
+# Footprint scheduling (src-tl/xe/xe_ref.tl xr_fp_block and xr_fp_build on
+# xe_adv.tl's blocks with general ops): 2,000 blocks, then 20,000; exit 1
+# on a mismatch, 2 on a case that never occurred.
+
+20000
+# Each mutant of the scheduler must fail (exit 1): order cells conflict
+# with nothing; windows checked on committed values alone; a cell another
+# position writes counts as read only; exact cells conflict with nothing;
+# no zero rule for the balances general ops credit.
+!1 2000 1
+!1 2000 2
+!1 2000 3
+!1 2000 4
+!1 2000 5

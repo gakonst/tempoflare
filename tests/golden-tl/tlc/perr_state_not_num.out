@@ -1,0 +1,1 @@
+tests/tlc/perr_state_not_num.tl:4: error[type]: 'a' is a bool, address or bytes32 state, not a number

@@ -1,0 +1,44 @@
+# Size taint and revocable authorizations (src-tl/tl0c/taint.tl,
+# docs/HILLCLIMB.md). Each tests/taint/reject_X.tl names in its header the error it
+# stops with (its .out); each ok_X.tl builds, and scripts/test.sh runs it
+# (exit 0).
+!1 build0 < tests/taint/reject_alloc.tl => tests/taint/reject_alloc.out
+!1 build0 < tests/taint/reject_alloc_direct.tl => tests/taint/reject_alloc_direct.out
+!1 build0 < tests/taint/reject_attr_args.tl => tests/taint/reject_attr_args.out
+!1 build0 < tests/taint/reject_attr_const.tl => tests/taint/reject_attr_const.out
+!1 build0 < tests/taint/reject_attr_var_other.tl => tests/taint/reject_attr_var_other.out
+!1 build0 < tests/taint/reject_auth_forge.tl => tests/taint/reject_auth_forge.out
+!1 build0 < tests/taint/reject_auth_loop.tl => tests/taint/reject_auth_loop.out
+!1 build0 < tests/taint/reject_auth_stale.tl => tests/taint/reject_auth_stale.out
+!1 build0 < tests/taint/reject_auth_store.tl => tests/taint/reject_auth_store.out
+!1 build0 < tests/taint/reject_cap_edge.tl => tests/taint/reject_cap_edge.out
+!1 build0 < tests/taint/reject_flow.tl => tests/taint/reject_flow.out
+!1 build0 < tests/taint/reject_global_order.tl => tests/taint/reject_global_order.out
+!1 build0 < tests/taint/reject_guard_tainted.tl => tests/taint/reject_guard_tainted.out
+!1 build0 < tests/taint/reject_loop.tl => tests/taint/reject_loop.out
+!1 build0 < tests/taint/reject_loop_both.tl => tests/taint/reject_loop_both.out
+!1 build0 < tests/taint/reject_loop_down.tl => tests/taint/reject_loop_down.out
+!1 build0 < tests/taint/reject_loop_flip.tl => tests/taint/reject_loop_flip.out
+!1 build0 < tests/taint/reject_loop_uncounted.tl => tests/taint/reject_loop_uncounted.out
+!1 build0 < tests/taint/reject_mmap.tl => tests/taint/reject_mmap.out
+!1 build0 < tests/taint/reject_mmap_intrinsic.tl => tests/taint/reject_mmap_intrinsic.out
+!1 build0 < tests/taint/reject_mul.tl => tests/taint/reject_mul.out
+!1 build0 < tests/taint/reject_reassign.tl => tests/taint/reject_reassign.out
+!1 build0 < tests/taint/reject_reserve.tl => tests/taint/reject_reserve.out
+!1 build0 < tests/taint/reject_span_other.tl => tests/taint/reject_span_other.out
+!1 build0 < tests/taint/reject_write.tl => tests/taint/reject_write.out
+build0 < tests/taint/ok_auth_fresh.tl
+build0 < tests/taint/ok_cap_edge.tl
+build0 < tests/taint/ok_capacity.tl
+build0 < tests/taint/ok_guard.tl
+build0 < tests/taint/ok_loop_param.tl
+build0 < tests/taint/ok_loop_wait.tl
+build0 < tests/taint/ok_pre.tl
+build0 < tests/taint/ok_span.tl
+build0 < tests/taint/ok_span_region.tl
+build0 < tests/taint/ok_unrelated.tl
+build0 < tests/taint/ok_untainted.tl
+# check0 reports the counts: sinks, tainted ones proven, sink-parameter
+# functions and violations
+!1 check0 < tests/taint/reject_flow.tl => tests/taint/reject_flow.check0
+check0 < tests/taint/ok_guard.tl => tests/taint/ok_guard.check0

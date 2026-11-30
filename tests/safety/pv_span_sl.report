@@ -1,0 +1,17 @@
+fn pick line 12 cost 4 traps 1 unproven 0 raw 0 @total
+fn halt line 16 cost 4 traps 1 unproven 0 raw 0 halts 1 @total
+fn win line 21 cost 9 traps 3 unproven 0 raw 0 halts 1 @total
+fn win_u line 28 cost 9 traps 3 unproven 0 raw 0 halts 1 @total
+fn dec_t line 35 cost 5 traps 1 unproven 0 raw 0 @total
+fn dec_u line 42 cost 5 traps 1 unproven 0 raw 0 @total
+fn bad line 49 cost 25 traps 3 unproven 0 raw 0 @total
+fn good line 55 cost 26 traps 3 unproven 0 raw 0 @total
+fn tcall line 61 cost 28 traps 2 unproven 1 raw 0 @trusted
+fn main line 65 cost 59 traps 1 unproven 0 raw 0 @total
+site 62 kind 19
+summary fns 10 bounded 10 recursive 0 unbounded 0 bound_attr 0 total_attr 9 traps 19 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
+halt 17
+halt 23
+halt 30
+halts 3 fns 3
+region: 2 raw sites and 0 additions proven, 5 call sites checked, 0 functions with requirements, 4 of 5 span arguments proven

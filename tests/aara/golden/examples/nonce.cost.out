@@ -1,0 +1,6 @@
+examples/precompiles/nonce.tl: op `increment_nonce`: 3 storage operations on the worst path (2 reads, 1 writes)
+examples/precompiles/nonce.tl: op `increment_nonce`: sload 2, sstore 1, keccak 6, log 1 (worst path)
+examples/precompiles/nonce.tl: op `check_and_mark_expiring_nonce`: 14 storage operations on the worst path (10 reads, 4 writes)
+examples/precompiles/nonce.tl: op `check_and_mark_expiring_nonce`: sload 10, sstore 4, keccak 8, log 0 (worst path)
+examples/precompiles/nonce.tl: op `get_nonce`: 2 storage operations on the worst path (1 reads, 1 writes)
+examples/precompiles/nonce.tl: op `get_nonce`: sload 1, sstore 1, keccak 2, log 0 (worst path)

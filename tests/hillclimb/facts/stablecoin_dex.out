@@ -1,0 +1,198 @@
+op create_pair facts {
+    footprint depth 0: is_tip20[base], pair_not_usd[base], book_pos[book], book_keys_len;
+    algebra book_pos[book] exact;
+    algebra book_keys_len order;
+    cost sload 4, sstore 2, keccak 1;
+    width book_keys_len u64;
+    width book_pos u64;
+}
+op set_book_index facts {
+    footprint depth 0: book_keys_len;
+    algebra book_keys_len read window index + 1;
+    cost sload 1, sstore 0, keccak 0;
+}
+op place_ask facts {
+    footprint depth 1: book_pos[BOOK], book_keys_len, misaligned[tick], quote_ok[DEX][sender], paused[QUOTE], base_ok[sender][DEX], paused[BASE], base_bal[sender], base_wallet_short[sender], base_bal_total, ask_total, order_seq, order_maker[order_seq][sender], ask_rem[order_seq];
+    algebra book_pos[BOOK] exact;
+    algebra book_keys_len order;
+    algebra base_bal[sender] exact;
+    algebra base_bal_total exact;
+    algebra ask_total delta cap max_u128 - base_bal_total - (amount - base_bal[sender]);
+    algebra order_seq order;
+    algebra order_maker[order_seq][sender] exact;
+    algebra ask_rem[order_seq] delta;
+    cost sload 18, sstore 8, keccak 5;
+    width base_bal u128;
+    width base_bal_total u128;
+    width ask_rem u128;
+    width ask_total u128;
+    width order_seq u64;
+    width book_keys_len u64;
+    width book_pos u64;
+}
+op place_bid facts {
+    footprint depth 1: book_pos[BOOK], book_keys_len, misaligned[tick], order_seq, price_ok[order_seq], base_ok[DEX][sender], paused[BASE], quote_ok[sender][DEX], paused[QUOTE], quote_bal[sender], quote_wallet_short[sender], quote_bal_total, bid_total, order_maker[order_seq][sender], bid_rem[order_seq], bid_escrow[order_seq];
+    algebra book_pos[BOOK] exact;
+    algebra book_keys_len order;
+    algebra order_seq order;
+    algebra quote_bal[sender] exact;
+    algebra quote_bal_total exact;
+    algebra bid_total delta cap max_u128 - quote_bal_total - (quote_amount - quote_bal[sender]);
+    algebra order_maker[order_seq][sender] exact;
+    algebra bid_rem[order_seq] exact;
+    algebra bid_escrow[order_seq] delta;
+    cost sload 20, sstore 9, keccak 6;
+    width quote_bal u256;
+    width quote_bal_total u256;
+    width bid_rem u256;
+    width bid_escrow u128;
+    width bid_total u128;
+    width order_seq u64;
+    width book_keys_len u64;
+    width book_pos u64;
+}
+op place_flip_ask facts {
+    footprint depth 1: book_pos[BOOK], book_keys_len, misaligned[tick], misaligned[flip_tick], quote_ok[DEX][sender], paused[QUOTE], base_ok[sender][DEX], paused[BASE], base_bal[sender], base_wallet_short[sender], base_bal_total, ask_total, order_seq, order_maker[order_seq][sender], order_flip[order_seq], ask_rem[order_seq];
+    algebra book_pos[BOOK] exact;
+    algebra book_keys_len order;
+    algebra base_bal[sender] exact;
+    algebra base_bal_total exact;
+    algebra ask_total delta cap max_u128 - base_bal_total - (amount - base_bal[sender]);
+    algebra order_seq order;
+    algebra order_maker[order_seq][sender] exact;
+    algebra order_flip[order_seq] exact;
+    algebra ask_rem[order_seq] delta;
+    cost sload 19, sstore 9, keccak 6;
+    width base_bal u128;
+    width base_bal_total u128;
+    width ask_rem u128;
+    width ask_total u128;
+    width order_seq u64;
+    width book_keys_len u64;
+    width book_pos u64;
+}
+op place_flip_bid facts {
+    footprint depth 1: book_pos[BOOK], book_keys_len, misaligned[tick], misaligned[flip_tick], order_seq, price_ok[order_seq], base_ok[DEX][sender], paused[BASE], quote_ok[sender][DEX], paused[QUOTE], quote_bal[sender], quote_wallet_short[sender], quote_bal_total, bid_total, order_maker[order_seq][sender], order_flip[order_seq], bid_rem[order_seq], bid_escrow[order_seq];
+    algebra book_pos[BOOK] exact;
+    algebra book_keys_len order;
+    algebra order_seq order;
+    algebra quote_bal[sender] exact;
+    algebra quote_bal_total exact;
+    algebra bid_total delta cap max_u128 - quote_bal_total - (quote_amount - quote_bal[sender]);
+    algebra order_maker[order_seq][sender] exact;
+    algebra order_flip[order_seq] exact;
+    algebra bid_rem[order_seq] exact;
+    algebra bid_escrow[order_seq] delta;
+    cost sload 21, sstore 10, keccak 7;
+    width quote_bal u256;
+    width quote_bal_total u256;
+    width bid_rem u256;
+    width bid_escrow u128;
+    width bid_total u128;
+    width order_seq u64;
+    width book_keys_len u64;
+    width book_pos u64;
+}
+op cancel facts {
+    footprint depth 0: bid_rem[id], order_maker[id][sender], price_ok[id], bid_escrow[id], quote_bal[sender], quote_bal_total, bid_total, ask_rem[id], base_bal[sender], base_bal_total, ask_total, order_flip[id];
+    algebra bid_rem[id] exact;
+    algebra order_maker[id][sender] exact;
+    algebra bid_escrow[id] exact;
+    algebra quote_bal[sender] delta;
+    algebra quote_bal_total delta;
+    algebra bid_total delta;
+    algebra ask_rem[id] exact;
+    algebra base_bal[sender] delta;
+    algebra base_bal_total delta;
+    algebra ask_total delta;
+    algebra order_flip[id] exact;
+    cost sload 9, sstore 7, keccak 6;
+    width base_bal u128;
+    width quote_bal u256;
+    width base_bal_total u128;
+    width quote_bal_total u256;
+    width ask_rem u128;
+    width bid_rem u256;
+    width bid_escrow u128;
+    width ask_total u128;
+    width bid_total u128;
+}
+op cancel_stale_order facts {
+    footprint depth 0: bid_rem[id], order_maker[id][maker], quote_may_send[maker], base_may_receive[maker], price_ok[id], bid_escrow[id], quote_bal[maker], quote_bal_total, bid_total, ask_rem[id], base_may_send[maker], quote_may_receive[maker], base_bal[maker], base_bal_total, ask_total, order_flip[id];
+    algebra bid_rem[id] exact;
+    algebra order_maker[id][maker] exact;
+    algebra bid_escrow[id] exact;
+    algebra quote_bal[maker] delta;
+    algebra quote_bal_total delta;
+    algebra bid_total delta;
+    algebra ask_rem[id] exact;
+    algebra base_bal[maker] delta;
+    algebra base_bal_total delta;
+    algebra ask_total delta;
+    algebra order_flip[id] exact;
+    cost sload 9, sstore 7, keccak 6;
+    width base_bal u128;
+    width quote_bal u256;
+    width base_bal_total u128;
+    width quote_bal_total u256;
+    width ask_rem u128;
+    width bid_rem u256;
+    width bid_escrow u128;
+    width ask_total u128;
+    width bid_total u128;
+}
+op withdraw_base facts {
+    footprint depth 0: base_bal[sender], paused[BASE], base_ok[DEX][sender], base_bal_total;
+    algebra base_bal[sender] delta window amount;
+    algebra base_bal_total delta;
+    cost sload 3, sstore 2, keccak 1;
+    width base_bal u128;
+    width base_bal_total u128;
+}
+op withdraw_quote facts {
+    footprint depth 0: quote_bal[sender], paused[QUOTE], quote_ok[DEX][sender], quote_bal_total;
+    algebra quote_bal[sender] delta window amount;
+    algebra quote_bal_total delta;
+    cost sload 3, sstore 2, keccak 1;
+    width quote_bal u256;
+    width quote_bal_total u256;
+}
+op swap_exact_in_bid facts {
+    footprint depth 0: paused[BASE], book_pos[BOOK], base_ok[sender][DEX], base_bal[sender], base_wallet_short[sender], base_bal_total, ask_total, bid_rem[id], order_maker[id][maker], price_ok[id], bid_escrow[id], order_flip[id], paused[QUOTE], quote_ok[DEX][sender], base_bal[maker], bid_total;
+    algebra book_pos[BOOK] read window 1;
+    algebra base_bal[sender] exact;
+    algebra base_bal_total exact;
+    algebra ask_total read cap max_u128 - base_bal_total - (amount_in - base_bal[sender]);
+    algebra bid_rem[id] exact;
+    algebra order_maker[id][maker] exact;
+    algebra bid_escrow[id] exact;
+    algebra order_flip[id] read;
+    algebra base_bal[maker] exact;
+    algebra bid_total delta;
+    cost sload 22, sstore 10, keccak 8;
+    width base_bal u128;
+    width base_bal_total u128;
+    width bid_rem u256;
+    width bid_escrow u128;
+    width bid_total u128;
+}
+op swap_exact_out_ask facts {
+    footprint depth 0: paused[QUOTE], book_pos[BOOK], ask_rem[id], order_maker[id][maker], price_ok[id], order_flip[id], quote_ok[sender][DEX], quote_bal[sender], quote_wallet_short[sender], quote_bal_total, bid_total, paused[BASE], base_ok[DEX][sender], quote_bal[maker], ask_total;
+    algebra book_pos[BOOK] read window 1;
+    algebra ask_rem[id] exact;
+    algebra order_maker[id][maker] exact;
+    algebra order_flip[id] read;
+    algebra quote_bal[sender] exact;
+    algebra quote_bal_total exact;
+    algebra bid_total read cap max_u128 - quote_bal_total - (amount_in - quote_bal[sender]);
+    algebra quote_bal[maker] exact;
+    algebra ask_total delta;
+    cost sload 18, sstore 7, keccak 7;
+    width quote_bal u256;
+    width quote_bal_total u256;
+    width ask_rem u128;
+    width ask_total u128;
+}
+examples/precompiles/stablecoin_dex.tl: widths: base_bal u128, quote_bal u256, base_bal_total u128, quote_bal_total u256, ask_rem u128, bid_rem u256, bid_escrow u128, ask_total u128, bid_total u128, order_seq u64, book_keys_len u64, book_pos u64
+examples/precompiles/stablecoin_dex.tl: facts: 12 ops, 8 with every key a function of calldata (depth 0)
+examples/precompiles/stablecoin_dex.tl: (op, state) pairs: read 7, delta 26, order 9, exact 40

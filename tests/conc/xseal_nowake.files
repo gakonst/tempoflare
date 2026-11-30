@@ -1,0 +1,26 @@
+# a planted bug in xe_seal's helper for tests/conc/cases (src-tl/tests/mc_xseal.tl):
+# the helper answers without waking the caller
+rt.tl
+store/lines.tl
+crypto/keccak.tl
+crypto/keccak_f.tl
+crypto/jit_map.tl
+crypto/x86_jit.tl
+crypto/keccak_jit.tl
+x86dec.tl
+crypto/jit_bound.tl
+rlp.tl
+store/mpt.tl
+node/hex.tl
+lib/mem.tl
+node/rlp.tl
+xe/xe_rec.tl
+xe/xe_sys.tl
+!xe/xe_seal.tl
+tests/mc.tl
+tests/mc_xseal.tl
+edit xe/xe_seal.tl s/let pid = xo_fork\(\);/let pid = mch_fork();/
+edit xe/xe_seal.tl s/(        \} else if r == XSL_STOP \{\n            )xo_exit\(0\);/$1return 0;/
+edit xe/xe_seal.tl s/xo_wait4\(xsl_hpid, 1\) == xsl_hpid/mch_reaped(xsl_hpid) == xsl_hpid/
+edit xe/xe_seal.tl s/(\n            )(store64\(sh \+ XSL_S_DONE, r\);)/$1mch_hdie(r); $2/
+edit xe/xe_seal.tl s/(\n            )xo_wake\(sh \+ XSL_S_DONE, 1\);/$1\/\/ planted: no wake/

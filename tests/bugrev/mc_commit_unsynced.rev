@@ -1,0 +1,10 @@
+# The block store's sync as behaviour (node_mc P4): vg_commit commits the
+# state with vt_node_finalized itself, without bs_durable and vg_fin_state
+# (so the @after rule of bugrev/bs_commit_unsynced does not see it): the F
+# line then names heights the block store has not made durable.
+class=out-of-order-state
+fix="planted: node/val_glue.tl vg_commit"
+file=node/val_fin.tl
+edit='s/    let dr = bs_durable\(\);\n    if sk_bad\(dr\) \{\n        vd_die\(66\);\n    \}\n    vg_fin_state\(digest, epoch, view, cert, certlen\);/    vt_node_finalized(digest, epoch, view, cert, certlen);/'
+test='sh tests/node_mc/run.sh "$TL0C" 8'
+want='nodemc: P4 violated: case [0-9]+ \(held [12x v]+, finalized [12x ]+\): the F line printed before height [0-9]+ was durable \(bs_durable\)'

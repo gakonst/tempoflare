@@ -1,0 +1,1 @@
+tests/tlc/perr_char_utf8.tl:2: error[syntax]: unexpected character 'é'

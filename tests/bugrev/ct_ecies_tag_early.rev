@@ -1,0 +1,9 @@
+# the ECIES HMAC tag compare (ei_tagdiff) returns at the first differing byte. cttaint (crypto/cttaint.tl) finds every function a declared
+# secret reaches and rejects the reintroduced form on its line.
+class=constant-time
+fix=60c27b75
+file=net/ecies.tl
+edit='s/(        d = d \| \(ei_tag\[i\] \^ mem_ld8\(t, tn, i\)\);)/        if ei_tag[i] != mem_ld8(t, tn, i) {\n            return 1;\n        }\n$1/'
+ct=files:net_rlpx
+diag=': branch'
+at='if ei_tag\[i\] != mem_ld8\(t, tn, i\)'

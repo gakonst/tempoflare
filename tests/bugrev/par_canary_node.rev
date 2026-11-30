@@ -1,0 +1,19 @@
+# Review (2026-11-30): node/import.tl read TL_PAR_CANARY at the parallel
+# import's start and handed it to node/handler_par.tl (exec_par_canary), whose
+# committer then replayed records unchecked, printed PXI lines, checked every
+# read or marked every record fast on it, in the validator and follower as in
+# the tests; TL_VPX_CANARY, TL_WM_CANARY, TL_WBCANARY (exec/tempo.tl's
+# write-back), xe's TL_XE_CANARY, TL_XE3_CANARY and TL_XE4_CANARY, and the
+# canary values TL_PAR_TRUST=2 and 3 and TL_PARX_OWN=2 the same. The knobs and
+# their state now live only in the test-only src-tl/tests/canary.tl,
+# tempo_canary.tl and xe_canary.tl (node/canary_none.tl,
+# exec/tempo_canary_none.tl and xe/xe_canary_none.tl in the node), so putting
+# the key back into node/import.tl with its hand-off names a function no node
+# build declares, and the follower does not compile.
+class=test-only-in-node
+fix="fix(node): the parallel import's and xe's canaries leave the node builds (2026-11-30)"
+file=node/import.tl
+edit='s/(    imp_px_min = imp_env\(bufaddr\(imp_px_k2\), 11, 128\);\n)/$1    exec_par_canary(imp_env(bufaddr(imp_px_k3), 14, 0));\n/; s/(var imp_px_k2: \[u8; 16\] = "[A-Z_]*=";\n)/$1var imp_px_k3: [u8; 16] = "TL_PAR_CANARY=";\n/'
+build=follow
+expect=43
+at='exec_par_canary\(imp_env\(bufaddr\(imp_px_k3\), 14, 0\)\);'

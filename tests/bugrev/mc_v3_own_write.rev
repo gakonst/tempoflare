@@ -1,0 +1,16 @@
+# d3write (docs/BUGS.md), the run-time half under the model checker: the
+# owner's token made in any process (v3t_own without its handle check), as
+# when the table's write entries took no token. tests/conc's v3_fork_evict
+# (src-tl/tests/mc_v3.tl MODE f, VAR 1) is a fork site written later that
+# evicts with its own token: v3t_own halts it (exit 92, the planted crash
+# the case expects); without the check its eviction clears the referenced
+# bit of the entry the owner's block reads (v3t_evict_a1), a word the owner
+# writes too (v3t_aget): mc: error writers.
+class=resource-lifecycle
+fix="d3write (every v3_rt write entry takes a V3Own; v3t_own's handle check)"
+file=store/v3_rt.tl
+edit='s/(fn v3t_own\(site: u64\) -> V3Own \{\n    if v3t_wof0 == 0) \|\| pf_r64\(v3t_wp\(\), 4096, 0\) != 1 \{/$1 {/'
+test='sh tests/conc/run.sh v3_fork_evict'
+# (run.sh names a planted case's unexpected error by the list's file id:
+# @2 is store/v3_rt.tl, tests/conc/v3.files)
+want='mc: error writers (store/v3_rt.tl|@2):3444 p1 '

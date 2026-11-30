@@ -1,0 +1,16 @@
+# bb980460 folded r3's process syscalls into one @trusted r3s_proc(nr, ...)
+# taking the syscall number as an argument; r3s_kill (r3_stop, and so
+# disk3's restart on the block path) called it. A syscall whose number is
+# not a constant may be mmap, brk or mremap, so tl0c counts it as a
+# run-phase allocation: the STATE_FILES=disk3 validator stopped building
+# (error 61; the default validator reaches r3_stop too, through
+# store/state_r3.tl) and dd5c456f reverted it; the reland (b4f04066) keeps a
+# constant number in every syscall a run path reaches (r3s_futex). Put the
+# number argument back.
+class=run-phase-allocation
+fix="dd5c456f (Revert \"perf(r3): encode a chunk's branches in one generated loop\"), relanded as b4f04066"
+file=store/r3_sys.tl
+edit='s/\@total fn r3s_kill\(pid: u64, sig: u64\) -> u64 \{\n    return syscall6\(62, pid, sig, 0, 0, 0, 0\);/\@trusted("raw syscall nr from its callers: kill(pid, sig) (62): no buffers") fn r3s_proc(nr: u64, a: u64, b: u64, c: u64) -> u64 {\n    return syscall6(nr, a, b, c, 0, 0, 0);\n}\n\nfn r3s_kill(pid: u64, sig: u64) -> u64 {\n    return r3s_proc(62, pid, sig, 0);/'
+build=validator
+expect=61
+at='syscall6\(nr'

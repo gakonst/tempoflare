@@ -1,0 +1,2 @@
+tests/aara/reject_host.tl:7: error[cost]: E175: op `f`: states its log bound, but a host emits its logs
+tests/aara/reject_host.tl: rejected (1 error(s))

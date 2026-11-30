@@ -1,0 +1,14 @@
+# 5143bacc: node/voter.tl vt_keep_slot (256 slots) and vt_keep_tip replaced
+# a kept block buffer with an n + 64 byte one whenever a block outgrew it,
+# and the arena never frees: blocks that grow a little at a time left every
+# outgrown copy behind (+193 MiB in 53 regrowths and +117 MiB in 33 over a
+# 60 s ramp). vt_grow takes at least twice the old capacity. The edit puts
+# the n + 64 regrowth back into vt_keep_slot: tl0c/mem.tl's regrow rule
+# (215, default on) wants a high-water block that replaces an arena buffer
+# to at least double its capacity, and stops it on the allocation's line.
+class=run-phase-allocation
+fix="5143bacc fix(node): kept block buffers grow at least twice over"
+file=node/voter.tl
+edit='s/        let c = vt_grow\(vt_cap\[s\], n\);\n        vt_raw\[s\] = nd_alloc\(c\);\n        vt_cap\[s\] = c;\n/        vt_raw[s] = nd_alloc(n + 64);\n        vt_cap[s] = n + 64;\n/'
+test='sh tests/bugrev/mem0.sh validator'
+want='violation 215 line [0-9]+: vt_raw\[s\] = nd_alloc\(n \+ 64\);'

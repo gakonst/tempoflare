@@ -1,0 +1,37 @@
+ledger caps;
+state s: u256;
+op f(a: u256) {
+    require a <= 1 && s <= 1000 else E;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+    s += a;
+}

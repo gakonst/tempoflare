@@ -1,0 +1,2 @@
+tests/aara/reject_twice.tl:6: error[cost]: E174: op `f`: states a resource twice: sstore
+tests/aara/reject_twice.tl: rejected (1 error(s))

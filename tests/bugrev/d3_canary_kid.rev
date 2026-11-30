@@ -1,0 +1,17 @@
+# Review (2026-11-30): node/state_disk3_kid.tl read TL_D3C_CAN into d3c_can
+# at the store's open, and the build child's claim halted (92, 100), skipped
+# its base or dropped its wipes on it, in the validator as in the tests; the
+# workers (TL_D3W_CAN), the pipelined attach (TL_D3P_CANARY), the stager
+# (TL_D3X_PCAN), r3's catch-up (TL_D3S_XCAN), the nonce tables (TL_D3H_HKCAN,
+# TL_D3H_CHECK=2, TL_D3H_FEED=9) and xe's seam (TL_D3E_CAN) the same. The
+# knobs and their state now live only in the test-only src-tl/tests/
+# d3_canary.tl and d3xe_canary.tl (node/state_disk3_canary_none.tl and
+# state_disk3_xe_canary_none.tl in the node), so putting the kid's read back
+# into the node file names a variable no node build declares, and the disk3
+# validator does not compile.
+class=test-only-in-node
+fix="fix(node): disk3's other canaries leave the node builds (2026-11-30)"
+file=node/state_disk3_kid.tl
+edit='s/    d3t_c_env\(\);\n/    d3t_ccan = d3_env_num(bufaddr(d3t_k_c), 11, 0, 0);\n/'
+test='STATE_FILES=disk3 sh scripts/node-devnet/build-validator.sh "$TL0C" v.bin'
+want='tl0c: error [0-9]+'

@@ -1,0 +1,11 @@
+# Planted (no past bug): the poll applies the given finalizations' export
+# (store/v2_merge.tl v2g_adopt, which checks it against v2_gen) before the
+# merge's superblock is adopted (v2m_adopt), so the summaries describe the
+# old generation. v2g_adopt is @after(v2m_adopt).
+class=out-of-order-state
+fix="this commit (v2g_adopt @after(v2m_adopt))"
+file=store/v2_merge.tl
+edit='s/    let ra = v2m_adopt\(\);\n    if ra == 0 && v2g_jx == 1 \{\n        return v2g_adopt\(\);\n    \}\n    return ra;/    if v2g_jx == 1 {\n        v2g_adopt();\n    }\n    return v2m_adopt();/'
+build=files:v3_pf
+expect=132
+at='v2g_adopt\(\);'

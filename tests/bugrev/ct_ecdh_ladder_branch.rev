@@ -1,0 +1,9 @@
+# the secp256k1 ECDH ladder swaps only when the scalar bit says so. cttaint (crypto/cttaint.tl) finds every function a declared
+# secret reaches and rejects the reintroduced form on its line.
+class=constant-time
+fix=11beed37
+file=crypto/secp256k1_ecdh.tl
+edit='s/ct_ecdh_cswap\(EH_R0, EH_R1, sw \^ b\);/if (sw ^ b) == 1 {\n            ct_ecdh_cswap(EH_R0, EH_R1, 1);\n        }/'
+ct=files:net_rlpx
+diag=': branch'
+at='if \(sw \^ b\) == 1'

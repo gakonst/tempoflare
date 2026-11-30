@@ -1,0 +1,16 @@
+# a planted bug in xe_topo for tests/conc/cases (src-tl/tests/mc_xtopo.tl):
+# xn_post without its fence (the store of the index, then the sleep flags' loads)
+rt.tl
+store/lines.tl
+xe/xe_sys.tl
+xe/xe_mem.tl
+!xe/xe_ring.tl
+!xe/xe_topo.tl
+tests/mc.tl
+tests/mc_xtopo.tl
+edit xe/xe_topo.tl s/let pid = xo_fork\(\);/let pid = mch_fork();/
+edit xe/xe_topo.tl s/xo_kill\(p, 9\); xo_wait4\(p, 0\);/mch_kill(p);/
+edit xe/xe_topo.tl s/xo_wait4\(18446744073709551615, 1\)/mch_wait4(18446744073709551615, 1)/
+edit xe/xe_topo.tl s/return xo_exit\(code\);/return mch_exit(code);/
+edit xe/xe_topo.tl s/xo_wait\(xn_wp\(XN_C_DEAD\), xn_r\(XN_C_DEAD\), 1000000\);/syscall6(24, 0, 0, 0, 0, 0, 0);/
+edit xe/xe_topo.tl s/(    xn_w\(off, v\);\n    )xo_fence\(\);/$1\/\/ planted: no fence/

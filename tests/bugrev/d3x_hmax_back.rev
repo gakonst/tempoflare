@@ -1,0 +1,15 @@
+# The stager's ring write end (node/state_disk3_stx.tl D3X_HMAX), which
+# verifier workers (node/state_disk3_par.tl d3w_held) and build children
+# (d3x_ring_ok) compare as a high-water mark, was published from the head
+# at every append, and a cut (popped kept entries) moves the head back, so
+# it moved back too: a reader whose segment a full lap rewrote before such
+# a cut would take its bytes as unchanged (latent: it takes a 1 GiB lap
+# inside one base read). The end is now raised only (d3x_pub_end), and
+# d3x_cw halts (95) on a write end that would move back. Put back, the
+# pipelined phase under the stager halts at its first cut.
+class=stale-read
+fix="fix(disk3): counters and ring offsets that wrapped or were reused"
+file=node/state_disk3_stx.tl
+edit='s/    d3x_pub_end\(n\);\n    d3x_put_at/    d3x_lim = wadd(d3x_head, n);\n    d3x_cw(D3X_HMAX, d3x_lim);\n    d3x_put_at/'
+test='bash tests/node/state_disk3/wrap.sh hmax'
+want='FAIL stager write end'

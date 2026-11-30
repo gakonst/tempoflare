@@ -1,0 +1,1 @@
+tests/tlc/perr_inv_mul_var.tl:4: error[type]: * and / in an invariant need a numeric constant, found 'r'

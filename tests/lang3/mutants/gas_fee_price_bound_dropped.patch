@@ -1,0 +1,5 @@
+    require gas_price <= MAX_PRICE else GasPriceTooHigh;
+    let fee = gas_limit * gas_price;
+@@@@
+    let fee = gas_limit * gas_price;
+@@@@

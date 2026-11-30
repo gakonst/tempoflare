@@ -1,0 +1,9 @@
+mem bound 20981766 data 80 text 1976 stack 8388608 arena 0 maps 12591102 files 0 sites 2 trusted_sys 0 call2 0 forks 2 trusted_once 0 trusted_grow 0 budget 1073741824
+mem init 20981766 arena 0 maps 12591102 files 0
+mem total 20981766
+mem child line 34 fn spawn own 0 67112959 total 88094725
+mem site line 22 bytes unbounded kind maps
+mem tree 88092858074515 parent 20981766 children 1000001 causes 0
+mem tree cow data 80 stack 8388608 maps 12591102
+mem tree child line 34 fn spawn x 1000001 arena 0 maps 67112959 each 88092749
+mem tree form 88092858074515

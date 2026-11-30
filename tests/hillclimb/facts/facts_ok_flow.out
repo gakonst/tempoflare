@@ -1,0 +1,15 @@
+op deposit facts {
+    footprint depth 0: pub_total;
+    algebra pub_total delta cap 1000000 - amount;
+    cost sload 2, sstore 1, keccak 0;
+    width pub_total u64;
+}
+op note facts {
+    footprint depth 0: notes[a];
+    algebra notes[a] exact;
+    cost sload 0, sstore 1, keccak 1;
+    width notes u256;
+}
+tests/hillclimb/facts_ok_flow.tl: widths: pub_total u64, notes u256
+tests/hillclimb/facts_ok_flow.tl: facts: 2 ops, 2 with every key a function of calldata (depth 0)
+tests/hillclimb/facts_ok_flow.tl: (op, state) pairs: read 0, delta 1, order 0, exact 1

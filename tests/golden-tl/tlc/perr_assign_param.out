@@ -1,0 +1,1 @@
+tests/tlc/perr_assign_param.tl:3: error[type]: cannot assign to 'x': only state is mutable

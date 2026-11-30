@@ -1,0 +1,5 @@
+sum fill proven 2 trap 1
+sum sum8 proven 1 trap 1
+sums proven 3 trap 2 region 2 entry 0
+loops proven 2 counter 0
+depth-free 4 of 4, r10 free 4

@@ -1,0 +1,6 @@
+examples/precompiles/zone_factory.tl: op `transfer_ownership`: 2 storage operations on the worst path (1 reads, 1 writes)
+examples/precompiles/zone_factory.tl: op `transfer_ownership`: sload 1, sstore 1, keccak 0, log 1 (worst path)
+examples/precompiles/zone_factory.tl: op `create_zone`: 6 storage operations on the worst path (4 reads, 2 writes)
+examples/precompiles/zone_factory.tl: op `create_zone`: sload 4, sstore 2, keccak 1, log 0 (worst path)
+examples/precompiles/zone_factory.tl: op `is_zone_portal`: 2 storage operations on the worst path (1 reads, 1 writes)
+examples/precompiles/zone_factory.tl: op `is_zone_portal`: sload 1, sstore 1, keccak 0, log 0 (worst path)

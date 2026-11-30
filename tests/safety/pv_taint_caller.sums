@@ -1,0 +1,7 @@
+sum give8 proven 1 trap 1
+sum tcall proven 1 trap 1
+sum mid proven 0 trap 1
+sum direct proven 1 trap 0
+sums proven 3 trap 3 region 3 entry 0
+loops proven 0 counter 0
+depth-free 5 of 5, r10 free 5

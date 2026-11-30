@@ -1,0 +1,12 @@
+# xe's write set (src-tl/xe/xe_st.tl, session XwBlock: a block's range is
+# opened by xw_begin, filled by xw_put and xw_take, closed by xw_end): put
+# back an owner that takes a shard's entries into a range it already closed
+# (they would land in the next block's range, under the wrong block). The
+# range's token ends at xw_end: a take after it is 123.
+class=out-of-order-state
+fix="planted (xe_st.tl: session XwBlock)"
+file=tests/xe_st.tl
+edit='s/        let cnt = xw_end\(b\);\n/        let cnt = xw_end(b);\n        xw_take(b, xq_cons(xt_q[0], 4), 1);\n/'
+build=files:xe_st
+expect=123
+at='xw_take\(b, xq_cons\(xt_q\[0\], 4\), 1\);'

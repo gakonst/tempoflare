@@ -1,0 +1,7 @@
+cttaint: cs_stale ../tests/crypto/ctlint/ctslot.tl:90: branch
+cttaint: cs_part ../tests/crypto/ctlint/ctslot.tl:101: branch
+cttaint: cs_limb ../tests/crypto/ctlint/ctslot.tl:112: branch
+cttaint: cs_onearm ../tests/crypto/ctlint/ctslot.tl:138: branch
+cttaint: cs_over ../tests/crypto/ctlint/ctslot.tl:178: branch
+ctx86 tests/crypto/ctlint/ctslot.files: 0 ct_ 0 B 3 trap 0 loop 1 call 0 v
+cttaint tests/crypto/ctlint/ctslot.files: 10 fn handle secrets (0 ct_), 1 sources, 5 proven at source, 10 proven at x86 (10 more scanned, 23 if/loop jumps, 0 unattributed), 0 declassify, 0 trusted, 5 v (2 rounds, 0 harness, 0 public-fn, 0 public region, 0 public fields), 8 scratch ( 0 kills, 0 reset, 2 demoted, 0 over, 6 rounds, 7 slots, 0 twins, 7 unrolled)

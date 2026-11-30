@@ -1,0 +1,8 @@
+op verify facts {
+    footprint depth 0: portal_of[zone_id], config_nitro[config], proof_empty[proof], attested[zone_id][proof], config_no_proof[config];
+    cost sload 0, sstore 0, keccak 0;
+    // ghost (a word of the module, not storage): verdict
+}
+examples/precompiles/zone_verifier.tl: widths: 
+examples/precompiles/zone_verifier.tl: facts: 1 ops, 1 with every key a function of calldata (depth 0)
+examples/precompiles/zone_verifier.tl: (op, state) pairs: read 0, delta 0, order 0, exact 0

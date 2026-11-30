@@ -1,0 +1,10 @@
+fn w8 line 19 ins 15728656 cyc 5494544 top loop line 22 15728640
+fn w64 line 31 ins 30408724 cyc 10118766 top loop line 34 30408704
+fn w136 line 44 ins 23068691 cyc 8378129 top loop line 47 23068672
+fn le8 line 56 ins 15728656 cyc 5494544 top loop line 59 15728640
+fn dn16 line 68 ins 15728655 cyc 5494544 top loop line 71 15728640
+fn dn8 line 80 ins 8388623 cyc 2967476 top loop line 83 8388608
+fn rest4 line 92 ins 15728661 cyc 5494547 top loop line 96 15728640
+fn second line 105 ins 30408730 cyc 10118768 top loop line 34 30408704
+fn all line 110 ins 2108 cyc 709 top loop line 34 1856, loop line 47 220
+fn main line 114 ins 8192 cyc 2835 top loop line 116 5120, all 2108, loop line 22 255

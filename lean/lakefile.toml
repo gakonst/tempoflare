@@ -1,0 +1,10 @@
+name = "tl0"
+version = "0.1.0"
+defaultTargets = ["Tl0", "tl0lean"]
+
+[[lean_lib]]
+name = "Tl0"
+
+[[lean_exe]]
+name = "tl0lean"
+root = "Main"

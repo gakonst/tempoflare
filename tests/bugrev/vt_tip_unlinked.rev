@@ -1,0 +1,12 @@
+# Planted (no past bug): node/voter.tl vt_node_finalized moves the tip to
+# the slot vt_find found for the finalized digest instead of the chain's
+# link it just executed and committed, so with unfinalized ancestors the tip
+# jumps past blocks whose state was never committed. vt_set_tip takes a
+# VtLink, a slot only vt_link mints from vt_path's chain (115).
+class=out-of-order-state
+fix="this commit (unit VtLink)"
+file=node/voter.tl
+edit='s/(        state_commit\(\);\n        xe_fin_note\(bufaddr\(vt_dig\) \+ c \* 32\);\n)        vt_set_tip\(c\);/$1        vt_set_tip(s);/'
+build=validator
+expect=115
+at='vt_set_tip\(s\)'

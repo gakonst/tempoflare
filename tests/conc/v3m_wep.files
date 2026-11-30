@@ -1,0 +1,37 @@
+# A mutant of tests/conc/v3.files (its list and edits, store/v3_rt.tl
+# changed first): v3t_commit1 publishes the table's epoch
+# (header word 0) before the last wipe's epoch (word 24), so a lagging
+# reader can pin the epoch and still read the older wipe.
+rt.tl
+sys.tl
+crypto/keccak.tl
+crypto/keccak_f.tl
+rlp.tl
+store/mpt.tl
+!store/pages.tl
+store/seed.tl
+store/lines.tl
+!store/v3_rt.tl
+tests/mc.tl
+tests/mc_v3.tl
+# the mutant
+edit store/v3_rt.tl s/(    v3t_w\(v3t_hd\(\), V3T_HDB, 24, v3t_wep\);)\n(    v3t_w\(v3t_hd\(\), V3T_HDB, 0, v3t_epoch\);)\n    return 0;\n\}\n\n\/\/ Accounts/$2\n$1\n    return 0;\n}\n\n\/\/ Accounts/
+# pages.tl's byte loads keep their range (0..255) through the hook, which
+# its callers' overflow proofs use (tl0c error 65 otherwise).
+edit store/pages.tl s/\bload8\(([^()]*)\)/(load8($1) & 255)/g
+# The table's word accessors (v3t_r, v3t_w: pages.tl's pf_r64 / pf_w64) and
+# its pf_zero calls at each call site, so a report names the v3_rt.tl line
+# that loaded or stored (mc_v3.tl's mv3_r / mv3_w / mv3_zero: the same
+# checks and stores, the hook with that line; v3_rt.tl is the list's second
+# instrumented file, so its lines are 200000 + L).
+edit store/v3_rt.tl s{(?<!fn )\bv3t_([rw])\(}{my ($c, $p) = ($1, $`); "mv3_$c(".(200001+(()=$p=~/\n/g)).", "}ge
+edit store/v3_rt.tl s{\bpf_zero\(}{my $p = $`; "mv3_zero(".(200001+(()=$p=~/\n/g)).", "}ge
+# The four 32-byte bulk operations (vcopy, vzero, veq, viszero: intrinsics
+# the hooks cannot see) as the same words one at a time, on the same line,
+# so a copy into or out of an entry goes through the store buffer and its
+# loads are scheduling points like every other word of the entry (case
+# v3_inst fails when one of these no longer matches).
+edit store/v3_rt.tl s/vcopy\(dp, sp, 32\);/store64(dp, load64(sp)); store64(dp + 8, load64(sp + 8)); store64(dp + 16, load64(sp + 16)); store64(dp + 24, load64(sp + 24));/
+edit store/v3_rt.tl s/vzero\(d \+ doff, 32\);/store64(d + doff, 0); store64(d + doff + 8, 0); store64(d + doff + 16, 0); store64(d + doff + 24, 0);/
+edit store/v3_rt.tl s/return veq\(a \+ aoff, b \+ boff, 32\);/return mv3_eq2(load64(a + aoff), load64(b + boff), load64(a + aoff + 8), load64(b + boff + 8)) & mv3_eq2(load64(a + aoff + 16), load64(b + boff + 16), load64(a + aoff + 24), load64(b + boff + 24));/
+edit store/v3_rt.tl s/if viszero\(a, 32\) \{/if (load64(a) | load64(a + 8) | load64(a + 16) | load64(a + 24)) == 0 {/

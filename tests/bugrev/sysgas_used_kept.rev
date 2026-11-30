@@ -1,0 +1,13 @@
+# Planted (no past bug): imp_exec_system_tx no longer zeroes if_gas_used,
+# so a system transaction keeps the gas of the transaction before it and
+# imp_execute1 adds that gas to the block's sum a second time (a valid
+# block then fails ImpErr.GasSum). imp_exec_system_tx states
+# @ensures(if_gas_used == 0 && if_success == 1 when result == 0), so its
+# return 0 fails the proof.
+class=out-of-order-state
+fix="this commit (@ensures on imp_exec_system_tx)"
+file=node/import.tl
+edit='s/    if_success = 1;\n    if_gas_used = 0;\n    if_logs = 0;\n/    if_success = 1;\n    if_logs = 0;\n/'
+build=validator
+expect=130
+at='return 0;'

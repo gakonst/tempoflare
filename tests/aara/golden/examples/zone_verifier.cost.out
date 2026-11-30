@@ -1,0 +1,2 @@
+examples/precompiles/zone_verifier.tl: op `verify`: 2 storage operations on the worst path (0 reads, 2 writes)
+examples/precompiles/zone_verifier.tl: op `verify`: sload 0, sstore 2, keccak 0, log 0 (worst path)

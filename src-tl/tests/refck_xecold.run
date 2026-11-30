@@ -1,0 +1,38 @@
+# xe's cold tier over the in-memory store (src-tl/xe/xe_cold_mem.tl:
+# xc_fill, xc_block, xc_undo) and r3 fed the same write-set ranges
+# (src-tl/xe/xe_r3.tl: xr3_block) refine the reference state machine per
+# block step (src-tl/tests/refck_xecold.tl, roots from refck_root.tl's rr_).
+# mode 0 D CANARY [NA NS NV NF]: exhaustive, every sequence of at most D
+# steps (block contents x U x Re) from genesis over NA accounts, NS slots
+# each, NV slot values, NF account field states. Times on a 4-vCPU Hand
+# with siblings: 1 s, 3 s, 16 s, 4 s; the whole list about 50 s.
+0 2
+0 3 0 2 1 2 2
+0 3 0 2 2 2 2
+0 2 0 3 2 3 3
+# mode 1 SEED CANARY STEPS R P: random walk (tested), each step its own
+# store block, r3 with R workers (0 inline), pending window P
+1 1 0 3000 0 3
+1 2 0 3000 4 3
+1 3 0 8000 1 4
+# mode 2 R CANARY: schedule families: a key written again 1..513 closes
+# later (r3's 8-bit close number), k blocks applied, undone, re-applied and
+# undone again (k <= 8)
+2 0 0
+2 4 0
+# canaries: xc_block skips a range's last entry; xc_undo skips its first; abs
+# reads commitments as zero; L drops a removing group's ACC (only an undo
+# shows it); r3 posted a range without its last entry; L drops the ACC of a
+# group whose nonzero commitment did not change
+!1 0 2 1
+!1 0 2 2
+!1 0 2 3
+!1 0 2 4
+!1 0 2 5
+!1 0 2 6
+# strict refusal (not a canary: an open finding): xc_undo of a range with a
+# DEL returns IfRes.Invalid after it has put back the old values of every
+# entry after the DEL, so a refused undo changes the store. The default
+# runs count it (ref_dirty=); 7 rejects it. When xc_undo refuses without
+# writing, this line fails: make it a plain run.
+!1 0 2 7

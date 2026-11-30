@@ -1,0 +1,2 @@
+tests/lang3/prop_completes_narrow.tl:17: error[completes]: op `mint` may revert here, against `completes when amount <= U64_MAX && supply + amount <= cap`
+tests/lang3/prop_completes_narrow.tl: rejected (1 error(s))

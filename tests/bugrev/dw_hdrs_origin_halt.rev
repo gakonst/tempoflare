@@ -1,0 +1,12 @@
+# A halt in place of a refusal. dw_headers (net/dpeers.tl) stopped the
+# process on a GetBlockHeaders origin that is neither a 32-byte hash nor a
+# number of at most 8 bytes. The request is now dropped like any other
+# that does not parse (tests/net_dpeers sends a 9-byte origin and then a
+# Ping, which is answered). Put back the halt: one more input-facing halt
+# site.
+class=missing-validation
+fix="net input errors (2026-11-30)"
+file=net/dpeers.tl
+edit='s/            \/\/ neither a hash nor a number: the request is dropped\n            return 1;/            rt_fatal(70);\n            return 1;/'
+test='sh scripts/meter.sh --halts-in src-tl/net/dpeers.tl:dw_headers 1'
+want='dw_headers has [0-9]+ halt sites, more than 1'

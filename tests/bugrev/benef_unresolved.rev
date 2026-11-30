@@ -1,0 +1,19 @@
+# From T14 Tempo's executor refuses a block whose beneficiary is not the
+# fee recipient ValidatorConfigV2 holds for its proposer (crates/evm/src/
+# block.rs apply_pre_execution_changes), and its payload builder sets the
+# beneficiary from that record (maybe_override_fee_recipient). tl's
+# proposer never read it: vt_fee_recipient stayed zero (or a driver's), so
+# on a chain with T14 at genesis every block tl proposed (vt_node_propose,
+# the pipelined propose, xe's pipeline, the offline builder) named the zero
+# address, and the offline builder no proposer key at all, blocks Rust
+# validators refuse. node/propose.tl pr_at_parent resolves it (pr_fee_own)
+# on every path, and the header writers (pr_block, xe_pipe.tl xpp_header)
+# and the steps above them are @after(pr_fee_own): dropping the resolution
+# is 132 at the first build that seals a block.
+class=missing-validation
+fix="T14 beneficiary (2026-11-29)"
+file=node/propose.tl
+edit='s/    pr_fee_own\(ts_ms, c == 0\);\n//'
+build=validator
+expect=132
+at='pr_end\(|pr_build\(|pr_seal|pr_block\('

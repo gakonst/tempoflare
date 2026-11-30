@@ -1,0 +1,1 @@
+tests/lang3/prop_read_extern.tl:7: error[type]: 'gate': read() of an extern (an input, not storage)

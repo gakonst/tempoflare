@@ -1,0 +1,48 @@
+fn z136 line 17 cost 4194312 traps 2 unproven 0 raw 0 @total @pre
+fn main line 22 cost 77597871 traps 4 unproven 0 raw 0 @total
+fn b0 line 41 cost 4194312 traps 1 unproven 0 raw 0 @total
+fn b135 line 46 cost 4194312 traps 1 unproven 0 raw 0 @total
+fn b136 line 51 cost 4194312 traps 1 unproven 0 raw 0 @total
+fn b271 line 56 cost 4194312 traps 1 unproven 0 raw 0 @total
+fn b272 line 61 cost 4194312 traps 1 unproven 0 raw 0 @total
+fn t135 line 67 cost 8388618 traps 1 unproven 0 raw 0 @total
+fn t272 line 72 cost 8388618 traps 1 unproven 0 raw 0 @total
+fn r135 line 77 cost 16777264 traps 1 unproven 0 raw 0 @total
+fn a135 line 82 cost 8388625 traps 1 unproven 0 raw 0 @total
+fn all line 87 cost 10485775 traps 1 unproven 0 raw 0 @total
+fn yb135 line 92 cost 4194318 traps 2 unproven 0 raw 0 @total
+fn yb line 99 cost 4194315 traps 2 unproven 0 raw 0 @total @pre
+fn w64 line 105 cost 6291461 traps 9 unproven 1 raw 0 @trusted
+fn w136 line 118 cost 4194309 traps 6 unproven 2 raw 0 @trusted
+fn two line 130 cost 8388615 traps 10 unproven 3 raw 0 @trusted
+fn rep line 147 cost 16777261 traps 3 unproven 0 raw 0 @trusted
+fn arms line 159 cost 4194310 traps 11 unproven 4 raw 0 @trusted
+site 121 kind 2
+site 121 kind 14
+site 133 kind 2
+site 133 kind 14
+site 138 kind 14
+site 163 kind 2
+site 163 kind 14
+site 168 kind 2
+site 168 kind 14
+site 108 kind 14
+summary fns 19 bounded 19 recursive 0 unbounded 0 bound_attr 0 total_attr 14 traps 59 unproven 10 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
+insns b0 line 41 ins 29 budget 35 cycles 11 top w136 20
+insns b135 line 46 ins 29 budget 35 cycles 11 top w136 20
+insns b136 line 51 ins 51 budget 57 cycles 19 top w136 42
+insns b271 line 56 ins 51 budget 57 cycles 19 top w136 42
+insns b272 line 61 ins 73 budget 79 cycles 27 top w136 64
+insns t135 line 67 ins 288 budget 296 cycles 101 top two 279
+insns t272 line 72 ins 587 budget 595 cycles 206 top two 578
+insns r135 line 77 ins 103 budget 109 cycles 34 top rep 94
+insns a135 line 82 ins 137 budget 149 cycles 49 top arms 120
+insns all line 87 ins 2132 budget 2140 cycles 717 top w64 1877, w136 240
+insns yb135 line 92 ins 63 budget 75 cycles 23 top yb 54
+insns yb line 99 ins 33 + 11 * n / 68 budget 41 + 11 * n / 68 cycles 12 + 1 * n / 17 top w136 16190
+insns w64 line 105 ins 21 + 29 * n / 64 budget 23 + 29 * n / 64 cycles 8 + 5 * n / 32 top loop line 108 30408704
+insns w136 line 118 ins 20 + 11 * n / 68 budget 22 + 11 * n / 68 cycles 7 + 1 * n / 17 top loop line 121 23068672
+insns two line 130 ins 38 + 277 * n / 136 budget 42 + 277 * n / 136 cycles 13 + 49 * n / 68 top loop line 133 23068672, loop line 138 15728640
+insns rep line 147 ins 94 + 11 * n / 17 budget 96 + 11 * n / 17 cycles 31 + 4 * n / 17 top loop line 150 92274760, loop line 121 92274688
+insns arms line 159 ins 24 + 9 * n / 32 budget 28 + 9 * n / 32 cycles 9 + 1 * n / 8 top loop line 163 23068672, loop line 168 18874368
+insns budgets 17 over 0 unbounded 0 cost_assumed 0

@@ -1,0 +1,485 @@
+#!/usr/bin/env bash
+# tempo: a tempo-compatible command line in front of tempolang's validator,
+# for tempoxyz/tempo-multi-region-benchmark (the harness), which runs a
+# client as /opt/tempo/bin/tempo (and tempo-setup, a link to it). It takes
+# the harness's invocations (enumerated in scripts/harness/README.md):
+#
+#   tempo --version               "Store Format: N" from the datadir backend
+#   tempo node --help             the flags it maps (the harness greps them)
+#   tempo [-q] init | init-from-binary-dump | regenesis | db ... state ...
+#                                 passed verbatim to tl-datadir (the one
+#                                 datadir backend entry point)
+#   tempo regenesis --help        names --sync-validator-config-v2
+#   tempo consensus show-verification-key --private-key FILE
+#   tempo node <reth/consensus flags>
+#                                 execs sx_validator_full in the foreground
+#                                 (systemd's MainPID; SIGINT stops it) with
+#                                 the node input: config lines from the
+#                                 flags, then tl-datadir node-input
+#
+# node flags mapped (the rest are logged once and ignored):
+#   --datadir D                        the datadir (tl-datadir)
+#   --consensus.signing-key F          SK: F's "0x" + 64 hex digits
+#   --consensus.signing-share F        SHARE (missing: "-", follow only)
+#   --consensus.listen-address A:P     PORT (tempolang listens on 0.0.0.0)
+#   --consensus.metrics-address A:P    "Y A:P"
+#   --http --http.addr A --http.port P "H P <ring> A"
+#   --ws --ws.port P                   "J P" (when P is not the http port)
+#   --metrics A:P                      "X A:P"
+#   --faucet.enabled --faucet.private-key K --faucet.amount N
+#     --faucet.address T ...           "Q K N T ..." (tempo_fundAddress)
+#   --chain G                          checked: the node starts from the
+#                                      datadir's genesis (init/regenesis)
+#   --port P --p2p-secret-key F [--trusted-peers E,...]
+#                                      devp2p eth/68 for tempo (Rust) peers
+#                                      such as a follower: "D key F",
+#                                      "D port P", "D forks" from --chain G,
+#                                      "D peer E" for each enode but its own
+# tempolang's own knobs (as extra node args, or TL_* in the environment):
+#   --tl.gossip KEYS|*|off  transaction gossip peers (default *: every peer,
+#                           the network is tempolang only)   "G" lines
+#   --tl.devp2p 0|1         the D lines above (default 1 when --port and
+#                           --p2p-secret-key are given)
+#   --tl.spec N  "P N"   --tl.build-ms N  "K N"   --tl.block-ms N  "T N"
+#   --tl.recw N  "W N"
+#   --tl.bp N    "I N"   (TL_BP: block parts to the tempolang peers; 1 as
+#                         the build executes, node/pr_bp.tl; 2 the test
+#                         mode, node/val_glue.tl vg_bp_*)
+#   --tl.vxlog 1 "U 1"   --tl.rpc-ring N  (H's ring bytes)
+#   --tl.timeout-ms N (2000)  --tl.fetch-ms N (300)  --tl.alone-ms N (20000)
+#   --tl.verbose N (0)        validator arguments, as tl-validator-full.sh's
+#   TL_SPLITVAL               defaults to 1 for a v2 bundle (bin/DATADIR_V2: disk3)
+#   TL_V3_PF, TL_V3_PF_BLK    default to 0 and 1 for a v2 bundle (disk3's admission prefetch off)
+#   TL_GOSSIP_DEEP            defaults to 0 with --trusted-peers (every transaction gossiped; node/val_rpc.tl)
+#   TL_D3_STX                 defaults to 1 for a v2 bundle (disk3's stager owns datadir v2)
+#   TL_D3R_LAG                defaults to 1 for a v2 bundle (disk3's mempool reads a view behind the table)
+#   TL_RPC_HOLD, TL_POOL_PENDING  default to 58000 and 120000 for a v2 bundle, 48000 and 56000 with --trusted-peers (the RPC's
+#                             hold and the pool's pending cap past what the pipeline has in flight)
+#   TL_V2_PREWRITE            defaults to 1 for a v2 bundle: a fresh WAL pre-written
+#   TL_XE, TL_XE_SRC, TL_V3_PF, TL_PAR, TL_WARM_BUILD  default to 3, 0, 4, 0 and 0 for an xe-over-disk3
+#                             bundle (bin/XE_D3: pack.sh STATE_FILES=xe XE_COLD=disk3)
+#   TL_SHMEM_THP              advise (the default) or 0: any call that may (the
+#                             harness's setup steps run as root) sets the host's
+#                             shmem transparent huge pages to advise, so the shared
+#                             mappings the node madvises (the record table, its
+#                             indexes) fault 2 MiB at a time in every forked reader;
+#                             the node logs the setting at its start
+#   TL_PIPE                   defaults to 1 for a pipelined bundle (bin/PIPE:
+#                             pack.sh with PIPE_PROPOSE=1)
+#   TL_NSEND                  on by default when the validator has peers: sender
+#                             processes seal and write every peer's records off
+#                             the consensus thread (net/peers.tl, docs/engine/
+#                             sender.md; the wire is the same); 0 turns them off.
+#                             TL_NSEND_N=<n> sets how many (default: lib/
+#                             layout.tl's pool nsend). The node logs "node: nsend
+#                             <n> cpus <c> members <m> buf <bytes>"; TL_NETPROF=1
+#                             prints their counters
+#   --tl.dry-run              print the argv and node input, do not start
+set -euo pipefail
+
+H=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+DATADIR_BACKEND=${TL_DATADIR:-$H/tl-datadir}
+BIN=${TL_VALIDATOR_BIN:-$H/bin/sx_validator_full}
+VERSION=$(cat "$H/VERSION" 2> /dev/null || echo "0.0.0-tempolang (unpacked)")
+
+die() { echo "tempo: $*" >&2; exit 1; }
+backend() { "$DATADIR_BACKEND" "$@"; }
+
+version() {
+  local f; f=$(backend store-format)
+  printf 'tempo %s\nVersion: %s\nClient: tempolang\nStore Format: %s\n' "$VERSION" "$VERSION" "$f"
+}
+
+node_help() {
+  cat << 'EOF'
+Start the node (tempolang: sx_validator_full behind a tempo-compatible front)
+
+Usage: tempo node [OPTIONS]
+
+Options:
+      --datadir <DATA_DIR>
+      --chain <CHAIN_OR_PATH>
+      --consensus.signing-key <PATH>
+      --consensus.signing-share <PATH>
+      --consensus.listen-address <ADDR>
+      --consensus.metrics-address <ADDR>
+      --http
+      --http.addr <HTTP_ADDR>
+      --http.port <HTTP_PORT>
+      --ws
+      --ws.addr <WS_ADDR>
+      --ws.port <WS_PORT>
+      --metrics <ADDR>
+      --faucet.enabled
+      --faucet.private-key <KEY>
+      --faucet.amount <AMOUNT>
+      --faucet.address <ADDRESS>
+      --port <PORT>
+      --p2p-secret-key <FILE>
+      --trusted-peers <ENODES>
+      --tl.gossip <KEYS|*|off>
+      --tl.devp2p <0|1>
+      --tl.spec <N>
+      --tl.build-ms <MS>
+      --tl.block-ms <MS>
+      --tl.recw <N>
+      --tl.bp <0|1|2>
+      --tl.vxlog <0|1>
+      --tl.rpc-ring <BYTES>
+      --tl.timeout-ms <MS>
+      --tl.fetch-ms <MS>
+      --tl.alone-ms <MS>
+      --tl.verbose <N>
+      --tl.dry-run
+  -h, --help
+Any other reth or consensus flag is accepted and ignored.
+EOF
+}
+
+regenesis_help() {
+  cat << 'EOF'
+Rewrite block 0 to a new genesis, keeping the datadir's state
+
+Usage: tempo regenesis [OPTIONS] --chain <CHAIN> --datadir <DATA_DIR>
+
+Options:
+      --chain <CHAIN_OR_PATH>         the new genesis.json
+      --datadir <DATA_DIR>
+      --sync-validator-config-v2      replace the ValidatorConfigV2 account with the new genesis's
+      --sync-genesis-account <ADDR>   replace this account with the new genesis's
+  -h, --help
+EOF
+}
+
+# ed25519 public key of a "0x" + 64 hex digit private key file
+show_verification_key() {
+  local f= hex der
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --private-key) f=$2; shift 2 ;;
+      --private-key=*) f=${1#*=}; shift ;;
+      *) shift ;;
+    esac
+  done
+  [ -f "$f" ] || die "consensus show-verification-key: --private-key FILE"
+  hex=$(tr -d ' \n\r' < "$f"); hex=${hex#0x}
+  [[ $hex =~ ^[0-9a-fA-F]{64}$ ]] || die "$f: not a 0x-prefixed 32-byte hex key"
+  command -v openssl > /dev/null || die "show-verification-key needs openssl"
+  der=$(printf '302e020100300506032b657004220420%s' "$hex" | sed 's/../\\x&/g')
+  printf 'public key: 0x%s\n' "$(printf "$der" | openssl pkey -inform DER -pubout -outform DER | tail -c 32 | od -An -tx1 -v | tr -d ' \n')"
+}
+
+hostport_port() { echo "${1##*:}"; }
+
+# the enode id (64-byte secp256k1 public key, hex) of a devp2p key file
+enode_id() {
+  local k der
+  k=$(tr -d ' \n\r' < "$1"); k=${k#0x}
+  [[ $k =~ ^[0-9a-fA-F]{64}$ ]] || return 1
+  der="\x30\x2e\x02\x01\x01\x04\x20$(echo "$k" | sed 's/../\\x&/g')\xa0\x07\x06\x05\x2b\x81\x04\x00\x0a"
+  printf "$der" | openssl ec -inform DER -pubout -outform DER 2> /dev/null | tail -c 64 | od -An -tx1 -v | tr -d ' \n'
+}
+
+# D lines (net/dpeers.tl), as tests/launcher/reference.sh writes them
+devp2p_lines() {
+  local key=$1 port=$2 peers=$3 chain=$4 gt=0 fk= me
+  [ -s "$key" ] || die "node: --p2p-secret-key $key is missing"
+  if [ -n "$chain" ] && [ -f "$chain" ]; then
+    gt=$(jq -r '.timestamp // "0x0"' "$chain"); gt=$(printf '%d' "$gt")
+    fk=$(jq -r '.config | to_entries[] | select((.key|test("(Block|Time)$")) and (.value|type=="number"))
+      | (if (.key|test("Time$")) then "t" else "b" end) + (.value|tostring)' "$chain" | paste -sd, -)
+  fi
+  me=$(enode_id "$key") || die "node: $key: devp2p reads a plain key, 64 hex digits"
+  echo "D key $key"
+  echo "D port $port"
+  echo "D forks $gt ${fk:-b0}"
+  echo "$peers" | tr , '\n' | sed '/^$/d' | grep -iv "^enode://$me@" | sed 's/^/D peer /' || :
+}
+
+run_node() {
+  # a bundle whose validator roots inline (bin/ROOT mpt_mem: packed
+  # without FULL_R3=1) cannot honour TL_FULL_R3=1: refuse it rather than
+  # run a leader that silently roots on its own thread
+  if [ "${TL_FULL_R3:-}" = 1 ] && [ -f "$H/bin/ROOT" ] && [ "$(cat "$H/bin/ROOT")" != r3 ]; then
+    die "TL_FULL_R3=1, but this bundle roots inline (bin/ROOT: $(cat "$H/bin/ROOT"); pack.sh without FULL_R3=1): repack it with FULL_R3=1, or unset TL_FULL_R3"
+  fi
+  local datadir= sk_file= share_file= cport= cmetrics= http=0 haddr=127.0.0.1 hport=8545
+  local ws=0 wport= metrics= faucet=0 fkey= famount= fadds=() chain=
+  local p2port= p2key= tpeers= devp2p=${TL_DEVP2P:-}
+  local gossip=${TL_GOSSIP:-*} spec=${TL_SPEC:-} build_ms=${TL_BUILD_MS:-} block_ms=${TL_BLOCK_MS:-}
+  local recw=${TL_RECW:-} bp=${TL_BP:-} vxlog=${TL_VXLOG:-} ring=${TL_RPC_RING:-0}
+  local tmo=${TL_TIMEOUT_MS:-2000} fetch=${TL_FETCH_MS:-300} alone=${TL_ALONE_MS:-20000} verbose=${TL_VERBOSE:-0}
+  local dry=${TL_DRY_RUN:-0} ignored=() a v
+  # boolean flags tempo and reth take (others take a value, or "--x=v")
+  local bools=" --http --ws --faucet.enabled --consensus.use-local-defaults --consensus.bypass-ip-check
+    --log.samply --log.tracy --jit --no-jit --dev --disable-discovery --no-persist-peers --full
+    --consensus.enable-subblocks --builder.disable-prewarming --engine.disable-prewarming
+    --txpool.disable-blobs-support --ipcdisable --auto-mine --tl.dry-run "
+  while [ $# -gt 0 ]; do
+    a=$1; v=
+    case $a in
+      --*=*) v=${a#*=}; a=${a%%=*}; shift ;;
+      --*) if [[ $bools == *" $a "* ]] || [ $# -lt 2 ] || [[ $2 == --* ]]; then shift; else v=$2; shift 2; fi ;;
+      -q|-v|-vv|-vvv|-vvvv) shift; continue ;;
+      *) ignored+=("$a"); shift; continue ;;
+    esac
+    case $a in
+      --datadir) datadir=$v ;;
+      --chain) chain=$v ;;
+      --consensus.signing-key) sk_file=$v ;;
+      --consensus.signing-share) share_file=$v ;;
+      --consensus.listen-address) cport=$(hostport_port "$v") ;;
+      --consensus.metrics-address) cmetrics=$v ;;
+      --http) http=1 ;;
+      --http.addr) haddr=$v ;;
+      --http.port) hport=$v ;;
+      --ws) ws=1 ;;
+      --ws.port) wport=$v ;;
+      --ws.addr) [ "$v" = "$haddr" ] || [ "$v" = 0.0.0.0 ] || ignored+=("$a=$v") ;;
+      --metrics) metrics=$v ;;
+      --faucet.enabled) faucet=1 ;;
+      --faucet.private-key) fkey=$v ;;
+      --faucet.amount) famount=$v ;;
+      --faucet.address) fadds+=("$v") ;;
+      --port) p2port=$v ;;
+      --p2p-secret-key) p2key=$v ;;
+      --trusted-peers) tpeers=$v ;;
+      --tl.devp2p) devp2p=$v ;;
+      --tl.gossip) gossip=$v ;;
+      --tl.spec) spec=$v ;;
+      --tl.build-ms) build_ms=$v ;;
+      --tl.block-ms) block_ms=$v ;;
+      --tl.recw) recw=$v ;;
+      --tl.bp) bp=$v ;;
+      --tl.vxlog) vxlog=$v ;;
+      --tl.rpc-ring) ring=$v ;;
+      --tl.timeout-ms) tmo=$v ;;
+      --tl.fetch-ms) fetch=$v ;;
+      --tl.alone-ms) alone=$v ;;
+      --tl.verbose) verbose=$v ;;
+      --tl.dry-run) dry=1 ;;
+      -h|--help) node_help; return 0 ;;
+      *) ignored+=("$a${v:+=$v}") ;;
+    esac
+  done
+  [ ${#ignored[@]} = 0 ] || echo "tempo: tempolang ignores: ${ignored[*]}" >&2
+  [ -n "$datadir" ] || die "node: --datadir is required"
+  backend initialized --datadir "$datadir" || die "node: $datadir is not initialized (tempo init)"
+  [ -n "$sk_file" ] || die "node: --consensus.signing-key is required (tempolang runs validators only)"
+  [ -n "$cport" ] || die "node: --consensus.listen-address is required"
+  local sk; sk=$(tr -d ' \n\r' < "$sk_file"); sk=${sk#0x}
+  [[ $sk =~ ^[0-9a-fA-F]{64}$ ]] || die "$sk_file: tempolang reads a plain key, 0x and 64 hex digits"
+  local share=-
+  if [ -n "$share_file" ] && [ -s "$share_file" ]; then share=$share_file; fi
+  if [ -n "$chain" ] && [ -f "$chain" ]; then
+    echo "tempo: --chain $chain: tempolang starts from the datadir's genesis ($(basename "$chain") as regenesis left it)" >&2
+  fi
+
+  local run input g
+  run=$(backend run-dir --datadir "$datadir")
+  input=$run/node.input
+  if [ -z "$devp2p" ]; then
+    devp2p=0; [ -z "$p2port" ] || [ -z "$p2key" ] || devp2p=1
+  fi
+  {
+    if [ "$devp2p" = 1 ]; then
+      [ -n "$p2port" ] && [ -n "$p2key" ] || die "node: --tl.devp2p 1 needs --port and --p2p-secret-key"
+      devp2p_lines "$p2key" "$p2port" "$tpeers" "$chain"
+    fi
+    if [ "$http" = 1 ]; then
+      echo "H $hport $ring $haddr"
+      if [ "$ws" = 1 ] && [ -n "$wport" ] && [ "$wport" != "$hport" ]; then echo "J $wport"; fi
+    else
+      # no RPC: transactions come from the mempool file alone
+      : > "$run/mempool"; echo "M $run/mempool"
+    fi
+    if [ "$faucet" = 1 ]; then
+      [ -n "$fkey" ] && [ -n "$famount" ] && [ ${#fadds[@]} -gt 0 ] || die "node: --faucet.enabled needs --faucet.private-key, --faucet.amount and --faucet.address"
+      echo "Q $fkey $famount ${fadds[*]}"
+    fi
+    [ -z "$metrics" ] || echo "X $metrics"
+    [ -z "$cmetrics" ] || echo "Y $cmetrics"
+    case $gossip in
+      off|"") ;;
+      *) echo "$gossip" | tr , '\n' | sed '/^$/d; s/^0x//; s/^/G /' ;;
+    esac
+    [ -z "$spec" ] || echo "P $spec"
+    [ -z "$build_ms" ] || echo "K $build_ms"
+    [ -z "$block_ms" ] || echo "T $block_ms"
+    [ -z "$recw" ] || echo "W $recw"
+    [ -z "$vxlog" ] || echo "U $vxlog"
+    [ -z "$bp" ] || echo "I $bp"
+    backend node-input --datadir "$datadir"
+  } > "$input.part"
+  mv "$input.part" "$input"
+  g=$(backend genesis --datadir "$datadir")
+  local argv=("$BIN" "$cport" "$sk" "$share" "$g" 1000000000 "$run/journal" "$tmo" "$verbose" 0 "$fetch" 0 5 "$alone")
+  echo "tempo: tempolang validator on consensus port $cport, node input $input ($(grep -c '^[AS] ' "$input") A/S lines$(grep -q '^F ' "$input" && echo ", state-bloat dump"))" >&2
+  if [ "$dry" = 1 ]; then
+    printf '%s\n' "${argv[0]} $cport <sk> $share $g 1000000000 $run/journal $tmo $verbose 0 $fetch 0 5 $alone"
+    grep -v '^[AS] ' "$input"
+    return 0
+  fi
+  [ -x "$BIN" ] || die "no validator at $BIN (TL_VALIDATOR_BIN, or a packed tempo)"
+  # a v2 bundle (bin/DATADIR_V2: pack.sh's default, disk3) splits admission
+  # into its own process unless TL_SPLITVAL says otherwise (first measured
+  # on disk2 at bloat10gf: 4,282 to 5,403 cold tx/s, docs/REAL_STATE.md "M2:
+  # forked merger, one root per block, layer union"; disk3's split mempool,
+  # docs/engine/disk3.md section 3.1). The binary's own default stays 0, so
+  # the full validator is unchanged.
+  if [ -f "$H/bin/DATADIR_V2" ] && [ -z "${TL_SPLITVAL:-}" ]; then export TL_SPLITVAL=1; fi
+  # and a fresh WAL is pre-written with zeros at its first open (store/v2_wal.tl
+  # v2w_prewrite): fdatasync over written blocks costs 17 us against 75 us
+  # appending into fallocated ones (docs/engine/microbench.md); tests keep
+  # the binary's default 0 (no 1 GiB write per fresh datadir)
+  if [ -f "$H/bin/DATADIR_V2" ] && [ -z "${TL_V2_PREWRITE:-}" ]; then export TL_V2_PREWRITE=1; fi
+  # an xe-over-disk3 bundle (bin/XE_D3) runs x3 in disk3's validator
+  # unless the environment says otherwise: x3 on the kernel (TL_XE=3) with
+  # disk3's own intake and split mempool process (TL_XE_SRC=0; xe's intake,
+  # TL_XE_SRC=1, is not the default), L's block prefetch without the
+  # admission prefetch (TL_V3_PF=4: the mempool process's prefetch scanned
+  # the delta layers), no TL_PAR workers or warm builds. x3's ring and seen
+  # reads are answered from the nonce ring's tables (8f4f3866). Bench box,
+  # bloat10gf cold, N=3 against disk3's default: 150k offered 41,754 ->
+  # 50,325 included tx/s, 50k 40,038 -> 41,868 (docs/REAL_STATE.md, "Where
+  # xe over disk3 beats disk3").
+  if [ -f "$H/bin/XE_D3" ]; then
+    [ -n "${TL_XE:-}" ] || export TL_XE=3
+    [ -n "${TL_XE_SRC:-}" ] || export TL_XE_SRC=0
+    [ -n "${TL_V3_PF:-}" ] || export TL_V3_PF=4
+    [ -n "${TL_PAR:-}" ] || export TL_PAR=0
+    [ -n "${TL_WARM_BUILD:-}" ] || export TL_WARM_BUILD=0
+  fi
+  # disk3's admission prefetch (TL_V3_PF, node/state_disk3_pfb.tl) is off and
+  # the block path derives its own keys (TL_V3_PF_BLK=1), the binary's
+  # defaults: with the stager and the RPC hold on, reading ahead in the
+  # mempool process capped admission (~30k offered at 150k). Bench box at
+  # 0420b199 (EPYC 9254 at 4.15 GHz, MEM_CAP=24G, cold, N=3 interleaved),
+  # medians on -> off: bloat10gf 50k 27,991 -> 29,880 cold, 28,156 -> 30,226
+  # warm; 150k 28,921 -> 29,772, 28,870 -> 31,448; bloat75gf 50k 25,324 ->
+  # 26,710, 18,784 -> 20,133; 150k 26,545 -> 27,881, 19,587 -> 24,801 tx/s
+  # (docs/engine/disk3.md section 5).
+  if [ -f "$H/bin/DATADIR_V2" ] && [ -z "${TL_V3_PF:-}" ]; then export TL_V3_PF=0; fi
+  if [ -f "$H/bin/DATADIR_V2" ] && [ -z "${TL_V3_PF_BLK:-}" ]; then export TL_V3_PF_BLK=1; fi
+  # the RPC holds sends at TL_RPC_HOLD pending pool entries (node/val_rpc.tl,
+  # binary default 32,768) and the pool takes at most TL_POOL_PENDING (50,000),
+  # but the pool counts what the validator already selected into blocks not
+  # yet finalized: at ~20k tx/s that is most of the pool, so the hold and the
+  # cap stopped arrivals while the builder waited for them, and txgen's
+  # offered rate fell to the inclusion rate. Bench box, disk3 bloat10gf, 150k
+  # offered: 22,301 -> 27,266 cold tx/s (docs/REAL_STATE.md, "The RPC hold").
+  # With peers (--trusted-peers: a network, where every pool also holds the
+  # others' gossip) the hold comes earlier, at 64,000 and 72,000: uncapped,
+  # 110,000 let each validator accept ~1.7M sends a phase it could not
+  # include (~1.24M), so the consensus process's mempool ring filled
+  # (MP_N, holes included), refused peers' transactions that then came in
+  # their blocks, and verify recovered those senders itself. AWS, 4 x
+  # c6id.8xlarge, txgen --max-pending 0, runs 46138760593 / 46138792431
+  # (both orders): 13,688 / 12,997 -> 14,702 / 14,179 included tx/s, peer
+  # verify 28-29 -> 22-23 us/tx, inclusion p50 9.0 -> 4.2 s, RPC p99 0.1 ->
+  # 2.0 s (sends wait at the hold instead of being refused; docs/engine/netbench_gap.md).
+  # At ~21k tx/s it comes earlier still, at 48,000 and 56,000: the hold counts
+  # the whole pending subpool, transactions already in unfinalized blocks and
+  # peers' gossiped copies included, so a deeper pool only slows each block.
+  # AWS as above, both orders: 96,000 / 104,000 lost 12% (runs 46214844522 /
+  # 46214872640: 21,435 / 20,992 -> 18,849 / 18,829, ring full 12-74k a
+  # validator); 48,000 / 56,000 gained (46218143972 / 46218169366: 21,221 /
+  # 21,143 -> 21,323 / 21,347 included tx/s, inclusion p50 2.6-2.7 -> 1.9 s,
+  # p99 6.9-9.9 -> 4.3 s, interval p50 657-663 -> 629-635 ms).
+  # A lone node holds at 58,000: the pending subpool's byte cap
+  # (TL_POOL_PENDING_MB, 64 MiB at ~1,040 accounted bytes a TIP-20 entry)
+  # fills at ~64,500 entries, below the 120,000 count cap, so a hold at
+  # 110,000 never engaged and the pool refused ~70% of the calls "txpool is
+  # full" after decoding, recovering and validating them. Holding below the
+  # byte cap sheds before decode instead. Bench box, disk3 bloat10gf, 150k
+  # offered (M2c's high row), N=3 rotated, 110,000 -> 58,000: cold 32,154 ->
+  # 34,766 tx/s (+8.1%), warm 34,173 -> 35,439 (+3.7%), no overlap; node CPU
+  # -27%; 50k offered: the hold never engages, 34,824 / 35,379 -> 34,779 /
+  # 35,121 (docs/PERF.md).
+  hold=58000 pend=120000
+  if [ -n "$tpeers" ]; then hold=48000 pend=56000; fi
+  if [ -f "$H/bin/DATADIR_V2" ] && [ -z "${TL_RPC_HOLD:-}" ]; then export TL_RPC_HOLD=$hold; fi
+  if [ -f "$H/bin/DATADIR_V2" ] && [ -z "${TL_POOL_PENDING:-}" ]; then export TL_POOL_PENDING=$pend; fi
+  # every validator gossips every transaction it admits (TL_GOSSIP_DEEP=0;
+  # the binary's default 16,384 stops gossiping its own clients' transactions
+  # past that many pending, which spares admissions when four validators
+  # share one box): on a network each leader then sees the whole pool. AWS,
+  # 4 x c6id.8xlarge, txgen tip20 with --max-pending 50,000 (a closed loop:
+  # tx/s = 50,000 / send-to-inclusion), run 46123986949: 12,904 -> 15,782
+  # tx/s, inclusion p99 10.7 -> 3.0 s, 8,255 -> 11,964 tx per block, verify
+  # 27.2 -> 18.9 us/tx (docs/engine/netbench_gap.md). Only with peers
+  # (--trusted-peers), as the hold above: a lone node keeps the binary's
+  # 16,384, since gossiping every transaction to nobody still costs it the
+  # per-transaction gossip work (bench box, disk3, 50k: 29,843 / 30,958
+  # cold / warm tx/s with 0 against 32,612 / 33,949 with 16,384).
+  if [ -n "$tpeers" ] && [ -z "${TL_GOSSIP_DEEP:-}" ]; then export TL_GOSSIP_DEEP=0; fi
+  # disk3's stager (node/state_disk3_stx.tl, TL_D3_STX=1): a forked process
+  # owns datadir v2, so staging, the WAL record, the delta layer and merges
+  # leave the validator thread. Bench box at 989bd41c (EPYC 9254 at 4.16 GHz,
+  # performance governor, bloat10gf, cold, MEM_CAP=24G, TXGEN_PIPES=4, N=3
+  # interleaved): 21,247 -> 22,576 cold and 21,035 -> 23,288 warm tx/s
+  # (medians); cgroup peak 24.6 -> 25.8 GB (the cap, page cache included; no
+  # OOM). The binary's default stays 0.
+  if [ -f "$H/bin/DATADIR_V2" ] && [ -z "${TL_D3_STX:-}" ]; then export TL_D3_STX=1; fi
+  # disk3's split mempool process pins the table's newest epoch without
+  # waiting for the stager and answers misses from a store view behind it
+  # (node/state_disk3_rd.tl, TL_D3R_LAG=1; docs/engine/disk3.md 3.1). Bench
+  # box at 6935ecf9 (EPYC 9254 at 4.15 GHz, CPUS=0-7, MEM_CAP=24G, cold,
+  # TXGEN_PIPES=4, 50k offered, N=2 interleaved): bloat75gf 25,264 / 24,859
+  # -> 29,419 / 29,214 cold and 20,256 / 19,301 -> 21,407 / 21,059 warm
+  # tx/s; bloat10gf (with TL_D3_WARM_BG=1) 27,558 / 27,743 -> 30,726 /
+  # 30,341 cold and 27,849 / 27,803 -> 32,234 / 32,536 warm. The binary's
+  # default stays 0, so tests are unchanged.
+  if [ -f "$H/bin/DATADIR_V2" ] && [ -z "${TL_D3R_LAG:-}" ]; then export TL_D3R_LAG=1; fi
+  # a pipelined bundle (bin/PIPE, pack.sh PIPE_PROPOSE=1) proposes through
+  # node/pipe.tl unless TL_PIPE says otherwise (TL_PIPE=0: the same binary
+  # on the default path)
+  if [ -f "$H/bin/PIPE" ] && [ -z "${TL_PIPE:-}" ]; then export TL_PIPE=1; fi
+  echo "tempo: shmem_enabled $(cat "$thp" 2> /dev/null)" >&2
+  exec "${argv[@]}" < "$input"
+}
+
+# global flags before the subcommand (tempo-setup -q db ...)
+args=("$@")
+while [ ${#args[@]} -gt 0 ]; do
+  case ${args[0]} in
+    -q|--quiet|-v|-vv|-vvv) args=("${args[@]:1}") ;;
+    *) break ;;
+  esac
+done
+set -- ${args[@]+"${args[@]}"}
+cmd=${1:-}; [ $# -gt 0 ] && shift
+# shmem transparent huge pages (TL_SHMEM_THP): advise on the host when this call
+# may write it. fork(2) copies no page tables of shared memory, so a forked reader
+# (disk3's mempool process, its build and verify children) faults at its first
+# touch of every record-table page; with advise a fault maps 2 MiB. AWS A/B
+# (4 validators, bloat10g, tip20, both orders): main 26,475 -> 27,814 and
+# 26,857 -> 27,340 tx/s; with streamed verify on 26,665 -> 28,382 and
+# 26,345 -> 28,227 (its child's faults 2.6 -> 1.5 a transaction)
+thp=/sys/kernel/mm/transparent_hugepage/shmem_enabled
+if [ "${TL_SHMEM_THP:-advise}" = advise ] && [ -w "$thp" ] && ! grep -q '\[advise\]' "$thp" 2> /dev/null; then
+  echo advise > "$thp" 2> /dev/null && echo "tempo: $cmd: shmem_enabled set to advise" >&2
+fi
+case $cmd in
+  --version|-V|version) version ;;
+  -h|--help|help|"") echo "usage: tempo [--version] node|init|init-from-binary-dump|regenesis|db|consensus ..." ;;
+  node)
+    case " $* " in *" --help "*|*" -h "*) node_help; exit 0 ;; esac
+    run_node "$@" ;;
+  init|init-from-binary-dump)
+    case " $* " in *" --help "*) echo "Usage: tempo $cmd --chain <GENESIS> --datadir <DATA_DIR>$([ "$cmd" = init ] || echo " <DUMP>")"; exit 0 ;; esac
+    exec "$DATADIR_BACKEND" "$cmd" "$@" ;;
+  regenesis)
+    case " $* " in *" --help "*|*" -h "*) regenesis_help; exit 0 ;; esac
+    exec "$DATADIR_BACKEND" regenesis "$@" ;;
+  db)
+    case " $* " in *" state "*) exec "$DATADIR_BACKEND" db-state "$@" ;; esac
+    die "db: tempolang supports 'db ... state --format json [--limit N] ADDR' only" ;;
+  consensus)
+    sub=${1:-}; [ $# -gt 0 ] && shift
+    case $sub in
+      show-verification-key) show_verification_key "$@" ;;
+      *) die "consensus $sub: not supported by tempolang (show-verification-key only)" ;;
+    esac ;;
+  *) die "$cmd: not supported by tempolang's front" ;;
+esac

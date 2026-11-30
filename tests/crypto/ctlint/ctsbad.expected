@@ -1,0 +1,7 @@
+cttaint: ts_stale ../tests/crypto/ctlint/ctsbad.tl:53: branch
+cttaint: ts_onearm ../tests/crypto/ctlint/ctsbad.tl:64: branch
+cttaint: ts_partial ../tests/crypto/ctlint/ctsbad.tl:91: branch
+cttaint: ts_brk ../tests/crypto/ctlint/ctsbad.tl:107: branch
+cttaint: ts_alias ../tests/crypto/ctlint/ctsbad.tl:121: branch
+ctx86 tests/crypto/ctlint/ctsbad.files: 0 ct_ 0 B 3 trap 0 loop 0 call 0 v
+cttaint tests/crypto/ctlint/ctsbad.files: 8 fn handle secrets (0 ct_), 1 sources, 3 proven at source, 8 proven at x86 (8 more scanned, 15 if/loop jumps, 0 unattributed), 0 declassify, 0 trusted, 5 v (2 rounds, 0 harness, 0 public-fn, 0 public region, 0 public fields), 2 scratch ( 4 kills, 0 reset, 1 demoted, 0 over, 8 rounds, 0 slots, 0 twins, 3 unrolled)

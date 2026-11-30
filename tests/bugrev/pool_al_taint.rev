@@ -1,0 +1,16 @@
+# node/rpc_pool.tl pl_intrinsic (eth_sendRawTransaction's intrinsic gas)
+# walked the access list under a fixed fuel below the counts a transaction
+# can carry (the fix bounds each walk by its count and by PL_MAXIN). The
+# same walk bounded only by the count read from the transaction, under a
+# fuel too large to run out (so no trap site is open for 65 to see), runs
+# as many steps as the sender's count says: the count is pool_l's
+# (@untrusted, src-tl/tl0c/taint.tl), and a loop whose trip count is a
+# tainted value with no bound at or below 2^32 is 211. Put back a walk
+# bounded by the count alone.
+class=unbounded-cost
+fix="pl_intrinsic list walks (2026-11-28)"
+file=node/rpc_pool.tl
+edit='s/        while k < na && k < PL_MAXIN fuel PL_MAXIN \{/        while k < na fuel 18446744073709551615 {/'
+build=follow
+expect=211
+at='while k < na fuel 18446744073709551615'

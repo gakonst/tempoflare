@@ -1,0 +1,18 @@
+op transfer facts {
+    footprint depth 0: balance[from], holders, balance[to];
+    algebra balance[from] delta window amount;
+    algebra holders delta cap 999999999;
+    algebra balance[to] exact;
+    cost sload 6, sstore 3, keccak 2;
+    width balance u64;
+    width holders u64;
+}
+op note facts {
+    footprint depth 0: balance[from];
+    // not reached on any path the checker finds feasible: holders
+    algebra balance[from] read window 1;
+    cost sload 1, sstore 0, keccak 1;
+}
+tests/hillclimb/facts_ok_alias.tl: widths: balance u64, total_supply u64 (never written), holders u64
+tests/hillclimb/facts_ok_alias.tl: facts: 2 ops, 2 with every key a function of calldata (depth 0)
+tests/hillclimb/facts_ok_alias.tl: (op, state) pairs: read 1, delta 1, order 0, exact 1

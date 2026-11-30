@@ -1,0 +1,9 @@
+fn put_tag line 11 cost 6 traps 2 unproven 0 raw 0 @total
+fn run line 17 cost 16 traps 6 unproven 0 raw 0 @total
+fn main line 25 cost 19 traps 1 unproven 0 raw 0 @total
+summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 9 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
+ensures fns 1 returns 1 calls 1
+ensures words 2 assumed 2
+modifies fns 1 reached 1
+modifies spans 1 read-only 0 calls kept 0
+region: 4 raw sites and 2 additions proven, 1 call sites checked, 0 functions with requirements, 1 of 1 span arguments proven

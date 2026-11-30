@@ -1,0 +1,1 @@
+tests/hillclimb/facts_ok_flow.tl: ok: 2 ops, 2 alias cases, 2 paths, 4 proof obligations discharged

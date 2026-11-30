@@ -1,0 +1,8 @@
+fn give8 line 12 cost 4 traps 4 unproven 0 raw 0 @total
+fn tcall line 17 cost 10 traps 4 unproven 1 raw 0 @trusted
+fn mid line 23 cost 16 traps 2 unproven 0 raw 0 @total
+fn direct line 28 cost 11 traps 3 unproven 0 raw 0 @total
+fn main line 34 cost 31 traps 1 unproven 0 raw 0 @total
+site 18 kind 19
+summary fns 5 bounded 5 recursive 0 unbounded 0 bound_attr 0 total_attr 4 traps 14 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
+region: 4 raw sites and 4 additions proven, 2 call sites checked, 0 functions with requirements, 1 of 2 span arguments proven

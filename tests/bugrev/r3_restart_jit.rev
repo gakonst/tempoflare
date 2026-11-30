@@ -1,0 +1,16 @@
+# disk3's d3_close restarts r3 every TL_D3_R3_EPOCH finalizations, on the
+# block path (d3s_commit1, under simplex's @run sx_on_* handlers). Before
+# 3c602d5e the restart ran r3's store-open start, r3_start, whose setup
+# builds the JIT keccak (keccak_use_jit: code pages through rt_mmap and
+# xj_begin) every time it runs, so each restart mapped fresh code pages in
+# the validator thread. The restart now calls r3_respawn, which starts the
+# workers again on the first start's mapping and the JIT code the parent
+# already built, allocating nothing. Put r3_start back on the restart. 61
+# names the first allocating function the run path now reaches: rt_mmap.
+class=run-phase-allocation
+fix="3c602d5e (fix(node): nothing disk3's r3 restart runs allocates; r3_start sets the JIT keccak up once)"
+file=node/state_disk3_r3.tl
+edit='s/(        d3s_stop\(\);\n        )d3s_regp\(\);/${1}d3s_go();/'
+build=validator_disk3
+expect=61
+at='^    return mmap\(n\);$'

@@ -1,0 +1,1 @@
+tests/aara/reject_list_type.tl:7: error[type]: array '0': expected address, u256 or bytes32 elements and a length from 1 to 1048576

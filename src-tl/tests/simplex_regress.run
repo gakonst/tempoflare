@@ -1,0 +1,2 @@
+# Voter scenario regressions (drivers/simplex_regress.tl): 12 minimal repros of bugs the long-horizon DST found, all ok (<1 s).
+=> tests/golden-tl/simplex_regress.out

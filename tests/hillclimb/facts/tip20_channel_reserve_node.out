@@ -1,0 +1,29 @@
+op close_grace_period facts {
+    footprint depth 0;
+    cost sload 0, sstore 0, keccak 0;
+    // ghost (a word of the module, not storage): out
+}
+op voucher_typehash facts {
+    footprint depth 0;
+    cost sload 0, sstore 0, keccak 0;
+    // ghost (a word of the module, not storage): out
+}
+op get_channel_state facts {
+    footprint depth 0: ch_settled[channel_id], ch_deposit[channel_id], ch_close_at[channel_id];
+    algebra ch_settled[channel_id] read;
+    algebra ch_deposit[channel_id] read;
+    algebra ch_close_at[channel_id] read;
+    cost sload 3, sstore 0, keccak 3;
+    // ghost (a word of the module, not storage): out
+    // ghost (a word of the module, not storage): out_b
+    // ghost (a word of the module, not storage): out_c
+}
+op storage_credits_of facts {
+    footprint depth 0: channel_storage_credits[user];
+    algebra channel_storage_credits[user] read;
+    cost sload 1, sstore 0, keccak 1;
+    // ghost (a word of the module, not storage): out
+}
+examples/precompiles/tip20_channel_reserve_node.tl: widths: ch_settled u64 (never written), ch_deposit u64 (never written), ch_close_at u64 (never written), channel_storage_credits u64 (never written)
+examples/precompiles/tip20_channel_reserve_node.tl: facts: 4 ops, 4 with every key a function of calldata (depth 0)
+examples/precompiles/tip20_channel_reserve_node.tl: (op, state) pairs: read 4, delta 0, order 0, exact 0

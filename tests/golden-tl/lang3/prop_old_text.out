@@ -1,0 +1,2 @@
+tests/lang3/prop_old_text.tl:15: error[overflow]: op `g`: cannot prove `old(bal[who]) - a + 1` does not overflow u256 in `bal[who] -= a;`
+tests/lang3/prop_old_text.tl: rejected (1 error(s))

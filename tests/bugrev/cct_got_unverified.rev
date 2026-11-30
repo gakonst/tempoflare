@@ -1,0 +1,11 @@
+# Planted (no past bug): the validator counts and forwards a certificate from
+# the network (consensus/certs.tl cct_got, which sends it on once per view
+# and kind) before cwv_cert checked it against the identity. cct_got is
+# @after(cwv_cert).
+class=out-of-order-state
+fix="this commit (cct_got @after(cwv_cert))"
+file=drivers/sx_validator.tl
+edit='s/(    if cwv_cert\(vd_id\(\)\) != 1 \{)/    cct_got(cw_kind, cw_view, m, mn);\n$1/'
+build=validator
+expect=132
+at='cct_got\(cw_kind, cw_view, m, mn\)'

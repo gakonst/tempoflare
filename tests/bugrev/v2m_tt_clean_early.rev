@@ -1,0 +1,12 @@
+# Planted (no past bug): the TT pages' dirty flags cleared before the merge
+# forks (store/v2_merge.tl v2m_start), so the child, which writes only the
+# dirty ones, inherits them clean and its superblock names TT pages that
+# miss every change since the last merge. v2m_tt_clean is @after(v2m_fork):
+# the parent clears them only once the child holds its copy.
+class=out-of-order-state
+fix="this commit (v2m_tt_clean @after(v2m_fork))"
+file=store/v2_merge.tl
+edit='s/(    v2m_rst = V2WD_RUN;\n)(    let c = v2m_fork\(\);)/$1    v2m_tt_clean();\n$2/; s/(    if c == 0 \{\n        return 0;\n    \}\n)    v2m_tt_clean\(\);\n/$1/'
+build=files:v3_pf
+expect=132
+at='^    v2m_tt_clean\(\);'

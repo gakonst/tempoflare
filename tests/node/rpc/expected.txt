@@ -1,0 +1,321 @@
+presto_40m: summary blocks=40 first=40000000 last=40000039 hash_ok=40 linked=39 executed=40 exec_with_txs=14 gas_ok=40 rcpt_ok=40 bloom_ok=40 state_ok=0 all_ok=40 reorgs=0 gaps=0 txs_total=25 fin_ok=0 fin_bad=0 fin_na=40 fin_desc=0 fin_pend=0 pay=24 nonpay=1 sys=0 dkg_checked=0 boundary_ok=0 gas_used=1312647 rpc_oldest=40000000 trace_oldest=40000000 trace_blocks=40 trace_bytes=105960 trace_code_bytes=21464 rpc_blocks=40 rpc_bytes=42007
+presto_40m: debug_getRawBlock 40/40
+presto_40m: debug_getRawHeader 40/40
+presto_40m: debug_getRawReceipts 81/81
+presto_40m: debug_getRawTransaction 25/25
+presto_40m: debug_traceBlockByHash 81/81
+presto_40m: debug_traceBlockByNumber 81/81
+presto_40m: debug_traceTransaction 93/93
+presto_40m: eth_chainId 1/1
+presto_40m: eth_feeHistory 51/51
+presto_40m: eth_getBalance 5/5
+presto_40m: eth_getBlockByHash 81/81
+presto_40m: eth_getBlockByNumber 82/82
+presto_40m: eth_getBlockReceipts 40/40
+presto_40m: eth_getBlockTransactionCountByHash 40/40
+presto_40m: eth_getBlockTransactionCountByNumber 40/40
+presto_40m: eth_getCode 4/4
+presto_40m: eth_getHeaderByHash 41/41
+presto_40m: eth_getHeaderByNumber 40/40
+presto_40m: eth_getLogs 98/98
+presto_40m: eth_getStorageAt 16/16
+presto_40m: eth_getTransactionByBlockHashAndIndex 25/25
+presto_40m: eth_getTransactionByBlockNumberAndIndex 65/65
+presto_40m: eth_getTransactionByHash 27/27
+presto_40m: eth_getTransactionCount 4/4
+presto_40m: eth_getTransactionReceipt 26/26
+presto_40m: eth_getUncleByBlockHashAndIndex 41/41
+presto_40m: eth_getUncleByBlockNumberAndIndex 40/40
+presto_40m: eth_getUncleCountByBlockHash 40/40
+presto_40m: eth_getUncleCountByBlockNumber 40/40
+presto_40m: eth_syncing 1/1
+presto_40m: net_version 1/1
+presto_40m: trace_block 41/41
+presto_40m: trace_filter 3/3
+presto_40m: trace_get 50/50
+presto_40m: trace_replayBlockTransactions 40/40
+presto_40m: trace_replayTransaction 51/51
+presto_40m: trace_transaction 26/26
+presto_40m: web3_sha3 3/3
+presto_40m: rpc parity 1504/1504
+presto_40m: tempo_forkSchedule 1/1
+presto_40m: eth_blockNumber 1/1
+presto_40m: cache 654 answers, identical
+presto_40m: memo 932 answers, identical
+moderato_43m: summary blocks=10 first=43905946 last=43905955 hash_ok=10 linked=9 executed=10 exec_with_txs=9 gas_ok=10 rcpt_ok=10 bloom_ok=10 state_ok=0 all_ok=10 reorgs=0 gaps=0 txs_total=54 fin_ok=0 fin_bad=0 fin_na=10 fin_desc=0 fin_pend=0 pay=18 nonpay=36 sys=0 dkg_checked=0 boundary_ok=0 gas_used=9438453 rpc_oldest=43905946 trace_oldest=43905946 trace_blocks=10 trace_bytes=123480 trace_code_bytes=56168 rpc_blocks=10 rpc_bytes=41926
+moderato_43m: debug_getRawBlock 10/10
+moderato_43m: debug_getRawHeader 10/10
+moderato_43m: debug_getRawReceipts 21/21
+moderato_43m: debug_getRawTransaction 54/54
+moderato_43m: debug_traceBlockByHash 21/21
+moderato_43m: debug_traceBlockByNumber 21/21
+moderato_43m: debug_traceTransaction 142/142
+moderato_43m: eth_chainId 1/1
+moderato_43m: eth_feeHistory 21/21
+moderato_43m: eth_getBalance 10/10
+moderato_43m: eth_getBlockByHash 21/21
+moderato_43m: eth_getBlockByNumber 22/22
+moderato_43m: eth_getBlockReceipts 10/10
+moderato_43m: eth_getBlockTransactionCountByHash 10/10
+moderato_43m: eth_getBlockTransactionCountByNumber 10/10
+moderato_43m: eth_getCode 9/9
+moderato_43m: eth_getHeaderByHash 11/11
+moderato_43m: eth_getHeaderByNumber 10/10
+moderato_43m: eth_getLogs 85/85
+moderato_43m: eth_getStorageAt 32/32
+moderato_43m: eth_getTransactionByBlockHashAndIndex 54/54
+moderato_43m: eth_getTransactionByBlockNumberAndIndex 64/64
+moderato_43m: eth_getTransactionByHash 56/56
+moderato_43m: eth_getTransactionCount 9/9
+moderato_43m: eth_getTransactionReceipt 55/55
+moderato_43m: eth_getUncleByBlockHashAndIndex 11/11
+moderato_43m: eth_getUncleByBlockNumberAndIndex 10/10
+moderato_43m: eth_getUncleCountByBlockHash 10/10
+moderato_43m: eth_getUncleCountByBlockNumber 10/10
+moderato_43m: eth_syncing 1/1
+moderato_43m: net_version 1/1
+moderato_43m: trace_block 11/11
+moderato_43m: trace_filter 4/4
+moderato_43m: trace_get 108/108
+moderato_43m: trace_replayBlockTransactions 10/10
+moderato_43m: trace_replayTransaction 37/37
+moderato_43m: trace_transaction 55/55
+moderato_43m: web3_sha3 3/3
+moderato_43m: rpc parity 1040/1040
+moderato_43m: tempo_forkSchedule 1/1
+moderato_43m: eth_blockNumber 1/1
+moderato_43m: cache 386 answers, identical
+moderato_43m: memo 818 answers, identical
+presto_fin: summary blocks=30 first=48952906 last=48952935 hash_ok=30 linked=29 executed=30 exec_with_txs=9 gas_ok=30 rcpt_ok=30 bloom_ok=30 state_ok=0 all_ok=30 reorgs=0 gaps=0 txs_total=9 fin_ok=30 fin_bad=0 fin_na=0 fin_desc=0 fin_pend=0 pay=3 nonpay=6 sys=0 dkg_checked=0 boundary_ok=0 gas_used=2682325 rpc_oldest=48952906 trace_oldest=48952906 trace_blocks=30 trace_bytes=78840 trace_code_bytes=67928 rpc_blocks=30 rpc_bytes=42174
+presto_fin: consensus_getFinalization 30/30
+presto_fin: debug_getRawBlock 30/30
+presto_fin: debug_getRawHeader 30/30
+presto_fin: debug_getRawReceipts 61/61
+presto_fin: debug_getRawTransaction 9/9
+presto_fin: debug_traceBlockByHash 61/61
+presto_fin: debug_traceBlockByNumber 61/61
+presto_fin: debug_traceTransaction 43/43
+presto_fin: eth_chainId 1/1
+presto_fin: eth_feeHistory 41/41
+presto_fin: eth_getBalance 1/1
+presto_fin: eth_getBlockByHash 61/61
+presto_fin: eth_getBlockByNumber 62/62
+presto_fin: eth_getBlockReceipts 30/30
+presto_fin: eth_getBlockTransactionCountByHash 30/30
+presto_fin: eth_getBlockTransactionCountByNumber 30/30
+presto_fin: eth_getHeaderByHash 31/31
+presto_fin: eth_getHeaderByNumber 30/30
+presto_fin: eth_getLogs 99/99
+presto_fin: eth_getTransactionByBlockHashAndIndex 9/9
+presto_fin: eth_getTransactionByBlockNumberAndIndex 39/39
+presto_fin: eth_getTransactionByHash 11/11
+presto_fin: eth_getTransactionReceipt 10/10
+presto_fin: eth_getUncleByBlockHashAndIndex 31/31
+presto_fin: eth_getUncleByBlockNumberAndIndex 30/30
+presto_fin: eth_getUncleCountByBlockHash 30/30
+presto_fin: eth_getUncleCountByBlockNumber 30/30
+presto_fin: eth_syncing 1/1
+presto_fin: net_version 1/1
+presto_fin: trace_block 31/31
+presto_fin: trace_filter 3/3
+presto_fin: trace_get 18/18
+presto_fin: trace_replayBlockTransactions 30/30
+presto_fin: trace_replayTransaction 28/28
+presto_fin: trace_transaction 10/10
+presto_fin: web3_sha3 3/3
+presto_fin: rpc parity 1056/1056
+presto_fin: tempo_forkSchedule 1/1
+presto_fin: eth_blockNumber 1/1
+presto_fin: cache 524 answers, identical
+presto_fin: memo 570 answers, identical
+devnet_dev: summary blocks=121 first=0 last=120 hash_ok=121 linked=120 executed=120 exec_with_txs=64 gas_ok=120 rcpt_ok=120 bloom_ok=120 state_ok=120 all_ok=121 reorgs=0 gaps=0 txs_total=399 fin_ok=0 fin_bad=0 fin_na=120 fin_desc=0 fin_pend=0 pay=237 nonpay=162 sys=0 dkg_checked=0 boundary_ok=0 gas_used=84856748 rpc_oldest=0 trace_oldest=1 trace_blocks=120 trace_bytes=1130880 trace_code_bytes=1664 rpc_blocks=121 rpc_bytes=259366
+devnet_dev: debug_getRawBlock 120/120
+devnet_dev: debug_getRawHeader 120/120
+devnet_dev: debug_getRawReceipts 243/243
+devnet_dev: debug_traceBlockByHash 241/241
+devnet_dev: debug_traceBlockByNumber 241/241
+devnet_dev: debug_traceCall 514/514
+devnet_dev: debug_traceTransaction 996/996
+devnet_dev: eth_call 865/865
+devnet_dev: eth_chainId 1/1
+devnet_dev: eth_createAccessList 259/259
+devnet_dev: eth_estimateGas 259/259
+devnet_dev: eth_feeHistory 132/132
+devnet_dev: eth_getBalance 356/356
+devnet_dev: eth_getBlockByHash 121/121
+devnet_dev: eth_getBlockByNumber 242/242
+devnet_dev: eth_getBlockReceipts 120/120
+devnet_dev: eth_getBlockTransactionCountByHash 120/120
+devnet_dev: eth_getBlockTransactionCountByNumber 120/120
+devnet_dev: eth_getCode 247/247
+devnet_dev: eth_getHeaderByHash 122/122
+devnet_dev: eth_getHeaderByNumber 121/121
+devnet_dev: eth_getLogs 209/209
+devnet_dev: eth_getProof 1612/1612
+devnet_dev: eth_getStorageAt 395/395
+devnet_dev: eth_getTransactionByBlockNumberAndIndex 519/519
+devnet_dev: eth_getTransactionByHash 401/401
+devnet_dev: eth_getTransactionCount 359/359
+devnet_dev: eth_getTransactionReceipt 400/400
+devnet_dev: eth_getUncleByBlockHashAndIndex 122/122
+devnet_dev: eth_getUncleByBlockNumberAndIndex 121/121
+devnet_dev: eth_getUncleCountByBlockHash 120/120
+devnet_dev: eth_getUncleCountByBlockNumber 120/120
+devnet_dev: net_version 1/1
+devnet_dev: trace_block 121/121
+devnet_dev: trace_call 260/260
+devnet_dev: trace_callMany 69/69
+devnet_dev: trace_filter 3/3
+devnet_dev: trace_get 798/798
+devnet_dev: trace_replayBlockTransactions 120/120
+devnet_dev: trace_replayTransaction 256/256
+devnet_dev: trace_transaction 400/400
+devnet_dev: web3_sha3 3/3
+devnet_dev: rpc parity 11969/11969
+devnet_dev: tempo_forkSchedule 1/1
+devnet_dev: eth_blockNumber 1/1
+devnet_dev: cache 2184 answers, identical
+devnet_dev: memo 14028 answers, identical
+presto_wit: summary blocks=1 first=48965097 last=48965097 hash_ok=1 linked=0 executed=1 exec_with_txs=1 gas_ok=1 rcpt_ok=1 bloom_ok=1 state_ok=1 all_ok=1 reorgs=0 gaps=0 txs_total=1 fin_ok=0 fin_bad=0 fin_na=1 fin_desc=0 fin_pend=0 pay=0 nonpay=1 sys=0 dkg_checked=0 boundary_ok=0 gas_used=964992 rpc_oldest=48965097 trace_oldest=48965097 trace_blocks=1 trace_bytes=9600 trace_code_bytes=24616 rpc_blocks=1 rpc_bytes=7065
+presto_wit: eth_getProof 21/21
+presto_wit: rpc parity 21/21
+presto_wit: cache 0 answers, identical
+presto_wit: memo 42 answers, identical
+presto_wit2: summary blocks=1 first=49005803 last=49005803 hash_ok=1 linked=0 executed=1 exec_with_txs=1 gas_ok=1 rcpt_ok=1 bloom_ok=1 state_ok=1 all_ok=1 reorgs=0 gaps=0 txs_total=2 fin_ok=0 fin_bad=0 fin_na=1 fin_desc=0 fin_pend=0 pay=0 nonpay=2 sys=0 dkg_checked=0 boundary_ok=0 gas_used=509674 rpc_oldest=49005803 trace_oldest=49005803 trace_blocks=1 trace_bytes=21720 trace_code_bytes=117032 rpc_blocks=1 rpc_bytes=6831
+presto_wit2: eth_getProof 60/60
+presto_wit2: rpc parity 60/60
+presto_wit2: cache 0 answers, identical
+presto_wit2: memo 120 answers, identical
+presto_wit_witness_only: eth_getProof 12/21 proof_miss=9
+presto_wit_forged: eth_getProof 12/21 proof_miss=9
+presto_wit2_witness_only: eth_getProof 27/60 proof_miss=33
+presto_wit2_forged: eth_getProof 27/60 proof_miss=33
+presto_wit_call: eth_getProof 21/21
+presto_wit_call: rpc parity 21/21
+devnet_heads: debug_getRawBlock(finalized) 10/10
+devnet_heads: debug_getRawBlock(latest) 10/10
+devnet_heads: debug_getRawBlock(pending) 120/120
+devnet_heads: debug_getRawBlock(safe) 10/10
+devnet_heads: debug_getRawHeader(earliest) 6/6
+devnet_heads: debug_getRawHeader(finalized) 10/10
+devnet_heads: debug_getRawHeader(latest) 10/10
+devnet_heads: debug_getRawHeader(pending) 120/120
+devnet_heads: debug_getRawHeader(safe) 10/10
+devnet_heads: debug_getRawReceipts(finalized) 10/10
+devnet_heads: debug_getRawReceipts(latest) 10/10
+devnet_heads: debug_getRawReceipts(pending) 120/120
+devnet_heads: debug_getRawReceipts(safe) 10/10
+devnet_heads: eth_blobBaseFee 120/120
+devnet_heads: eth_blockNumber 120/120
+devnet_heads: eth_call(finalized) 120/120
+devnet_heads: eth_call(latest) 120/120
+devnet_heads: eth_call(pending) 120/120
+devnet_heads: eth_call(safe) 120/120
+devnet_heads: eth_feeHistory(earliest) 6/6
+devnet_heads: eth_feeHistory(finalized) 120/120
+devnet_heads: eth_feeHistory(latest) 120/120
+devnet_heads: eth_feeHistory(pending) 120/120
+devnet_heads: eth_feeHistory(safe) 120/120
+devnet_heads: eth_gasPrice 240/240
+devnet_heads: eth_getBalance(finalized) 120/120
+devnet_heads: eth_getBalance(latest) 120/120
+devnet_heads: eth_getBalance(pending) 120/120
+devnet_heads: eth_getBalance(safe) 120/120
+devnet_heads: eth_getBlockByNumber(earliest) 6/6
+devnet_heads: eth_getBlockByNumber(finalized) 20/20
+devnet_heads: eth_getBlockByNumber(latest) 20/20
+devnet_heads: eth_getBlockByNumber(pending) 20/20
+devnet_heads: eth_getBlockByNumber(safe) 20/20
+devnet_heads: eth_getBlockReceipts(finalized) 10/10
+devnet_heads: eth_getBlockReceipts(latest) 10/10
+devnet_heads: eth_getBlockReceipts(pending) 120/120
+devnet_heads: eth_getBlockReceipts(safe) 10/10
+devnet_heads: eth_getBlockTransactionCountByNumber(earliest) 6/6
+devnet_heads: eth_getBlockTransactionCountByNumber(finalized) 120/120
+devnet_heads: eth_getBlockTransactionCountByNumber(latest) 120/120
+devnet_heads: eth_getBlockTransactionCountByNumber(pending) 120/120
+devnet_heads: eth_getBlockTransactionCountByNumber(safe) 120/120
+devnet_heads: eth_getCode(finalized) 120/120
+devnet_heads: eth_getCode(latest) 120/120
+devnet_heads: eth_getCode(pending) 120/120
+devnet_heads: eth_getCode(safe) 120/120
+devnet_heads: eth_getHeaderByNumber(earliest) 6/6
+devnet_heads: eth_getHeaderByNumber(finalized) 10/10
+devnet_heads: eth_getHeaderByNumber(latest) 10/10
+devnet_heads: eth_getHeaderByNumber(pending) 120/120
+devnet_heads: eth_getHeaderByNumber(safe) 10/10
+devnet_heads: eth_getLogs 40/40
+devnet_heads: eth_getLogs(earliest) 120/120
+devnet_heads: eth_getLogs(earliest,finalized) 12/12
+devnet_heads: eth_getLogs(earliest,latest) 12/12
+devnet_heads: eth_getLogs(earliest,pending) 12/12
+devnet_heads: eth_getLogs(earliest,safe) 12/12
+devnet_heads: eth_getLogs(finalized) 20/20
+devnet_heads: eth_getLogs(latest) 60/60
+devnet_heads: eth_getLogs(pending) 20/20
+devnet_heads: eth_getLogs(safe) 20/20
+devnet_heads: eth_getStorageAt(finalized) 240/240
+devnet_heads: eth_getStorageAt(latest) 240/240
+devnet_heads: eth_getStorageAt(pending) 240/240
+devnet_heads: eth_getStorageAt(safe) 240/240
+devnet_heads: eth_getTransactionByBlockNumberAndIndex(finalized) 10/10
+devnet_heads: eth_getTransactionByBlockNumberAndIndex(latest) 10/10
+devnet_heads: eth_getTransactionByBlockNumberAndIndex(pending) 120/120
+devnet_heads: eth_getTransactionByBlockNumberAndIndex(safe) 10/10
+devnet_heads: eth_getTransactionCount(finalized) 240/240
+devnet_heads: eth_getTransactionCount(latest) 240/240
+devnet_heads: eth_getTransactionCount(pending) 240/240
+devnet_heads: eth_getTransactionCount(safe) 240/240
+devnet_heads: eth_getUncleByBlockNumberAndIndex(finalized) 10/10
+devnet_heads: eth_getUncleByBlockNumberAndIndex(latest) 10/10
+devnet_heads: eth_getUncleByBlockNumberAndIndex(pending) 120/120
+devnet_heads: eth_getUncleByBlockNumberAndIndex(safe) 10/10
+devnet_heads: eth_getUncleCountByBlockNumber(finalized) 120/120
+devnet_heads: eth_getUncleCountByBlockNumber(latest) 120/120
+devnet_heads: eth_getUncleCountByBlockNumber(pending) 120/120
+devnet_heads: eth_getUncleCountByBlockNumber(safe) 120/120
+devnet_heads: eth_maxPriorityFeePerGas 120/120
+devnet_heads: rpc parity 6888/6888
+rpc_call: eth_call 1054/1054
+rpc_call: eth_estimateGas 1054/1054
+rpc_access: eth_createAccessList 1132/1132
+rpc_trace_call: debug_traceCall 2955/2955
+rpc_trace_call: trace_call 1353/1353
+rpc_trace_edge: blocks state=ok 51/51
+rpc_trace_edge: debug_traceBlockByNumber 51/51
+rpc_trace_edge: debug_traceCall 87/87
+rpc_trace_edge: debug_traceTransaction 255/255
+rpc_trace_edge: trace_call 29/29
+rpc_trace_edge: trace_replayBlockTransactions 51/51
+rpc_trace_edge: trace_replayTransaction 51/51
+rpc_trace_edge: trace_transaction 51/51
+rpc_trace_frames: size errors 3/3, then 1 answer
+rpc_override: debug_traceCall 1216/1216
+rpc_override: eth_call 1082/1082
+rpc_override: eth_createAccessList 12/12
+rpc_override: eth_estimateGas 916/916
+rpc_override: trace_call 892/892
+rpc_override: trace_callMany 227/227
+rpc_override: debug_traceCall txIndex (devnet_dev) 849/849
+ring_16384: rpc_oldest=40000028 trace_oldest=40000028 trace_blocks=12 trace_bytes=50160 rpc_blocks=12 rpc_bytes=15930
+ring_16384: debug_traceBlockByNumber traced 25/25, unavailable 0/0, older 56
+ring_16384: trace_block traced 13/13, unavailable 0/0, older 28
+ring_16384: trace_replayBlockTransactions traced 12/12, unavailable 0/0, older 28
+ring_32768: rpc_oldest=40000013 trace_oldest=40000024 trace_blocks=16 trace_bytes=71160 rpc_blocks=27 rpc_bytes=31395
+ring_32768: debug_traceBlockByNumber traced 33/33, unavailable 22/22, older 26
+ring_32768: trace_block traced 17/17, unavailable 11/11, older 13
+ring_32768: trace_replayBlockTransactions traced 16/16, unavailable 11/11, older 13
+code_presto_fin_32768: rpc_oldest=48952906 trace_oldest=48952931 trace_blocks=5 trace_bytes=16080 trace_code_bytes=24616 rpc_blocks=30 rpc_bytes=42174 within=1
+code_presto_fin_32768: debug_traceBlockByNumber traced 11/11, unavailable 50/50, older 0
+code_presto_fin_32768: trace_block traced 6/6, unavailable 25/25, older 0
+code_presto_fin_32768: trace_replayBlockTransactions traced 5/5, unavailable 25/25, older 0
+code_presto_fin_57344: rpc_oldest=48952906 trace_oldest=48952912 trace_blocks=24 trace_bytes=49800 trace_code_bytes=51640 rpc_blocks=30 rpc_bytes=42174 within=1
+code_presto_fin_57344: debug_traceBlockByNumber traced 49/49, unavailable 12/12, older 0
+code_presto_fin_57344: trace_block traced 25/25, unavailable 6/6, older 0
+code_presto_fin_57344: trace_replayBlockTransactions traced 24/24, unavailable 6/6, older 0
+code_moderato_43m_40960: rpc_oldest=43905946 trace_oldest=43905947 trace_blocks=9 trace_bytes=110160 trace_code_bytes=37984 rpc_blocks=10 rpc_bytes=41926 within=1
+code_moderato_43m_40960: debug_traceBlockByNumber traced 19/19, unavailable 2/2, older 0
+code_moderato_43m_40960: trace_block traced 10/10, unavailable 1/1, older 0
+code_moderato_43m_40960: trace_replayBlockTransactions traced 9/9, unavailable 1/1, older 0
+workers devnet_dev: rpc parity 11969/11969
+workers devnet_dev import: 4000 answered

@@ -1,0 +1,1 @@
+tests/tlc/perr_const_lit.tl:2: error[syntax]: bad u256 literal '0xzz'

@@ -1,0 +1,1 @@
+tests/tlc/perr_unknown_name.tl:3: error[name]: unknown name 'zz'

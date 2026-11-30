@@ -1,0 +1,1 @@
+tests/tlc/perr_opaque_map_inv.tl:4: error[type]: map 'n' read in an invariant without a key variable

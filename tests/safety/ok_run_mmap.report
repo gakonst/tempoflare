@@ -1,0 +1,20 @@
+fn setup line 8 cost 4 traps 1 unproven 0 raw 1 alloc @init
+fn remap line 13 cost 7 traps 1 unproven 0 raw 3 run @run
+fn scratch line 19 cost 10 traps 1 unproven 0 raw 4 run @run
+fn main line 27 cost 187 traps 5 unproven 2 raw 0
+site 9 kind 15
+site 14 kind 15
+site 15 kind 15
+site 16 kind 15
+site 20 kind 15
+site 21 kind 15
+site 22 kind 15
+site 23 kind 15
+site 32 kind 1
+site 32 kind 2
+lazy remap line 14 kind map
+prefix remap line 31
+lazy scratch line 20 kind map
+prefix scratch line 31
+summary fns 4 bounded 4 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 8 unproven 2 raw 8 alloc_fns 1 run_reach 2 alloc_in_run 0 violations 0 inferred 0 dropped 0
+static run_report 0 alloc_in_run_report 0 run_lazy 2 run_alloc_fns 2 warm 0 prefix_end 31

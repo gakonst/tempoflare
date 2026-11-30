@@ -1,0 +1,11 @@
+# Planted (no past bug): xe_par's leader releasing step 4 before it runs
+# the seen ops the shards deferred to it from B1 (evictions whose probe run
+# reaches past a shard's range). The shards' B2 inserts then run beside
+# L's evictions over the same seen cells: a data race the barrier no
+# longer orders (tests/conc mc_xy: the race on the first schedule).
+class=out-of-order-state
+fix="none (planted: xe_par.tl's order, L's deferred B1 ops before the release of step 4)"
+file=xe/xe_par.tl
+edit='s/(    xy_lead_deferred\(m, XY_K_DEF1\);\n)(    let l1 = xo_tsc\(\);\n)(    xh_release\(lv, 4, 0\);\n)/$2$3$1/'
+test='sh tests/conc/run.sh xy_w0_p2'
+want='mc: error race xe/xe_par.tl:1289 p1'

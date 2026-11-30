@@ -1,0 +1,2 @@
+# encode/decode round trips, every malformed part refused and aborting, the receiver's sequencing
+=> tests/net/bparts.expected

@@ -1,0 +1,8 @@
+# xe_ring with a planted bug: xq_kick's fence before it reads the sleeper's flag removed
+rt.tl
+store/lines.tl
+xe/xe_sys.tl
+!xe/xe_ring.tl
+tests/mc.tl
+tests/mc_xq.tl
+edit xe/xe_ring.tl s/(\(xq_opt\[q\] & XQ_O_NOFENCE\) == 0 \{\n\s*)xo_fence\(\);/$1/

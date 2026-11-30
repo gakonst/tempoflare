@@ -1,0 +1,1 @@
+tests/tlc/perr_reserved.tl:2: error[name]: 'sum' is reserved

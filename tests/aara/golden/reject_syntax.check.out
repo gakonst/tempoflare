@@ -1,0 +1,2 @@
+tests/aara/reject_syntax.tl:6: error[cost]: E170: op `f`: a malformed cost clause: expected 'RESOURCE N [+ K * len(X)] ..' at 'x'
+tests/aara/reject_syntax.tl: rejected (1 error(s))

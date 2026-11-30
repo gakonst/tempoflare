@@ -1,0 +1,8 @@
+fn die line 5 cost 4 traps 1 unproven 0 raw 0 halts 1 @total
+fn main line 10 cost 7 traps 1 unproven 0 raw 0 halts 1 @total
+violation 225 line 5
+violation 225 line 10
+summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 2 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 2 inferred 0 dropped 0
+halt 6
+halt 11
+halts 2 fns 2

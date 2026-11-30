@@ -1,0 +1,31 @@
+op pay_double facts {
+    footprint depth 0: balance[from], balance[to];
+    algebra balance[from] delta window amount * 2;
+    algebra balance[to] delta;
+    cost sload 3, sstore 2, keccak 2;
+    width balance u64;
+}
+op mirror facts {
+    footprint depth 0: balance[a], seen[a];
+    algebra balance[a] read;
+    algebra seen[a] exact;
+    cost sload 1, sstore 1, keccak 2;
+    width seen u64;
+}
+op seen_last facts {
+    footprint depth 2: ring_ptr, ring[ring_ptr], seen[ring[ring_ptr]];
+    algebra ring_ptr read;
+    algebra ring[ring_ptr] read;
+    algebra seen[ring[ring_ptr]] read;
+    cost sload 3, sstore 0, keccak 2;
+}
+op split facts {
+    footprint depth 0: pool[LO], pool[HI];
+    algebra pool[LO] exact;
+    algebra pool[HI] exact;
+    cost sload 4, sstore 2, keccak 2;
+    width pool u64;
+}
+tests/hillclimb/facts_ok_shapes.tl: widths: balance u64, total_supply u64 (never written), ring_ptr u64 (never written), seen u64, pool u64
+tests/hillclimb/facts_ok_shapes.tl: facts: 4 ops, 3 with every key a function of calldata (depth 0)
+tests/hillclimb/facts_ok_shapes.tl: (op, state) pairs: read 4, delta 1, order 0, exact 2

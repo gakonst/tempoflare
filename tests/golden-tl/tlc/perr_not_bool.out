@@ -1,0 +1,1 @@
+tests/tlc/perr_not_bool.tl:3: error[type]: '!' needs a bool state, found 's'

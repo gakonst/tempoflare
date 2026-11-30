@@ -1,0 +1,18 @@
+# 79be48d5: with TL_XE=3 the import executes the general segment alone, so
+# its sender table (node/import.tl imp_senders, which vt_rx_save keeps
+# beside the kept receipts and node/rpc.tl's store reads as each
+# transaction's from and feePayer) held the general senders at 0..g-1 while
+# the kept receipts are by block position, the hot segment first: over the
+# RPC every hot transaction's from and feePayer was a general sender or
+# zero. x3_after now moves the general senders to h..h+g-1 and copies the
+# hot records' senders to 0..h-1 (x3_senders); the edit takes that call
+# out. tests/refck_x3 (src-tl/tests/refck_x3.tl, the bounded refinement
+# check of TL_XE=3's block step against the node's generic import of the
+# same block, whose ABS includes the RPC's view of the block) rejects it at
+# the first block with a hot transaction: the sender at position 0.
+class=out-of-order-state
+fix=79be48d5
+file=xe/xe_x3.tl
+edit='s/    if ok == 1 && x3_live == 1 && x3_jset == 1 \{\n        x3_senders\(\);\n    \}\n//'
+test='RUNS="x 1 1 h" sh tests/xe/refck_x3.sh'
+want='refck_x3: FAIL rpc-sender st=1 i=0 engine=0{64} ref=[0-9a-f]{40}'

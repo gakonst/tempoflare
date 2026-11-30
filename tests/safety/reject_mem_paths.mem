@@ -1,0 +1,12 @@
+mem bound 12608741 data 32 text 1226 stack 8388608 arena 0 maps 4218875 files 0 sites 10 trusted_sys 0 call2 0 forks 0 trusted_once 0 trusted_grow 0
+mem init 12608741 arena 0 maps 4218875 files 0
+mem total 12608741
+mem site line 22 bytes 1052671 kind maps
+mem site line 29 bytes 1052671 kind maps
+mem site line 10 bytes 1052671 kind maps
+mem site line 17 bytes 1052671 kind maps
+mem site line 9 bytes 8191 kind maps
+mem tree 12608741 parent 12608741 children 0 causes 0
+mem tree form 12608741
+violation 212 line 17
+violation 212 line 29

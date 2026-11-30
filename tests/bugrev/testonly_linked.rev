@@ -1,0 +1,14 @@
+# Review (2026-11-30): disk3's canaries (a root off by a bit at the n-th
+# finalization, TL_D3_R3_CANARY; r3's record canaries, TL_D3_R3_PCAN; the
+# side table's rule skipped, TL_V3_PF=9) were compiled into the validator
+# and read from its environment at start. They moved to
+# src-tl/tests/d3_canary.tl, which only tests/node/state_disk/build.sh
+# links, and the node links node/state_disk3_canary_none.tl's no-ops.
+# Linking the test-only file into the node's disk3 list again makes the
+# validator build refuse it (scripts/testonly.sh) before it compiles.
+class=test-only-in-node
+fix="fix(node): test-only canaries leave the node builds (2026-11-30)"
+file=node/sources.sh
+edit='s| \$S/node/state_disk3_canary_none.tl | \$S/tests/d3_canary.tl |'
+test='STATE_FILES=disk3 sh scripts/node-devnet/build-validator.sh "$TL0C" v.bin'
+want='refused: links test-only src-tl/tests/d3_canary.tl'

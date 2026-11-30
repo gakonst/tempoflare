@@ -1,0 +1,12 @@
+# Planted (no past bug): node/voter.tl vt_node_finalized executes the slot
+# vt_find found for the finalized digest at each step of the chain instead
+# of the chain's link, so the finalized block runs on a state its
+# unexecuted ancestors never reached. vt_apply takes a VtLink, a slot only
+# vt_link mints from vt_path's chain (115).
+class=out-of-order-state
+fix="this commit (unit VtLink)"
+file=node/voter.tl
+edit='s/        let c = vt_link\(i\);\n        let e = vt_apply\(c, 0\);\n        vt_code\[c\] = e;/        let c = vt_link(i);\n        let e = vt_apply(s, 0);\n        vt_code[c] = e;/'
+build=validator
+expect=115
+at='vt_apply\(s, 0\)'

@@ -1,0 +1,44 @@
+op set_mode facts {
+    footprint depth 0: credit_mode[sender], budget[sender];
+    algebra credit_mode[sender] exact;
+    algebra budget[sender] exact;
+    cost sload 0, sstore 2, keccak 2;
+    width credit_mode u64;
+    width budget u64;
+}
+op set_budget facts {
+    footprint depth 0: credit_mode[sender], budget[sender];
+    algebra credit_mode[sender] exact;
+    algebra budget[sender] exact;
+    cost sload 0, sstore 2, keccak 2;
+    width credit_mode u64;
+    width budget u64;
+}
+op end_budget facts {
+    footprint depth 0: credit_mode[owner], budget[owner];
+    algebra credit_mode[owner] exact;
+    algebra budget[owner] exact;
+    cost sload 0, sstore 2, keccak 2;
+    width credit_mode u64;
+    width budget u64;
+}
+op sstore_clear facts {
+    footprint depth 0: non_creditable[owner][slot], minting_enabled, credits[owner];
+    algebra credits[owner] order;
+    cost sload 2, sstore 1, keccak 1;
+    width credits u64;
+}
+op sstore_create facts {
+    footprint depth 0: credit_mode[owner], credits[owner], budget[owner], pending_refunds[owner];
+    algebra credit_mode[owner] read;
+    algebra credits[owner] order;
+    algebra budget[owner] order;
+    algebra pending_refunds[owner] order;
+    cost sload 6, sstore 2, keccak 4;
+    width credits u64;
+    width budget u64;
+    width pending_refunds u64;
+}
+examples/precompiles/storage_credits.tl: widths: credits u64, credit_mode u64, budget u64, pending_refunds u64
+examples/precompiles/storage_credits.tl: facts: 5 ops, 5 with every key a function of calldata (depth 0)
+examples/precompiles/storage_credits.tl: (op, state) pairs: read 1, delta 0, order 4, exact 6

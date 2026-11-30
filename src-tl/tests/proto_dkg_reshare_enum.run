@@ -1,0 +1,2 @@
+# n=4 exact reshare enumeration, cross-checked against the unreduced BFS (exit 1 on mismatch), under 1 s.
+

@@ -1,0 +1,12 @@
+# TL_PAR committer waits after the workers are given up (px_wait_given_up),
+# put back under the model checker: with worker 1 dead after its phase 1,
+# imp_px_exec gives the block's workers up (imp_px_dall) on transaction 0
+# and then naps on transaction 2 again, 7 more naps before its next dead
+# check (src-tl/tests/mc_px.tl check 11: a nap after the give-up), in
+# every schedule of tests/conc's px_dead.
+class=unbounded-cost
+fix="pxstall (fix(node): the committer stops waiting once the block's workers are given up)"
+file=node/import.tl
+edit='s/if imp_px_on == 1 && imp_px_dall == 1 \{/if imp_px_on == 1 \&\& imp_px_dall == 7 {/'
+test='CONC_LAX=1 sh tests/conc/run.sh px_dead'
+want='mc: error assert harness:0 p0 chek 11 '

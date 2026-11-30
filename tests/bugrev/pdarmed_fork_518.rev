@@ -1,0 +1,14 @@
+# PdArmed's hole after ec878d8b (#518's class: forked workers outliving
+# the process that started them): put back pax_spawn's one PdArmed made
+# before its clones, which every child inherited and passed to pax_worker
+# (fork(2) clears PR_SET_PDEATHSIG in the child, so the token proved
+# nothing of it; TL_PX_PERSIST=2's canary ran that way unseen). PdArmed
+# holds until a fork (unit PdArmed = imp_pdeath until fork, node/import.tl;
+# tl0c/units.tl), so the inherited token's read is 118.
+class=resource-lifecycle
+fix="#518 (PdArmed until fork)"
+file=exec/par_ahead.tl
+edit='s/(fn pax_spawn\(ng: u64\) -> u64 \{\n)/$1    let a = imp_pdeath(pax_cpid);\n/; s/    let a = imp_pdeath\(pax_cpid\);\n    pax_pinw\(me\);/    pax_pinw(me);/'
+build=follow
+expect=118
+at='pax_worker\(me, ng, a\)'

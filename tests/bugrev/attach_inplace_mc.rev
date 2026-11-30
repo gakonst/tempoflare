@@ -1,0 +1,14 @@
+# W3 (w3/store), the model checker's form of attach_inplace (the code
+# retired with disk2; src-tl/tests/mc_model_attach.tl is a model of it from
+# git history): v2_keep_attach wrote the waiting layer's rooted account
+# entries in place (v2_sa_ar zeroes each first) while the split mempool
+# process reads them through the shared arena with no lock. 5581bb9b writes
+# them to a new place and names it with one aligned store. Writing in place
+# again makes tests/conc's attach case fail: the reader's load of an entry
+# races the attach's stores to it.
+class=stale-read
+fix="w3/store (fix: the attach writes the rooted entries elsewhere, then flips)"
+file=tests/mc_model_attach.tl
+edit='s/    if v2k_canary != 4 \{\n        let nb = v2l_bump/    if v2k_canary == 4 {\n        let nb = v2l_bump/'
+test='sh tests/conc/run.sh attach'
+want='mc: error (race|assert) tests/mc_model_attach.tl:[0-9]+'

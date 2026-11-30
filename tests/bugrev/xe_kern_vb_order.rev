@@ -1,0 +1,15 @@
+# The xe kernel (src-tl/xe/xe_kern.tl xe_tx) checked every gas limit, the
+# block's and the fork's caps and intrinsic gas, before valid_before, and
+# took valid_before == 0 as expired there, before the fee check; hd_aa
+# rejects an expired valid_before (vb != 0, now >= vb) before intrinsic gas
+# and valid_before == 0 only after the fee check (node/handler.tl), so a
+# transaction with both defects got another reject reason than the generic
+# handler's. Fixed in 4c319762; tests/refck_xekern's static lane (every
+# transaction of its product alphabet as one step, the kernel's status
+# against hd_aa's) rejects the old order at its first two-defect letter.
+class=parity-semantics
+fix=4c319762
+file=xe/xe_kern.tl
+edit='s/if gl > load64\(mi \+ XM_GASLIM\) \|\| gl > XE_TXCAP \{\n(\s+)xe_none\(m, res, XeStat.InvGas\);\n\s+return wo;\n\s+\}\n\s+if vb != 0 && vb <= now \{\n\s+xe_none\(m, res, XeStat.InvTime\);\n\s+return wo;\n\s+\}\n\s+if gl < intr \{\n\s+xe_none\(m, res, XeStat.InvGas\);\n\s+return wo;\n\s+\}\n/if gl > load64(mi + XM_GASLIM) || gl > XE_TXCAP || gl < intr {\n$1xe_none(m, res, XeStat.InvGas);\n$1return wo;\n    }\n    if vb <= now {\n$1xe_none(m, res, XeStat.InvTime);\n$1return wo;\n    }\n/'
+test='for f in $(cat src-tl/tests/refck_xekern.files); do cat src-tl/$f; printf "\n\034"; done > rx.src && "$TL0C" build0 < rx.src > rx && chmod +x rx && ./rx 1 1'
+want='refck_xekern: MISMATCH lane=1 .*check=status model=4 kernel=3'

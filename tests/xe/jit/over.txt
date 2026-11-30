@@ -1,0 +1,5 @@
+xo_tsc c 5 k 0 declared 5 0 insns 8
+xo_pause c 2 k 0 declared 2 0 insns 15
+xo_fence c 2 k 0 declared 2 0 insns 14
+xo_sfence c 2 k 0 declared 2 0 insns 14
+xo_ntcpy c 0 k 8 declared 0 7 insns 13 FAIL not the declared bound

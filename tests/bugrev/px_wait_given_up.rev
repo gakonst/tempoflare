@@ -1,0 +1,13 @@
+# TL_PAR's committer (node/import.tl imp_px_exec, imp_px_on 1) went on
+# waiting for every later record of a block after its workers were given up
+# (imp_px_dall: dead, stopped short or left): 7 naps of up to 500 us on each
+# transaction before its dead check gave it up again. It now takes what is
+# in and waits for nothing more. Waiting again fails
+# tests/node/build_bench's warm left run (TL_WM_CANARY=2: 12,600 naps for
+# 1,800 transactions where at most 64 a block may be).
+class=unbounded-cost
+fix="pxstall (fix(node): the committer stops waiting once the block's workers are given up)"
+file=node/import.tl
+edit='s/if imp_px_on == 1 && imp_px_dall == 1 \{/if imp_px_on == 1 \&\& imp_px_dall == 7 {/'
+test='BUILD_BENCH_ONLY="warm left" sh tests/node/build_bench/run.sh "$TL0C"'
+want='warm left naps: FAIL'

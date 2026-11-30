@@ -1,0 +1,1 @@
+tests/tlc/perr_two_zones.tl:3: error[type]: zone 'zb': an op belongs to at most one zone

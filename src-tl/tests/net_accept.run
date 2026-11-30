@@ -1,0 +1,2 @@
+# Accept path: 300 unauthenticated connect + peer frame + hang up cost at most one handshake state (<1 s).
+

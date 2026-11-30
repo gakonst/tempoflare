@@ -1,0 +1,17 @@
+op add_all facts {
+    footprint depth 0: member[x];
+    algebra member[x] exact;
+    // cost: not derived for an op with a loop (tlc cost does not cover loops)
+}
+op sum_list facts {
+    footprint depth unbounded: head, nxt[v], val[v], total;
+    algebra head read;
+    algebra nxt[v] read;
+    algebra val[v] read;
+    algebra total exact;
+    // cost: not derived for an op with a loop (tlc cost does not cover loops)
+    width total u256;
+}
+tests/hillclimb/facts_ok_loops.tl: widths: count u64 (never written), head u64 (never written), nxt u64 (never written), val u64 (never written), total u256
+tests/hillclimb/facts_ok_loops.tl: facts: 2 ops, 1 with every key a function of calldata (depth 0)
+tests/hillclimb/facts_ok_loops.tl: (op, state) pairs: read 3, delta 0, order 0, exact 2

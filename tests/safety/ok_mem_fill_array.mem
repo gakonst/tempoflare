@@ -1,0 +1,8 @@
+mem bound 1082130749 data 1073741840 text 301 stack 8388608 arena 0 maps 0 files 0 sites 0 trusted_sys 0 call2 0 forks 0 trusted_once 0 trusted_grow 0 budget 268435456
+mem init 1082130749 arena 0 maps 0 files 0
+mem total 1082130749
+mem resident 142610748 maps 134221823 data 16
+mem resident form maps 4095 + 128 * units
+mem fill pool line 8 mapped 1073741824 resident 134221823 by top form 4095 + 128 * units
+mem tree 142610748 parent 142610748 children 0 causes 0
+mem tree form 8393020 + 128 * units

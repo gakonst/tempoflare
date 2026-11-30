@@ -1,0 +1,47 @@
+# tests/dst.rs, frozen. 8 seeds x 20000 ops on tip20_core.tl and on the full tip20.tl (roles, policies, pause, externs, bytes32/u64 keys): each 'seed .. ops .. ok .. reverts .. trace ..' line equals the Rust DST's run_seed (tl0_dst_matches_the_rust_dst).
+0x5eed0001 8 20000 < examples/tip20_core.tl => sha256 050a7492c418d041b93adb83b0e375f5803159bb21d282b42fd5e8d0e2072197
+0x5eed0001 8 20000 < examples/tip20.tl => sha256 7adefe26b2227fa8e5fac139fb0bed72a438ff142e32c1b13300eab71563cf80
+# tlc.run's former tlc dst lines, unchanged (tlc dst ran this DST with gen.tl's code).
+0x5eed0001 1 2000 < examples/tip20_core.tl => sha256 591824f8afd6ac4b2ed41f0f1b797e930187bb1f3c3173c9fedd4c684f303429
+0x5eed0001 1 2000 < examples/tip20.tl => sha256 4267fab0420c7fe40172c92b64cb98506777fd0183668289a15352b730a2a29b
+# The golden tlc case dst-tip20 (tests/golden/tlc.tar.gz, frozen from the Rust tlc dst, 2 seeds of 300 ops on
+# an earlier TIP-20 core, now tests/dst/tip20_golden.tl): the same stdout.
+1 2 300 < tests/dst/tip20_golden.tl => sha256 46dc9d76b6e170a531cb26b19d547311bc803dfd64af50dd9c9388ee2f13e0b8
+# lang3.run's former tlc dst lines (MulV/DivV, gas and fees), the same goldens.
+0x5eed0001 4 3000 < tests/lang3/arith_rt.tl => tests/golden-tl/lang3/arith_rt.dst.out
+0x5eed0001 2 2000 < tests/lang3/gas_fee.tl => tests/golden-tl/lang3/gas_fee.dst.out
+# A seed replays exactly (dst_a_seed_replays_exactly).
+0xdecaf 1 5000 < examples/tip20.tl => sha256 01aace3a22692c7d6f69d7a51989b0351c93f79b4b0c2d0b764ad6bea2eaae70
+# native_cover (mode 4) on tests/cover.tl: 'mode 4 distinct reverts 13 never ok 0'.
+0 2 40000 4 < tests/cover.tl => sha256 7eddee0a4ecf9e8849aa785dcfcc6e99dabee9492d902f661b89990cf3ae3762
+# Generator modes 1 to 3 (one each by default, all in the .heavy list).
+0x5eed0001 4 20000 1 < tests/cover.tl
+0x5eed0001 4 20000 2 < examples/tip20_core.tl
+0x5eed0001 4 20000 3 < tests/cover.tl
+# u64 and u128 parameters keep their types in every generator mode (mode 4
+# exits 1 by design off tests/cover.tl; it must not trap).
+0x5eed0001 2 3000 1 < tests/dst/mulv_typed.tl
+0x5eed0001 2 3000 2 < tests/dst/mulv_typed.tl
+0x5eed0001 2 3000 3 < tests/dst/mulv_typed.tl
+!1 0x5eed0001 1 3000 4 < tests/dst/mulv_typed.tl
+262232 2 2000 0 < tests/dst/mulv_steer.tl
+# A let in a skipped branch reads 0 (tempolang#1), in native code as in the interpreter.
+1 4 5000 < tests/dst/stale.tl
+# A cell pointer cached in rdx survives the u64-immediate div and mul chains
+# (they used rdx in gen.tl's code; it once died on SIGSEGV), in every
+# generator mode; an ordinary DST program since the DST runs gen0's module.
+7 2 2000 0 < tests/dst/imm_rdx_ptr.tl
+7 2 2000 1 < tests/dst/imm_rdx_ptr.tl
+7 2 2000 2 < tests/dst/imm_rdx_ptr.tl
+7 2 2000 3 < tests/dst/imm_rdx_ptr.tl
+# Walks past interp.tl's limits (65,536 links, or 16,384 writes journalled
+# in the op, its stand-in for gas): the module host ends the module's walk
+# at the same point (dst/g0host.tl gh_walk), so a cyclic list reverts with
+# the walk's token on both sides, in every generator mode
+# (tests/lang3/walk.tl links any ids). tests/dst/walk_jr.tl ends a walk
+# one write either side of the journal limit (run1 ok, run2 reverts).
+0x5eed0001 1 1000 0 < tests/lang3/walk.tl => sha256 bde5cde819146267ca47d05f1741c261a1cfba50cfb4688e69109ae496fb3cfd
+0x5eed0001 1 600 1 < tests/lang3/walk.tl => sha256 70226ddeba43312bec91eba045c8eb3972e8a91225e7352a892d4c44846595bb
+0x5eed0001 1 600 2 < tests/lang3/walk.tl => sha256 db5d21bfd2440af66064fb05133140b02b72fb27e5530abb7c5cb8a25071fe59
+0x5eed0001 1 600 3 < tests/lang3/walk.tl => sha256 c9806f989c39d5edf0b1e799e5386f943165b09384db78e735f0e7610c870315
+0x5eed0001 1 400 < tests/dst/walk_jr.tl => sha256 2cc3ccd40cc646e48f0c63e0b5ebe9609aecc3089524c58fa368c003f0d10bf9
