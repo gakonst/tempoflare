@@ -165,17 +165,43 @@ numbers, and `tests/cf/run.sh` checks that they are.
   today, but the sim models a lag so the core never relies on it).
 - **The diff log is the host's.** Every committed step that wrote also
   appends one diff record to the DO's `tf_outbox` table in the same
-  transaction; the host ships it to R2 as `diff/<seq, 16 hex digits>` and
-  deletes it from the outbox once R2 acknowledged it (an outbox, so an
-  eviction delays a diff but never loses one). A diff is `TFD1`, u64 seq,
-  then per write `[u8 op: 1 put, 2 del][u32 table][u32 klen][key][u32
-  vlen][val]` (vlen 0 and no val for a delete). A Replica DO applies them in
-  seq order on top of the snapshot `snap/<seq>` named by `snap/latest`.
+  transaction (seq = the step's commit number, kept in `tf_meta`). A record
+  is `TFD1`, u64 seq, u32 length of what follows, then per write `[u8 op:
+  1 put, 2 del][u32 table][u32 klen][key][u32 vlen][val]` (vlen 0 and no
+  val for a delete); one step's record is at most `TF_DIFF_CAP` = 64 MiB.
+  The host ships the outbox in batches: R2 object `diff/<first seq, 16 hex
+  digits>` holds the whole records first..end (about `TF_SHIP_BATCH` = 4 MiB,
+  steps coalesce for `TF_SHIP_DELAY_MS` = 50 ms), and the rows are deleted
+  once R2 acknowledged it, so an eviction delays a diff but never loses one.
+  The batch's end is written to `tf_meta` before the put, so a re-ship after
+  an eviction writes the same object byte for byte and the next batch always
+  starts at end + 1: a replica reads `diff/<applied + 1>` and never sees a
+  gap. (One object per step cost 478 µs a step in workerd's local R2 against
+  157 µs batched, and R2 bills per operation.)
+- **Snapshots.** `snap/<seq>/<part>` are TFD1 records of puts (seq = the
+  snapshot's seq, parts of about 8 MiB), `snap/latest` is `{"seq", "parts"}`.
+  A Replica DO boots from them once, then applies `diff/<seq + 1>` onward,
+  each batch in one transaction with its applied seq. The Chain DO builds a
+  snapshot in memory (at most `TF_SNAP_MAX` = 64 MiB), so mainnet's needs a
+  streamed one.
 - **Immutable reads at the edge.** The edge answers a JSON-RPC request from
   R2 key `rpc/<method>/<params as JSON.stringify>` when it exists, without
-  waking a DO; the core writes those keys with `BLOB_PUT` for what can never
-  change (a finalized block by number, a receipt by hash). `GET /blob/<key>`
-  serves any R2 object with an immutable cache header.
+  waking a DO: the object holds the `result` value's JSON and the edge wraps
+  it with the request's id. The core writes those keys with `BLOB_PUT` for
+  what can never change (a finalized block by number, a receipt by hash).
+  `GET /blob/<key>` serves any R2 object with an immutable cache header.
+- **The memory (an addition).** A core may export `memory` (the table above)
+  or, preferably, import it as `tf.memory` (a memory import with min == max
+  pages). Then the host allocates it once per DO at `TF_MEMORY_PAGES` and,
+  when a rollback drops the instance, zeroes it and instantiates the module
+  into it again. With an exported memory the reboot allocates a second one
+  while the first waits for GC: the workerd process went 242 to 344 MiB for
+  a 100 MiB core, against 238 to 240 MiB imported (`node tests/cf/bench.mjs`),
+  and the isolate's limit is 128 MB.
+- **A replica's cache.** A Replica DO applies diffs to its SQLite pages
+  behind the core's back, so it reboots the instance after applying any
+  (the core's page cache starts cold). A future event (`PAGES`, the keys a
+  diff changed) would let the core invalidate only those.
 - **Config.** `tf_init` gets the bytes of the `TF_CONFIG` variable
   (`key=value` lines) at `tf_in()`; it returns 0, or the host halts.
   A replica runs the same module with `role=replica`; its `pg_put` and
@@ -183,6 +209,12 @@ numbers, and `tests/cf/run.sh` checks that they are.
 - **The module.** Workers refuse to compile wasm from bytes at run time, so
   worker.js imports the core as `./core.wasm` (a CompiledWasm module rule):
   the only imports are `cloudflare:workers` and the core itself.
+- **Host-only limits** (worker.js): `TF_FETCH_MAX` = 16 fetches in flight
+  per DO (more are dropped, which at most once allows), `TF_FETCH_TIMEOUT_MS`
+  = 30,000 (then status 0), `TF_ACTIONS_MAX` = 4,096 records a step, an
+  alarm keeps the object alive for its actions' events until the next alarm
+  is due (at most `TF_ALARM_BUDGET_MS` = 20,000), `TF_TAIL_MAX` = 256 diff
+  batches per replica read, `TF_SHIP_MAX` = 256 batches per ship.
 
 ## Status
 
