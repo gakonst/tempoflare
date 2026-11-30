@@ -991,6 +991,24 @@ fn cs_code(h32: u64) -> u64 {
     return p;
 }
 
+// A code row by its hash (a snapshot's or a diff's code; h32 its keccak,
+// which the caller checked).
+fn cs_put_code(code: u64, n: u64, h32: u64) -> u64 {
+    cs_init();
+    if n == 0 {
+        return 0;
+    }
+    if n > CS_CBIG {
+        cs_die(CS_E_CODE);
+    }
+    if cs_cfind(h32) == CS_NONE {
+        pg_put(CS_TC, h32, 32, code, n);
+        cs_inc_st(15, n);
+        cs_cput_cache(h32, code, n);
+    }
+    return 0;
+}
+
 // Code rows are content-addressed: written at once (an aborted block
 // leaves only an unreferenced row).
 fn cs_set_code(addr: u64, code: u64, n: u64) -> u64 {

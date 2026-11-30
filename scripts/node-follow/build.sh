@@ -20,7 +20,8 @@ JITCK_LAST=1
 . "$S/node/sources.sh" > /dev/null
 # snapshots (P / U lines) need the full state
 # and so do asynchronous state roots (D line)
-case " $ST " in *"/state_full.tl "*) SNAP="$S/node/snap.tl $S/store/trie_async.tl";; *) SNAP="$S/node/snap_stub.tl $S/store/trie_async_stub.tl";; esac
+# (STATE_FILES=cf: TLSNAP02 loads into the cf store, cf/snap_cf.tl)
+case " $ST " in *"/state_full.tl "*) SNAP="$S/node/snap.tl $S/store/trie_async.tl";; *"/cf/state_cf.tl "*) SNAP="$S/cf/snap_import.tl $S/cf/snap_cf.tl $S/store/trie_async_stub.tl";; *) SNAP="$S/node/snap_stub.tl $S/store/trie_async_stub.tl";; esac
 # the JSON-RPC (node/rpc*.tl; "H <port>" / "J <request>" lines)
 . "$S/node/rpc_files.sh"
 RPC="$RPC_FILES $S/node/rpc_sink_none.tl"

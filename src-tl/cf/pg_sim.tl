@@ -44,7 +44,7 @@ const PS_KMAX = 255;
 const PS_VMAX = 8388608;         // the largest value (TEMPOFLARE.md: rows up to ~2 MB; code needs more in the sim)
 const PS_ITER = 4294967296;      // bound of a scan of the log (records)
 
-world cf { disk: pg_get, pg_put, pg_del, pg_sync; env: cf_dev_open; clock: cf_now_us; }
+world cf { disk: pg_get, pg_put, pg_del, pg_sync, cf_file_open, cf_file_read, cf_file_close; env: cf_dev_open; clock: cf_now_us; }
 
 var ps_mode: u64;
 var ps_fd: u64;
@@ -493,6 +493,19 @@ var ps_ts: [u8; 16];
 fn cf_now_us() -> u64 {
     syscall6(228, 1, bufaddr(ps_ts), 0, 0, 0, 0);
     return wadd(wmul(load64(bufaddr(ps_ts)), 1000000), load64(bufaddr(ps_ts) + 8) / 1000);
+}
+
+// A file read whole by the x86 tools (a snapshot, a diff log): open(2)
+// O_RDONLY of the NUL-terminated path, pread(2), close(2). On Cloudflare
+// the same bytes come as BLOB events.
+fn cf_file_open(path: u64) -> u64 {
+    return syscall6(2, path, 0, 0, 0, 0, 0);
+}
+fn cf_file_read(fd: u64, p: u64, n: u64, off: u64) -> u64 {
+    return syscall6(17, fd, p, n, off, 0, 0);
+}
+fn cf_file_close(fd: u64) -> u64 {
+    return syscall6(3, fd, 0, 0, 0, 0, 0);
 }
 
 // ---- the host ABI (TEMPOFLARE.md) ----
