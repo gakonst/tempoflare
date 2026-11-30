@@ -26,7 +26,8 @@
 #              pipeline tests/node/xe_pipe, also in val_full, and the xe
 #              validators on tests/node/pipe_devnet: xe_d3, xe_rpc, xe_x4),
 #              val_full (and par), sync_bench, fin_follow, conc (the
-#              model checker's cases, tests/conc/run.sh); tlnet, bloat, rpconly and lean run only when named
+#              model checker's cases, tests/conc/run.sh), cf (tempoflare's
+#              host DST, tests/cf/run.sh); tlnet, bloat, rpconly and lean run only when named
 #              (their validators run for minutes; tlnet also runs rpconly,
 #              and CI gives them their own job)
 #   SHARD=i/n  only the i-th of n slices of src-tl/tests, of the oracle's
@@ -771,6 +772,19 @@ if grp conc && want conc; then
   done < "$T/conc"
   grep -q '^\(PASS\|FAIL\) ' "$T/conc" || bad conc "$(tail -n 2 "$T/conc" | tr '\n' ' ' | cut -c1-200)"
   took conc
+fi
+
+# tempoflare's host DST (tests/cf/run.sh, TEMPOFLARE.md "The ABI in detail"):
+# src-tl/cf/abi.tl's constants against host/worker.js, the core alone and
+# the DST checked by check0, 1000 seeds of the toy follower on the
+# simulated Cloudflare host, replays, and its five canaries caught.
+if [ -f tests/cf/run.sh ] && grp cf && want cf; then
+  TL0C="$TL0C" sh tests/cf/run.sh > "$T/cf" 2>&1
+  while IFS= read -r l; do
+    case $l in "PASS "*) ok "cf: ${l#PASS }" ;; "FAIL "*) n=${l#FAIL }; bad "cf: ${n%%:*}" "${n#*: }" ;; esac
+  done < "$T/cf"
+  grep -q '^\(PASS\|FAIL\) ' "$T/cf" || bad cf "$(tail -n 2 "$T/cf" | tr '\n' ' ' | cut -c1-200)"
+  took cf
 fi
 
 # HOOK: translation validation of gen0's modules (scripts/tv0.sh,
