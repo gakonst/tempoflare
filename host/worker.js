@@ -154,10 +154,13 @@ class Core {
     const self = this;
     const wantsMemory = WebAssembly.Module.imports(core).some((i) => i.module === 'tf' && i.name === 'memory' && i.kind === 'memory');
     const imports = {
+      // every import returns an i64 (0 when the ABI gives none): a tl0
+      // function always returns u64, so a core may declare a result
       tf: {
         log(p, n) {
           const [a, len] = span(self.u8, p, n, 'log');
           console.log('core: ' + dec.decode(self.u8.subarray(a, a + Math.min(len, 4096))));
+          return 0n;
         },
         now() {
           return nowNs();
@@ -165,6 +168,7 @@ class Core {
         rand(p, n) {
           const [a, len] = span(self.u8, p, n, 'rand');
           for (let o = 0; o < len; o += 65536) crypto.getRandomValues(self.u8.subarray(a + o, a + Math.min(len, o + 65536)));
+          return 0n;
         },
         pg_get(t, kp, kl, vp, vc) {
           const k = self.key(t, kp, kl);
@@ -183,12 +187,14 @@ class Core {
           const v = self.u8.slice(va, va + vlen);
           self.sql.exec('INSERT OR REPLACE INTO pg (t, k, v) VALUES (?, ?, ?)', Number(t), k, v.buffer);
           self.record(1, Number(t), k, v);
+          return 0n;
         },
         pg_del(t, kp, kl) {
           const k = self.key(t, kp, kl);
           self.write();
           self.sql.exec('DELETE FROM pg WHERE t = ? AND k = ?', Number(t), k);
           self.record(2, Number(t), k, null);
+          return 0n;
         },
         pg_sync() {
           assert(self.st, 'pg_sync outside a step');
