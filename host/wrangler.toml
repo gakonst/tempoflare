@@ -1,0 +1,38 @@
+# tempoflare on Cloudflare (host/worker.js). Deployable as is once core.wasm
+# (the tl0 core, built by tl0c's wasm target) sits next to worker.js:
+#   npx wrangler@4.169.1 deploy --config host/wrangler.toml
+# Local: scripts/cf-dev.sh (wrangler dev: workerd, local R2, DO SQLite).
+name = "tempoflare"
+main = "worker.js"
+compatibility_date = "2025-11-01"
+
+# worker.js imports ./core.wasm; *.wasm is a CompiledWasm module by
+# wrangler's default rules (Workers refuse to compile wasm at run time).
+
+[[durable_objects.bindings]]
+name = "CHAIN"
+class_name = "Chain"
+
+[[durable_objects.bindings]]
+name = "REPLICA"
+class_name = "Replica"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Chain", "Replica"]
+
+[[r2_buckets]]
+binding = "BLOBS"
+bucket_name = "tempoflare-blobs"
+
+[vars]
+# key=value lines for tf_init (role= is appended by the host)
+TF_CONFIG = ""
+# methods the edge answers from R2 key rpc/<method>/<params JSON>
+TF_IMMUTABLE_METHODS = "tf_getBlock,eth_getBlockByNumber,eth_getBlockByHash,eth_getTransactionReceipt"
+# methods a Replica DO answers
+TF_REPLICA_METHODS = "tf_status,eth_getBalance,eth_getCode,eth_getStorageAt,eth_call"
+# where eth_sendRawTransaction goes
+TF_UPSTREAM_RPC = ""
+# /_tf/* admin routes (dev only)
+TF_ADMIN = "0"

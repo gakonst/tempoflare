@@ -1,0 +1,682 @@
+// tempoflare's host: the only JavaScript (TEMPOFLARE.md). It runs the tl0
+// core (a wasm module, the step machine) on Cloudflare: an Edge Worker
+// (JSON-RPC ingress, immutable reads from R2, routing), the Chain DO (the
+// single writer: an alarm-driven step loop over the DO's SQLite) and the
+// Replica DO (boots from an R2 snapshot, tails the diff log, answers reads).
+//
+// It imports cloudflare:workers and the core itself: Workers refuse to
+// compile wasm from bytes at run time, so the module comes in as a
+// CompiledWasm import. Nothing else, no npm package.
+//
+// The contract (TEMPOFLARE.md, "The host ABI" and "The ABI in detail"):
+//
+//   - one step at a time: an event goes in at tf_in(), tf_step runs inside
+//     ctx.storage.transactionSync, and its actions run only if that
+//     transaction committed. A trap, halt, broken limit, write after
+//     pg_sync or write without pg_sync rolls the step back, drops its
+//     actions and drops the instance (its memory may hold the lost writes;
+//     the next step boots a fresh one).
+//   - actions are at most once: an eviction after the commit can lose any
+//     of them, and the host drops a FETCH over TF_FETCH_MAX in flight. The
+//     core re-derives outstanding work on TICK, and an alarm is always armed
+//     (TF_ALARM_FLOOR_MS), so a TICK always comes.
+//   - FETCHED and BLOB events can repeat, come in any order or never; the
+//     core makes each idempotent. The host never retries a step.
+//   - every committed step that wrote appends its diff to tf_outbox in the
+//     same transaction; ship() moves it to R2 and deletes it after R2's
+//     acknowledgement, so the diff log never loses a commit.
+import { DurableObject } from 'cloudflare:workers';
+import core from './core.wasm';
+
+// ---- limits (the same numbers as src-tl/cf/abi.tl; tests/cf/run.sh checks) ----
+const TF_IN_CAP = 4194304;
+const TF_OUT_CAP = 4194304;
+const TF_TABLES = 16;
+const TF_KEY_CAP = 1024;
+const TF_VAL_CAP = 1048576;
+const TF_URL_CAP = 2048;
+const TF_ALARM_FLOOR_MS = 1000;
+// host-only limits
+const TF_FETCH_MAX = 16; // FETCHes in flight per DO; more are dropped (at most once)
+const TF_FETCH_TIMEOUT_MS = 30000;
+const TF_ACTIONS_MAX = 4096; // action records per step
+const TF_PART = 1048576; // outbox row part (DO SQLite rows are at most 2 MB)
+const TF_SHIP_MAX = 256; // diffs shipped per ship() call
+const TF_TAIL_MAX = 256; // diffs applied per replica tail
+const TF_SNAP_PART = 8388608; // snapshot object part
+const TF_SNAP_MAX = 67108864; // a snapshot is built in memory: refuse above this
+const TF_ALARM_BUDGET_MS = 20000; // an alarm waits this long at most for its actions' events
+const TF_LOOP_MAX = 1000000; // /_tf/loop steps
+
+// events and actions
+const EV_TICK = 1, EV_FETCHED = 2, EV_BLOB = 3, EV_RPC = 4;
+const A_FETCH = 1, A_BLOB_PUT = 2, A_BLOB_GET = 3, A_REPLY = 4, A_ALARM = 5;
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+class TfError extends Error {}
+function assert(ok, what) {
+  if (!ok) throw new TfError('tf: ' + what);
+}
+
+// A wasm32 address from an i64 (wrapped, as the ABI says), checked.
+function span(u8, p, n, what) {
+  const a = Number(BigInt.asUintN(32, p));
+  const len = Number(BigInt.asUintN(32, n));
+  assert(a + len <= u8.length, what + ' out of memory');
+  return [a, len];
+}
+
+function u32le(b, o, v) {
+  b[o] = v & 255; b[o + 1] = (v >>> 8) & 255; b[o + 2] = (v >>> 16) & 255; b[o + 3] = (v >>> 24) & 255;
+}
+function rd32(b, o) {
+  return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+}
+function u64le(b, o, v) {
+  for (let i = 0; i < 8; i++) { b[o + i] = Number(v & 255n); v >>= 8n; }
+}
+function rd64(b, o) {
+  let v = 0n;
+  for (let i = 7; i >= 0; i--) v = (v << 8n) | BigInt(b[o + i]);
+  return v;
+}
+function hex16(n) {
+  return n.toString(16).padStart(16, '0');
+}
+function nowNs() {
+  return BigInt(Date.now()) * 1000000n;
+}
+function concat(parts, total) {
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
+// Decodes a step's action records, checking every length.
+function decodeActions(out) {
+  const acts = [];
+  let o = 0;
+  while (o < out.length) {
+    assert(acts.length < TF_ACTIONS_MAX, 'over TF_ACTIONS_MAX actions');
+    assert(o + 8 <= out.length, 'action header past the end');
+    const kind = rd32(out, o), len = rd32(out, o + 4);
+    assert(kind >= A_FETCH && kind <= A_ALARM, 'action kind ' + kind);
+    assert(o + 8 + len <= out.length, 'action body past the end');
+    const bytes = out.subarray(o + 8, o + 8 + len);
+    if (kind === A_ALARM) assert(len === 8, 'ALARM is 8 bytes');
+    if (kind === A_FETCH || kind === A_BLOB_PUT) assert(bytes.indexOf(0) >= 0, 'no NUL in action ' + kind);
+    if (kind === A_FETCH) assert(bytes.indexOf(0) <= TF_URL_CAP, 'url over TF_URL_CAP');
+    if (kind === A_BLOB_PUT || kind === A_BLOB_GET) {
+      const kl = kind === A_BLOB_GET ? len : bytes.indexOf(0);
+      assert(kl > 0 && kl <= TF_KEY_CAP, 'blob key length');
+    }
+    acts.push({ kind, bytes });
+    o += 8 + len;
+  }
+  return acts;
+}
+
+// One instance of the core over one DO's SQLite: the imports, the step and
+// its transaction, the diff it appends to the outbox.
+class Core {
+  constructor(ctx, env, role) {
+    this.ctx = ctx;
+    this.sql = ctx.storage.sql;
+    this.env = env;
+    this.role = role; // 'chain' or 'replica'
+    this.ex = null;
+    this.st = null; // the running step: {wrote, synced, diff, dlen}
+    this.stats = { boots: 0, steps: 0, rollbacks: 0, last_error: '' };
+    this.sql.exec('CREATE TABLE IF NOT EXISTS pg (t INTEGER NOT NULL, k BLOB NOT NULL, v BLOB NOT NULL, PRIMARY KEY (t, k)) WITHOUT ROWID');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS tf_meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS tf_outbox (seq INTEGER NOT NULL, part INTEGER NOT NULL, d BLOB NOT NULL, PRIMARY KEY (seq, part))');
+  }
+
+  meta(k) {
+    const r = this.sql.exec('SELECT v FROM tf_meta WHERE k = ?', k).toArray();
+    return r.length ? r[0].v : null;
+  }
+  setMeta(k, v) {
+    this.sql.exec('INSERT OR REPLACE INTO tf_meta (k, v) VALUES (?, ?)', k, v);
+  }
+
+  boot() {
+    const self = this;
+    const imports = {
+      tf: {
+        log(p, n) {
+          const [a, len] = span(self.u8, p, n, 'log');
+          console.log('core: ' + dec.decode(self.u8.subarray(a, a + Math.min(len, 4096))));
+        },
+        now() {
+          return nowNs();
+        },
+        rand(p, n) {
+          const [a, len] = span(self.u8, p, n, 'rand');
+          for (let o = 0; o < len; o += 65536) crypto.getRandomValues(self.u8.subarray(a + o, a + Math.min(len, o + 65536)));
+        },
+        pg_get(t, kp, kl, vp, vc) {
+          const k = self.key(t, kp, kl);
+          const [va, vcap] = span(self.u8, vp, vc, 'pg_get value');
+          const r = self.sql.exec('SELECT v FROM pg WHERE t = ? AND k = ?', Number(t), k).toArray();
+          if (!r.length) return -1n;
+          const v = new Uint8Array(r[0].v);
+          self.u8.set(v.length <= vcap ? v : v.subarray(0, vcap), va);
+          return BigInt(v.length);
+        },
+        pg_put(t, kp, kl, vp, vl) {
+          const k = self.key(t, kp, kl);
+          const [va, vlen] = span(self.u8, vp, vl, 'pg_put value');
+          assert(vlen <= TF_VAL_CAP, 'value over TF_VAL_CAP');
+          self.write();
+          const v = self.u8.slice(va, va + vlen);
+          self.sql.exec('INSERT OR REPLACE INTO pg (t, k, v) VALUES (?, ?, ?)', Number(t), k, v.buffer);
+          self.record(1, Number(t), k, v);
+        },
+        pg_del(t, kp, kl) {
+          const k = self.key(t, kp, kl);
+          self.write();
+          self.sql.exec('DELETE FROM pg WHERE t = ? AND k = ?', Number(t), k);
+          self.record(2, Number(t), k, null);
+        },
+        pg_sync() {
+          assert(self.st, 'pg_sync outside a step');
+          assert(!self.st.synced, 'pg_sync twice');
+          self.st.synced = true;
+          return 0n;
+        },
+        halt(code) {
+          throw new TfError('tf: halt ' + code);
+        },
+      },
+    };
+    const inst = new WebAssembly.Instance(core, imports);
+    this.ex = inst.exports;
+    this.u8 = new Uint8Array(this.ex.memory.buffer); // never grows: the view stays valid
+    this.inPtr = Number(this.ex.tf_in());
+    this.outPtr = Number(this.ex.tf_out());
+    assert(this.inPtr + TF_IN_CAP <= this.u8.length, 'tf_in buffer out of memory');
+    assert(this.outPtr + TF_OUT_CAP <= this.u8.length, 'tf_out buffer out of memory');
+    const cfg = enc.encode((this.env.TF_CONFIG || '') + '\nrole=' + this.role + '\n');
+    assert(cfg.length <= TF_IN_CAP, 'config over TF_IN_CAP');
+    this.u8.set(cfg, this.inPtr);
+    const rc = this.ex.tf_init(BigInt(this.inPtr), BigInt(cfg.length));
+    if (rc !== 0n) {
+      this.ex = null;
+      throw new TfError('tf: tf_init returned ' + rc);
+    }
+    this.stats.boots++;
+  }
+
+  key(t, kp, kl) {
+    assert(this.st, 'page access outside a step');
+    assert(t >= 0n && t < BigInt(TF_TABLES), 'table ' + t);
+    const [a, len] = span(this.u8, kp, kl, 'key');
+    assert(len <= TF_KEY_CAP, 'key over TF_KEY_CAP');
+    return this.u8.slice(a, a + len).buffer;
+  }
+  write() {
+    assert(this.role === 'chain', 'a replica does not write');
+    assert(!this.st.synced, 'write after pg_sync');
+    this.st.wrote = true;
+  }
+  record(op, t, k, v) {
+    const kb = new Uint8Array(k);
+    this.st.diff.push({ op, t, k: kb, v });
+    this.st.dlen += 13 + kb.length + (v ? v.length : 0);
+  }
+
+  // The step's diff as one record "TFD1, seq, writes", in outbox parts.
+  outbox() {
+    const seq = (this.meta('seq') || 0) + 1;
+    this.setMeta('seq', seq);
+    const b = new Uint8Array(this.st.dlen);
+    b.set(enc.encode('TFD1'), 0);
+    u64le(b, 4, BigInt(seq));
+    let o = 12;
+    for (const w of this.st.diff) {
+      b[o] = w.op;
+      u32le(b, o + 1, w.t);
+      u32le(b, o + 5, w.k.length);
+      b.set(w.k, o + 9);
+      o += 9 + w.k.length;
+      const vl = w.v ? w.v.length : 0;
+      u32le(b, o, vl);
+      if (w.v) b.set(w.v, o + 4);
+      o += 4 + vl;
+    }
+    assert(o === b.length, 'diff length');
+    for (let p = 0; p * TF_PART < b.length; p++) {
+      this.sql.exec('INSERT INTO tf_outbox (seq, part, d) VALUES (?, ?, ?)', seq, p, b.slice(p * TF_PART, (p + 1) * TF_PART).buffer);
+    }
+    return seq;
+  }
+
+  // Runs one event. Returns {ok, actions} once the step committed, or
+  // {ok: false, err} after a rollback (no write landed, no action runs).
+  step(kind, payload) {
+    let acts = null;
+    let wrote = false;
+    try {
+      if (!this.ex) this.boot();
+      assert(payload.length <= TF_IN_CAP, 'event over TF_IN_CAP');
+      this.u8.set(payload, this.inPtr);
+      this.st = { wrote: false, synced: false, diff: [], dlen: 12 };
+      this.ctx.storage.transactionSync(() => {
+        const n = Number(this.ex.tf_step(BigInt(kind), BigInt(payload.length)));
+        assert(n >= 0 && n <= TF_OUT_CAP, 'action length ' + n);
+        assert(!this.st.wrote || this.st.synced, 'wrote without pg_sync');
+        acts = decodeActions(this.u8.slice(this.outPtr, this.outPtr + n));
+        if (this.st.diff.length) this.outbox();
+        wrote = this.st.wrote;
+      });
+    } catch (e) {
+      this.st = null;
+      this.ex = null; // the memory may hold what was rolled back
+      this.stats.rollbacks++;
+      this.stats.last_error = String(e && e.message ? e.message : e);
+      console.log('tf: step kind ' + kind + ' rolled back: ' + this.stats.last_error);
+      return { ok: false, err: this.stats.last_error };
+    }
+    this.st = null;
+    this.stats.steps++;
+    return { ok: true, actions: acts, wrote };
+  }
+}
+
+function jsonError(id, code, message, status = 200) {
+  return new Response(JSON.stringify({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+// ---- the Chain DO: the single writer ----
+export class Chain extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.core = new Core(ctx, env, 'chain');
+    this.inflight = new Set();
+    this.fetching = 0;
+    this.shipping = false;
+    this.nextAlarm = 0;
+    this.hstats = { fetches: 0, fetch_drops: 0, blob_puts: 0, blob_gets: 0, alarms: 0, shipped: 0, ship_errors: 0 };
+    ctx.blockConcurrencyWhile(async () => {
+      if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
+    });
+    this.track(this.ship());
+  }
+
+  track(p) {
+    this.inflight.add(p);
+    p.finally(() => this.inflight.delete(p));
+    return p;
+  }
+
+  // Runs a committed step's actions in record order. Returns the REPLY.
+  run(res) {
+    if (!res.ok) return null;
+    let reply = null;
+    let alarm = false;
+    for (const a of res.actions) {
+      if (a.kind === A_FETCH) {
+        const z = a.bytes.indexOf(0);
+        this.fetchOut(a.bytes.slice(0, z), a.bytes.slice(z + 1));
+      } else if (a.kind === A_BLOB_PUT) {
+        const z = a.bytes.indexOf(0);
+        const key = dec.decode(a.bytes.subarray(0, z));
+        this.hstats.blob_puts++;
+        this.track(this.env.BLOBS.put(key, a.bytes.slice(z + 1)).catch((e) => console.log('tf: BLOB_PUT ' + key + ': ' + e)));
+      } else if (a.kind === A_BLOB_GET) {
+        this.track(this.blobGet(a.bytes.slice()));
+      } else if (a.kind === A_REPLY) {
+        if (reply === null) reply = a.bytes.slice();
+      } else if (a.kind === A_ALARM) {
+        const ms = Number(rd64(a.bytes, 0) / 1000000n);
+        alarm = true;
+        this.nextAlarm = ms;
+        this.track(this.ctx.storage.setAlarm(ms));
+      }
+    }
+    if (res.wrote) this.track(this.ship());
+    res.alarm = alarm;
+    return reply;
+  }
+
+  fetchOut(urlb, body) {
+    if (this.fetching >= TF_FETCH_MAX) {
+      this.hstats.fetch_drops++;
+      return;
+    }
+    this.fetching++;
+    this.hstats.fetches++;
+    const url = dec.decode(urlb);
+    const p = (async () => {
+      let status = 0;
+      let b = new Uint8Array(0);
+      try {
+        const init = { signal: AbortSignal.timeout(TF_FETCH_TIMEOUT_MS) };
+        if (body.length) Object.assign(init, { method: 'POST', body, headers: { 'content-type': 'application/json' } });
+        const r = await fetch(url, init);
+        const got = new Uint8Array(await r.arrayBuffer());
+        if (8 + urlb.length + got.length > TF_IN_CAP) status = 1;
+        else { status = r.status; b = got; }
+      } catch (e) {
+        status = 0;
+      } finally {
+        this.fetching--;
+      }
+      const ev = new Uint8Array(8 + urlb.length + b.length);
+      u32le(ev, 0, status);
+      u32le(ev, 4, urlb.length);
+      ev.set(urlb, 8);
+      ev.set(b, 8 + urlb.length);
+      this.run(this.core.step(EV_FETCHED, ev));
+    })();
+    this.track(p);
+  }
+
+  async blobGet(keyb) {
+    this.hstats.blob_gets++;
+    const key = dec.decode(keyb);
+    let found = 0;
+    let b = new Uint8Array(0);
+    try {
+      const o = await this.env.BLOBS.get(key);
+      if (o) {
+        const got = new Uint8Array(await o.arrayBuffer());
+        if (8 + keyb.length + got.length > TF_IN_CAP) found = 2;
+        else { found = 1; b = got; }
+      }
+    } catch (e) {
+      console.log('tf: BLOB_GET ' + key + ': ' + e);
+      return; // no event: the core asks again
+    }
+    const ev = new Uint8Array(8 + keyb.length + b.length);
+    u32le(ev, 0, found);
+    u32le(ev, 4, keyb.length);
+    ev.set(keyb, 8);
+    ev.set(b, 8 + keyb.length);
+    this.run(this.core.step(EV_BLOB, ev));
+  }
+
+  // The outbox to R2: diff/<seq> in seq order, each deleted once R2 has it.
+  async ship() {
+    if (this.shipping) return;
+    this.shipping = true;
+    try {
+      for (let fuel = 0; fuel < TF_SHIP_MAX; fuel++) {
+        const head = this.ctx.storage.sql.exec('SELECT MIN(seq) AS s FROM tf_outbox').toArray();
+        const seq = head.length ? head[0].s : null;
+        if (seq === null) break;
+        const rows = this.ctx.storage.sql.exec('SELECT d FROM tf_outbox WHERE seq = ? ORDER BY part', seq).toArray();
+        const parts = rows.map((r) => new Uint8Array(r.d));
+        const total = parts.reduce((s, p) => s + p.length, 0);
+        await this.env.BLOBS.put('diff/' + hex16(seq), concat(parts, total));
+        this.ctx.storage.sql.exec('DELETE FROM tf_outbox WHERE seq = ?', seq);
+        this.hstats.shipped++;
+      }
+    } catch (e) {
+      this.hstats.ship_errors++;
+      console.log('tf: ship: ' + e);
+    } finally {
+      this.shipping = false;
+    }
+  }
+
+  async alarm() {
+    this.hstats.alarms++;
+    const ev = new Uint8Array(8);
+    u64le(ev, 0, nowNs());
+    const res = this.core.step(EV_TICK, ev);
+    this.run(res);
+    if (!res.ok || !res.alarm) {
+      this.nextAlarm = Date.now() + TF_ALARM_FLOOR_MS;
+      await this.ctx.storage.setAlarm(this.nextAlarm);
+    }
+    this.track(this.ship());
+    // keep the object alive while its actions' events come back, but only
+    // until the next alarm is due: a later alarm can't run while this one
+    // does, and a slow upstream must not hold the tick loop
+    const end = Math.min(Date.now() + TF_ALARM_BUDGET_MS, this.nextAlarm || 0);
+    for (let fuel = 0; fuel < 10000 && this.inflight.size && Date.now() < end; fuel++) {
+      await Promise.race([Promise.allSettled([...this.inflight]), new Promise((r) => setTimeout(r, Math.max(1, end - Date.now())))]);
+    }
+  }
+
+  // JSON-RPC from the edge: one request body, one RPC step.
+  async rpc(body) {
+    const res = this.core.step(EV_RPC, enc.encode(body));
+    const reply = this.run(res);
+    if (reply === null) return { status: 500, body: JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: res.ok ? 'no reply' : res.err } }) };
+    return { status: 200, body: dec.decode(reply) };
+  }
+
+  stats() {
+    const ob = this.ctx.storage.sql.exec('SELECT COUNT(*) AS n FROM tf_outbox').toArray()[0].n;
+    return { ...this.core.stats, ...this.hstats, seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size };
+  }
+
+  // Admin (TF_ADMIN=1 only; the edge refuses otherwise).
+  async admin(path, q, body) {
+    if (path === '/_tf/stats') return this.stats();
+    if (path === '/_tf/rpc') return this.rpc(body);
+    if (path === '/_tf/tick') { await this.alarm(); return this.stats(); }
+    if (path === '/_tf/loop') {
+      // n steps of the same RPC body back to back (the per-step host cost)
+      const n = Math.min(Number(q.n || 1), TF_LOOP_MAX);
+      const ev = enc.encode(body);
+      let last = null;
+      for (let i = 0; i < n; i++) last = this.run(this.core.step(EV_RPC, ev));
+      return { n, last: last && dec.decode(last) };
+    }
+    if (path === '/_tf/r2bench') {
+      const n = Math.min(Number(q.n || 10), 10000);
+      const size = Math.min(Number(q.size || 1024), TF_IN_CAP);
+      const v = new Uint8Array(size);
+      crypto.getRandomValues(v.subarray(0, Math.min(size, 65536)));
+      let t0 = Date.now();
+      for (let i = 0; i < n; i++) await this.env.BLOBS.put('bench/' + i, v);
+      const put = Date.now() - t0;
+      t0 = Date.now();
+      let got = 0;
+      for (let i = 0; i < n; i++) got += (await (await this.env.BLOBS.get('bench/' + i)).arrayBuffer()).byteLength;
+      const get = Date.now() - t0;
+      assert(got === n * size, 'r2bench read back');
+      return { n, size, put_ms: put, get_ms: get, put_ms_each: put / n, get_ms_each: get / n };
+    }
+    if (path === '/_tf/snapshot') return this.snapshot();
+    return { error: 'no admin route ' + path };
+  }
+
+  // A snapshot at the last committed seq: every page, read synchronously
+  // (so no step interleaves), then written to R2 as snap/<seq>/<part> and
+  // snap/latest. Bounded by TF_SNAP_MAX: mainnet needs a streamed one.
+  async snapshot() {
+    const seq = this.core.meta('seq') || 0;
+    const parts = [];
+    let cur = [], len = 12, total = 0;
+    const flush = () => {
+      const b = new Uint8Array(len);
+      b.set(enc.encode('TFD1'), 0);
+      u64le(b, 4, BigInt(seq));
+      let o = 12;
+      for (const r of cur) {
+        b[o] = 1; u32le(b, o + 1, r.t); u32le(b, o + 5, r.k.length); b.set(r.k, o + 9); o += 9 + r.k.length;
+        u32le(b, o, r.v.length); b.set(r.v, o + 4); o += 4 + r.v.length;
+      }
+      parts.push(b);
+      cur = []; len = 12;
+    };
+    for (const r of this.ctx.storage.sql.exec('SELECT t, k, v FROM pg ORDER BY t, k')) {
+      const w = { t: r.t, k: new Uint8Array(r.k), v: new Uint8Array(r.v) };
+      const sz = 13 + w.k.length + w.v.length;
+      total += sz;
+      assert(total <= TF_SNAP_MAX, 'snapshot over TF_SNAP_MAX');
+      if (len + sz > TF_SNAP_PART && cur.length) flush();
+      cur.push(w);
+      len += sz;
+    }
+    flush();
+    for (let i = 0; i < parts.length; i++) await this.env.BLOBS.put('snap/' + hex16(seq) + '/' + i, parts[i]);
+    await this.env.BLOBS.put('snap/latest', JSON.stringify({ seq, parts: parts.length }));
+    return { seq, parts: parts.length, bytes: total };
+  }
+}
+
+// Applies one TFD1 record (a diff or a snapshot part) to a DO's pages.
+function applyDiff(sql, b) {
+  assert(b.length >= 12 && dec.decode(b.subarray(0, 4)) === 'TFD1', 'not a TFD1 record');
+  let o = 12;
+  let n = 0;
+  while (o < b.length) {
+    assert(o + 13 <= b.length, 'diff record header');
+    const op = b[o], t = rd32(b, o + 1), kl = rd32(b, o + 5);
+    assert(op === 1 || op === 2, 'diff op ' + op);
+    assert(t < TF_TABLES && kl <= TF_KEY_CAP && o + 9 + kl + 4 <= b.length, 'diff record');
+    const k = b.slice(o + 9, o + 9 + kl).buffer;
+    o += 9 + kl;
+    const vl = rd32(b, o);
+    assert(o + 4 + vl <= b.length, 'diff value');
+    if (op === 1) sql.exec('INSERT OR REPLACE INTO pg (t, k, v) VALUES (?, ?, ?)', t, k, b.slice(o + 4, o + 4 + vl).buffer);
+    else sql.exec('DELETE FROM pg WHERE t = ? AND k = ?', t, k);
+    o += 4 + vl;
+    n++;
+  }
+  return n;
+}
+
+// ---- the Replica DO: read mode over a snapshot and the diff log ----
+export class Replica extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.core = new Core(ctx, env, 'replica');
+    this.tailing = null;
+    this.rstats = { diffs: 0, snapshot: null };
+  }
+
+  // Boots from snap/latest once, then applies diff/<applied + 1>... until
+  // one is missing. Each diff lands in its own transaction with the seq.
+  async tail() {
+    let applied = this.core.meta('applied');
+    if (applied === null) {
+      applied = 0;
+      const latest = await this.env.BLOBS.get('snap/latest');
+      if (latest) {
+        const s = JSON.parse(await latest.text());
+        const parts = [];
+        for (let i = 0; i < s.parts; i++) parts.push(new Uint8Array(await (await this.env.BLOBS.get('snap/' + hex16(s.seq) + '/' + i)).arrayBuffer()));
+        this.ctx.storage.transactionSync(() => {
+          for (const p of parts) applyDiff(this.ctx.storage.sql, p);
+          this.core.setMeta('applied', s.seq);
+        });
+        applied = s.seq;
+        this.rstats.snapshot = s.seq;
+      } else {
+        this.core.setMeta('applied', 0);
+      }
+    }
+    let changed = false;
+    for (let fuel = 0; fuel < TF_TAIL_MAX; fuel++) {
+      const o = await this.env.BLOBS.get('diff/' + hex16(applied + 1));
+      if (!o) break;
+      const b = new Uint8Array(await o.arrayBuffer());
+      assert(rd64(b, 4) === BigInt(applied + 1), 'diff seq');
+      this.ctx.storage.transactionSync(() => {
+        applyDiff(this.ctx.storage.sql, b);
+        this.core.setMeta('applied', applied + 1);
+      });
+      applied++;
+      this.rstats.diffs++;
+      changed = true;
+    }
+    // the core may cache pages in its memory: a fresh instance sees the diffs
+    if (changed) this.core.ex = null;
+    return applied;
+  }
+
+  async rpc(body) {
+    if (!this.tailing) this.tailing = this.tail().finally(() => (this.tailing = null));
+    await this.tailing;
+    const res = this.core.step(EV_RPC, enc.encode(body));
+    if (!res.ok) return { status: 500, body: JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: res.err } }) };
+    const r = res.actions.find((a) => a.kind === A_REPLY);
+    if (!r) return { status: 500, body: JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'no reply' } }) };
+    return { status: 200, body: dec.decode(r.bytes) };
+  }
+
+  async admin(path) {
+    if (path === '/_tf/replica/stats') return { applied: this.core.meta('applied'), ...this.rstats, ...this.core.stats };
+    return { error: 'no admin route ' + path };
+  }
+}
+
+// ---- the Edge Worker ----
+function list(s) {
+  return new Set((s || '').split(',').map((x) => x.trim()).filter(Boolean));
+}
+
+async function route(env, req, obj, raw) {
+  if (!obj || typeof obj !== 'object' || typeof obj.method !== 'string') {
+    return { status: 200, body: JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request' } }), src: 'edge' };
+  }
+  const m = obj.method;
+  if (list(env.TF_IMMUTABLE_METHODS).has(m)) {
+    const o = await env.BLOBS.get('rpc/' + m + '/' + JSON.stringify(obj.params ?? []));
+    if (o) return { status: 200, body: '{"jsonrpc":"2.0","id":' + JSON.stringify(obj.id ?? null) + ',"result":' + (await o.text()) + '}', src: 'r2' };
+  }
+  if (m === 'eth_sendRawTransaction' && env.TF_UPSTREAM_RPC) {
+    const r = await fetch(env.TF_UPSTREAM_RPC, { method: 'POST', body: raw, headers: { 'content-type': 'application/json' } });
+    return { status: r.status, body: await r.text(), src: 'upstream' };
+  }
+  if (list(env.TF_REPLICA_METHODS).has(m)) {
+    const region = (req.cf && req.cf.continent) || 'local';
+    const name = (env.TF_ADMIN === '1' && req.headers.get('x-tf-replica')) || 'replica-' + region;
+    const r = await env.REPLICA.get(env.REPLICA.idFromName(name)).rpc(raw);
+    return { ...r, src: 'replica' };
+  }
+  const r = await env.CHAIN.get(env.CHAIN.idFromName('chain')).rpc(raw);
+  return { ...r, src: 'chain' };
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (req.method === 'GET' && url.pathname.startsWith('/blob/')) {
+      const o = await env.BLOBS.get(decodeURIComponent(url.pathname.slice(6)));
+      if (!o) return new Response('not found', { status: 404 });
+      return new Response(o.body, { headers: { 'cache-control': 'public, max-age=31536000, immutable', etag: o.httpEtag } });
+    }
+    if (url.pathname.startsWith('/_tf/')) {
+      if (env.TF_ADMIN !== '1') return new Response('not found', { status: 404 });
+      const body = req.method === 'POST' ? await req.text() : '';
+      let out;
+      if (url.pathname.startsWith('/_tf/replica/')) {
+        out = await env.REPLICA.get(env.REPLICA.idFromName(url.searchParams.get('name') || 'replica-local')).admin(url.pathname);
+      } else {
+        out = await env.CHAIN.get(env.CHAIN.idFromName('chain')).admin(url.pathname, Object.fromEntries(url.searchParams), body);
+      }
+      if (out && typeof out.status === 'number' && typeof out.body === 'string') return new Response(out.body, { status: out.status, headers: { 'content-type': 'application/json' } });
+      return Response.json(out);
+    }
+    if (req.method !== 'POST') return new Response('tempoflare: POST JSON-RPC', { status: 405 });
+    const raw = await req.text();
+    assert(raw.length <= TF_IN_CAP, 'request over TF_IN_CAP');
+    let obj;
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return jsonError(null, -32700, 'parse error');
+    }
+    if (Array.isArray(obj)) {
+      if (obj.length > 100) return jsonError(null, -32600, 'batch over 100');
+      const rs = await Promise.all(obj.map((o) => route(env, req, o, JSON.stringify(o))));
+      return new Response('[' + rs.map((r) => r.body).join(',') + ']', { headers: { 'content-type': 'application/json' } });
+    }
+    const r = await route(env, req, obj, raw);
+    return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json', 'x-tf-source': r.src } });
+  },
+};
