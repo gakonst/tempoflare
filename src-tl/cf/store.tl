@@ -451,6 +451,7 @@ fn cs_open() -> u64 {
     cs_inblk = 0;
     cs_taint = 0;
     cs_poison = 0;
+    cs_bcn = 0;
     let k = bufaddr(cs_kb);
     store32(k, 1684104552);    // "head"
     let v = bufaddr(cs_tb);
@@ -2441,6 +2442,13 @@ var cs_bcode: [u8; 8192];          // CS_BCN * 32: the block's new code hashes
 @capacity(CS_BCN, drop) var cs_bcn: u64;
 
 fn cs_bcode_add(h: u64) -> u64 {
+    let i = 0;
+    while i < cs_bcn fuel CS_BCN {
+        if cs_eq32(bufaddr(cs_bcode) + 32 * i, h) == 1 {
+            return 0;
+        }
+        i = i + 1;
+    }
     if cs_bcn < CS_BCN {
         cs_cp32(bufaddr(cs_bcode) + 32 * cs_bcn, h);
         cs_bcn = cs_bcn + 1;

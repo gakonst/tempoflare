@@ -196,7 +196,9 @@ timings are noisy; (est.) marks arithmetic.
   block a commit, an abort, a crash in the middle, a crash after the root or
   a crash in the middle of the commit (the device dies after 1..40 writes);
   every root equals store/mpt.tl's from scratch (alloy-trie's HashBuilder
-  over the model) and every reopen reads back every account and slot. The
+  over the model) and every reopen reads back every account and slot; every
+  plain commit's TLDIFF01, decoded by the driver on its own and applied to
+  the model as committed before the block, gives the model after it. The
   file device reopens at its last commit, and three runs killed with SIGKILL
   reopen at one of their commits. Canaries 1..6 (a dropped slot row, trie
   rows that never reach the device, a revert that keeps the slot count, a

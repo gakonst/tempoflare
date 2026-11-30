@@ -40,6 +40,7 @@ const CODE_N = 2048;            // the largest code
 
 var m_cur: [u8; MSZ];
 var m_com: [u8; MSZ];
+var m_dif: [u8; MSZ];           // the committed model before a commit, the block's diff applied to it
 var m_cps: [u8; 168960];        // NCP * MSZ
 var m_cpj: [u64; NCP];          // the store's checkpoint at each
 @capacity(NCP, drop) var m_ncp: u64;
@@ -464,6 +465,83 @@ fn d_reopen(crash: u64) -> u64 {
     return 0;
 }
 
+// The model's account of a 20-byte address (NA when none).
+fn d_find_a(p: u64) -> u64 {
+    let a = 0;
+    while a < NA fuel NA {
+        if d_eq(d_ad(a), p, 20) == 1 {
+            return a;
+        }
+        a = a + 1;
+    }
+    return NA;
+}
+
+// The commit's TLDIFF01 (cs_diff) decoded here, on its own, and applied
+// to the model as committed before the block (m_dif): it must give the
+// model committed after it.
+fn d_diff_check() -> u64 {
+    let p = bufaddr(cs_diff);
+    let n = cs_diff_n;
+    if n < 120 || load64(p) != 0x3130464649444c54 || d_eq(p + 48, bufaddr(cs_head_root), 32) == 0 {
+        d_fail(15);
+    }
+    let na = load64(p + 80);
+    let ns = load64(p + 88);
+    let o = 104;
+    let i = 0;
+    while i < na fuel 4096 {
+        let q = p + o;
+        let a = d_find_a(q);
+        if a == NA {
+            d_fail(16);
+        }
+        let m = bufaddr(m_dif) + a * AREC;
+        let fl = load64(q + 32);
+        if (fl & 2) != 0 || (fl & 1) == 0 {
+            let k = 0;
+            while k < AREC fuel AREC {
+                store8(m + k, 0);
+                k = k + 1;
+            }
+            d_cpy(m + 48, bufaddr(d_kempty), 32);
+        }
+        if (fl & 1) == 1 {
+            store64(m, 1);
+            store64(m + 8, load64(q + 40));
+            d_cpy(m + 16, q + 48, 32);
+            d_cpy(m + 48, q + 80, 32);
+            d_cpy(m + 80, q + 112, 32);
+        }
+        o = o + 144;
+        i = i + 1;
+    }
+    i = 0;
+    while i < ns fuel 65536 {
+        let q = p + o;
+        let a = d_find_a(q);
+        let j = 0;
+        let js = NSL;
+        while j < NSL fuel NSL {
+            if d_eq(d_sk(j), q + 32, 32) == 1 {
+                js = j;
+            }
+            j = j + 1;
+        }
+        if a == NA || js == NSL {
+            d_fail(17);
+        }
+        d_cpy(bufaddr(m_dif) + a * AREC + 112 + 32 * js, q + 64, 32);
+        o = o + 96;
+        i = i + 1;
+    }
+    if d_eq(bufaddr(m_dif), bufaddr(m_com), MSZ) == 0 {
+        d_fail(18);
+    }
+    d_n[12] = d_n[12] + 1;
+    return 0;
+}
+
 // "C <block> <root>" after a commit (print 1), flushed: a run killed
 // later has every line of its commits out
 fn d_cline() -> u64 {
@@ -564,8 +642,10 @@ fn d_block() -> u64 {
     let e = d_below(100);
     if e < 60 {
         d_check_root(12);
+        d_cpy(bufaddr(m_dif), bufaddr(m_com), MSZ);
         cs_commit();
         d_cpy(bufaddr(m_com), bufaddr(m_cur), MSZ);
+        d_diff_check();
         d_n[0] = d_n[0] + 1;
         d_cline();
     } else if e < 70 {
@@ -613,6 +693,7 @@ fn main() -> u64 {
     d_rng = 0x9E3779B97F4A7C15 ^ wmul(d_arg_num(2, 1), 0x2545F4914F6CDD1D);
     d_rand();
     cs_canary = d_arg_num(3, 0);
+    cs_diff_on = 1;
     d_print = d_arg_num(5, 0);
     mpt_init();
     st_keccak256(bufaddr(d_tb), 0, bufaddr(d_kempty));
