@@ -11,6 +11,7 @@
 // the trap and every unknown syscall on stderr.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 
 const [, , path, ...rest] = process.argv;
 const trace = process.env.TL_WASM_TRACE === '1';
@@ -19,6 +20,11 @@ let mem = null;
 const u8 = () => new Uint8Array(mem.buffer);
 class Exit { constructor(code) { this.code = code; } }
 const ENOSYS = -38n;
+// open's flag 0x40000000 (unused by Linux): the file's gunzipped bytes as a
+// virtual fd (crypto/drivers/ci_lib.tl, which forks gzip -dc on x86)
+const GZ = 0x40000000;
+const vfd = new Map();
+let nextv = 100000;
 
 function cstr(a) {
   const m = u8();
@@ -35,18 +41,30 @@ function errno(e) {
 function sys6(n, a, b, c, d, e, f) {
   switch (Number(n)) {
     case 0: // read(fd, buf, len)
+      if (vfd.has(Number(a))) {
+        const v = vfd.get(Number(a));
+        const k = Math.min(Number(c), v.buf.length - v.pos);
+        u8().set(v.buf.subarray(v.pos, v.pos + k), Number(b));
+        v.pos += k;
+        return BigInt(k);
+      }
       try { return BigInt(fs.readSync(Number(a), u8(), Number(b), Number(c), null)); }
       catch (x) { if (x.code === 'EOF') return 0n; return errno(x); }
     case 1: // write(fd, buf, len)
       try { return BigInt(fs.writeSync(Number(a), u8(), Number(b), Number(c))); }
       catch (x) { return errno(x); }
     case 2: // open(path, flags, mode)
+      if (Number(b) & GZ) {
+        try { const fd = nextv++; vfd.set(fd, { buf: zlib.gunzipSync(fs.readFileSync(cstr(a))), pos: 0 }); return BigInt(fd); }
+        catch (x) { return errno(x); }
+      }
       try { return BigInt(fs.openSync(cstr(a), Number(b), Number(c))); }
       catch (x) { return errno(x); }
     case 257: // openat(dirfd, path, flags, mode), AT_FDCWD only
       try { return BigInt(fs.openSync(cstr(b), Number(c), Number(d))); }
       catch (x) { return errno(x); }
     case 3: // close
+      if (vfd.delete(Number(a))) return 0n;
       try { fs.closeSync(Number(a)); return 0n; } catch (x) { return errno(x); }
     case 17: // pread64(fd, buf, len, off)
       try { return BigInt(fs.readSync(Number(a), u8(), Number(b), Number(c), Number(d))); }

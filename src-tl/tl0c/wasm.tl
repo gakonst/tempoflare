@@ -114,7 +114,10 @@ var w_rsym: u64;
 var w_rty: u64;
 var w_raddr: u64;
 var w_pk: u64;          // w_to_place's kind
+var w_poff: u64;        // a WK_PLACE's constant offset not yet added (a memarg's)
 var w_bufsym: u64;
+var w_exit: u64;        // the block's last statement leaves (gen.tl t0_exit)
+var w_dead: u64;        // a folded if always left (gen.tl t0_dead)
 
 
 // Whether function s is an @import.
@@ -233,6 +236,15 @@ fn w_i32c(v: u64) -> u64 {
     return 0;
 }
 
+// the same with a constant offset (a place's pending w_poff): the
+// effective address is the i32 plus it, unwrapped, as i32.add then the op
+@total fn w_memo(op: u64, al: u64, off: u64) -> u64 {
+    wf_b(op);
+    wf_b(al);
+    wf_u(off);
+    return 0;
+}
+
 // The wasm address of data address a.
 fn w_ga(a: u64) -> u64 {
     if a < T0_DATA_BASE {
@@ -297,18 +309,27 @@ fn w_slot() -> u64 {
 
 // ---- values and places ----
 
-// a u64 or u8 load from the i32 address on the stack
-fn w_load(t: u64) -> u64 {
+// a u64 or u8 load from the i32 address on the stack plus off
+fn w_load(t: u64, off: u64) -> u64 {
     if t >= MAX_TY {
         fail_at(1, 0);
     }
     let k = ty_kind[t];
     if k == TYK_U64 {
-        w_mem(0x29, 3);
+        w_memo(0x29, 3, off);
     } else if k == TYK_U8 {
-        w_mem(0x31, 0);
+        w_memo(0x31, 0, off);
     } else {
         t0_fail(35);
+    }
+    return 0;
+}
+
+// A place's pending offset onto its address (for its address as a value).
+fn w_place_addr(off: u64) -> u64 {
+    if off != 0 {
+        w_i32c(off);
+        wf_b(0x6a);
     }
     return 0;
 }
@@ -338,12 +359,12 @@ fn w_value(k: u64) -> u64 {
         return 0;
     }
     if k == WK_PLACE {
-        w_load(w_rty);
+        w_load(w_rty, w_poff);
         return 0;
     }
     if k == WK_CADDR {
-        w_i32c(w_raddr);
-        w_load(w_rty);
+        w_i32c(0);
+        w_load(w_rty, w_raddr);
         return 0;
     }
     let s = w_rsym;
@@ -360,8 +381,8 @@ fn w_value(k: u64) -> u64 {
         return 0;
     }
     let t = w_place_global(s);
-    w_i32c(w_raddr);
-    w_load(t);
+    w_i32c(0);
+    w_load(t, w_raddr);
     return 0;
 }
 
@@ -404,6 +425,7 @@ fn w_arg(k: u64) -> u64 {
         }
     } else if k == WK_PLACE {
         if ty_aggregate(w_rty) {
+            w_place_addr(w_poff);
             wf_b(0xad);
             return 0;
         }
@@ -419,8 +441,27 @@ fn w_arg(k: u64) -> u64 {
 
 // ---- expressions ----
 
-// rax op rcx: the two i64s on the stack, op's checks as gen_op's.
-fn w_binop(op: u64) -> u64 {
+// rax op rcx: the two i64s on the stack, op's checks as gen_op's; none
+// when the checks proved the op at token ot cannot trap (gen.tl t0_pv).
+fn w_binop(op: u64, ot: u64) -> u64 {
+    if t0_pvop(op) && t0_pv(ot) {
+        if op == P_PLUS {
+            wf_b(0x7c);
+        } else if op == P_MINUS {
+            wf_b(0x7d);
+        } else if op == P_STAR {
+            wf_b(0x7e);
+        } else if op == P_SLASH {
+            wf_b(0x80);
+        } else if op == P_PCT {
+            wf_b(0x82);
+        } else if op == P_SHL {
+            wf_b(0x86);
+        } else {
+            wf_b(0x88);
+        }
+        return WK_VAL;
+    }
     if op == P_PLUS {
         w_lset(w_sx(1));
         w_ltee(w_sx(0));
@@ -520,7 +561,7 @@ fn w_binop(op: u64) -> u64 {
         } else {
             w_value(k);
             w_value(w_expr(dep - 1, lv + 1));
-            k = w_binop(op);
+            k = w_binop(op, ot);
         }
         steps = steps + 1;
     }
@@ -637,9 +678,12 @@ fn w_binop(op: u64) -> u64 {
                     t0_fail(240);
                 }
                 w_raddr = base + off;
-            } else if off != 0 {
-                w_i32c(off);
-                wf_b(0x6a);
+            } else {
+                let po = w_poff;
+                if po >= W_MEM_MAX || po + off >= W_MEM_MAX {
+                    t0_fail(240);
+                }
+                w_poff = po + off;
             }
             k = kb;
             w_rty = fd_ty[i];
@@ -659,6 +703,11 @@ fn w_binop(op: u64) -> u64 {
         t0_fail(48);
     }
     let base = w_raddr;
+    // a WK_PLACE base's pending offset stays pending past the element's
+    let bo = w_poff;
+    if bo >= W_MEM_MAX {
+        t0_fail(240);
+    }
     let p = tp;
     if p >= T0_TOK2 {
         fail_at(1, 0);
@@ -685,21 +734,24 @@ fn w_binop(op: u64) -> u64 {
                 w_pk = WK_CADDR;
                 return 0;
             }
-            if c * sz != 0 {
-                w_i32c(c * sz);
-                wf_b(0x6a);
+            if bo + c * sz >= W_MEM_MAX {
+                t0_fail(240);
             }
+            w_poff = bo + c * sz;
             w_pk = WK_PLACE;
             return 0;
         }
     }
     w_value(w_expr(dep - 1, 1));
     want_p(P_RS);
-    w_ltee(w_sx(0));
-    w_i64c(n);
-    wf_b(0x5a);
-    w_trap_if();
-    w_lget(w_sx(0));
+    if t0_pv_ix(p) == 0 {
+        // i >= n traps (unless the checks proved it in bounds)
+        w_ltee(w_sx(0));
+        w_i64c(n);
+        wf_b(0x5a);
+        w_trap_if();
+        w_lget(w_sx(0));
+    }
     wf_b(0xa7);
     if sz != 1 {
         if sz >= W_MEM_MAX {
@@ -709,12 +761,13 @@ fn w_binop(op: u64) -> u64 {
         wf_b(0x6c);
     }
     if kb == WK_CADDR {
-        if base != 0 {
-            w_i32c(base);
-            wf_b(0x6a);
+        if base >= W_MEM_MAX {
+            t0_fail(240);
         }
+        w_poff = base;
     } else {
         wf_b(0x6a);
+        w_poff = bo;
     }
     w_pk = WK_PLACE;
     return 0;
@@ -892,7 +945,9 @@ fn w_rw_check(n: u64) -> u64 {
         return 0;
     }
     if n == S_STORE64 || n == S_STORE8 || n == S_STORE32 || n == S_STORE64_NT {
-        // the address first (wrapped), then the value
+        // the address first (wrapped), then the value (store8's proven at
+        // most 255: gen.tl t0_pv_call)
+        let pvc = t0_pv_call(tp);
         let na = 0;
         if eat_p(P_RP) == 0 {
             w_value(w_expr(dep - 1, 1));
@@ -910,7 +965,9 @@ fn w_rw_check(n: u64) -> u64 {
         }
         w_nargs(na, 2);
         w_ltee(w_sx(0));
-        if n == S_STORE8 {
+        if n == S_STORE8 && pvc {
+            w_mem(0x3c, 0);
+        } else if n == S_STORE8 {
             w_i64c(255);
             wf_b(0x56);
             w_trap_if();
@@ -929,6 +986,8 @@ fn w_rw_check(n: u64) -> u64 {
         return 0;
     }
     if n == S_WADD || n == S_WSUB || n == S_WMUL || n == S_SAR || n == S_SLT || n == S_MULHI || n == S_ROTL || n == S_ROTR {
+        // the count proven at most 63 (gen.tl t0_pv_call)
+        let w_pvc = t0_pv_call(tp);
         w_nargs(w_iargs(dep - 1, MAX_TOK), 2);
         if n == S_WADD {
             wf_b(0x7c);
@@ -942,11 +1001,13 @@ fn w_rw_check(n: u64) -> u64 {
         } else if n == S_MULHI {
             w_callh(WH_MULHI);
         } else {
-            w_ltee(w_sx(1));
-            w_i64c(63);
-            wf_b(0x56);
-            w_trap_if();
-            w_lget(w_sx(1));
+            if w_pvc == 0 {
+                w_ltee(w_sx(1));
+                w_i64c(63);
+                wf_b(0x56);
+                w_trap_if();
+                w_lget(w_sx(1));
+            }
             if n == S_SAR {
                 wf_b(0x87);
             } else if n == S_ROTL {
@@ -1073,6 +1134,7 @@ fn w_rw_check(n: u64) -> u64 {
     want_p(P_LB);
     let nl = wl_n;
     let ns = w_nl;
+    w_exit = 0;
     let steps = 0;
     while steps < MAX_TOK && eat_p(P_RB) == 0 fuel MAX_TOK {
         if tp >= MAX_TOK {
@@ -1081,7 +1143,15 @@ fn w_rw_check(n: u64) -> u64 {
         if tok_kind[tp] == TK_EOF {
             t0_fail(16);
         }
+        let ex = tk_is_kw(S_RETURN) || tk_is_kw(S_BREAK) || tk_is_kw(S_CONTINUE);
         w_stmt(dep - 1);
+        w_exit = ex;
+        if w_dead {
+            // a folded if that always leaves: the rest never runs
+            w_dead = 0;
+            w_exit = 1;
+            tp = t0_skip_rest(tp);
+        }
         steps = steps + 1;
     }
     wl_n = nl;
@@ -1089,12 +1159,22 @@ fn w_rw_check(n: u64) -> u64 {
     return 0;
 }
 
-// After "if": the condition, the block, then else or else if.
+// After "if": the condition, the block, then else or else if. An if on
+// constants (gen.tl t0_kfold: X op Y of numbers and consts, or X op Y &&
+// ...) compiles only the branch that runs, as gen.tl does, so a branch for
+// another build (a const switch) need not compile here either.
 @rec(T0_DEPTH256) fn w_if(dep: u64) -> u64 {
     if dep == 0 || dep > T0_DEPTH256 {
         t0_fail(48);
     }
     t0_deep();
+    let kf = t0_kfold(tp);
+    if kf == 1 || kf == 2 {
+        return w_kif(dep - 1, kf == 2);
+    }
+    if kf == 3 {
+        tp = t0_kf_at;
+    }
     w_cond(w_expr(dep - 1, 1));
     wf_b2(0x04, 0x40);
     w_open();
@@ -1105,6 +1185,8 @@ fn w_rw_check(n: u64) -> u64 {
             let nl = wl_n;
             let ns = w_nl;
             w_if(dep - 1);
+            // the then block may fall through
+            w_dead = 0;
             wl_n = nl;
             w_nl = ns;
         } else {
@@ -1113,6 +1195,58 @@ fn w_rw_check(n: u64) -> u64 {
     }
     wf_b(0x0b);
     w_close(1);
+    return 0;
+}
+
+// A folded if (t0_kf_lb its block): the branch that runs, inline. When it
+// always leaves, w_dead tells the enclosing block the rest never runs.
+@rec(T0_DEPTH256) fn w_kif(dep: u64, taken: u64) -> u64 {
+    if dep == 0 || dep > T0_DEPTH256 {
+        t0_fail(48);
+    }
+    let dead = 0;
+    if taken {
+        tp = t0_kf_lb;
+        w_block(dep - 1);
+        dead = w_exit;
+        let steps = 0;
+        while steps < MAX_TOK && eat_kw(S_ELSE) fuel MAX_TOK {
+            if eat_kw(S_IF) {
+                let t = tp;
+                let depth = 0;
+                while t < MAX_TOK && tok_kind[t] != TK_EOF && !(depth == 0 && tok_kind[t] == TK_P && tok_val[t] == P_LB) fuel MAX_TOK {
+                    if tok_kind[t] == TK_P && (tok_val[t] == P_LP || tok_val[t] == P_LS) {
+                        if depth >= MAX_TOK {
+                            fail_at(1, 0);
+                        }
+                        depth = depth + 1;
+                    } else if tok_kind[t] == TK_P && (tok_val[t] == P_RP || tok_val[t] == P_RS) && depth > 0 {
+                        depth = depth - 1;
+                    }
+                    t = t + 1;
+                }
+                tp = t;
+            }
+            tp = t0_kf_skip(tp);
+            steps = steps + 1;
+        }
+    } else {
+        tp = t0_kf_skip(t0_kf_lb);
+        if eat_kw(S_ELSE) {
+            if eat_kw(S_IF) {
+                let nl = wl_n;
+                let ns = w_nl;
+                w_if(dep - 1);
+                dead = w_dead;
+                wl_n = nl;
+                w_nl = ns;
+            } else {
+                w_block(dep - 1);
+                dead = w_exit;
+            }
+        }
+    }
+    w_dead = dead;
     return 0;
 }
 
@@ -1152,9 +1286,13 @@ fn w_rw_check(n: u64) -> u64 {
     if !(tok_kind[j + 2] == TK_P && tok_val[j + 2] == P_LB) {
         t0_fail(10);
     }
+    // the checks proved the fuel lasts (gen.tl t0_pv at "fuel"): no counter
+    let nf = t0_pv(j);
     let fd = w_slot();
-    w_i64c(fv);
-    w_lset(fd);
+    if nf == 0 {
+        w_i64c(fv);
+        w_lset(fd);
+    }
     wf_b2(0x02, 0x40);
     let le = w_open();
     wf_b2(0x03, 0x40);
@@ -1169,13 +1307,15 @@ fn w_rw_check(n: u64) -> u64 {
     want_kw(S_FUEL);
     t0_adv();
     // fuel: 0 traps, else one less
-    w_lget(fd);
-    wf_b(0x50);
-    w_trap_if();
-    w_lget(fd);
-    w_i64c(1);
-    wf_b(0x7d);
-    w_lset(fd);
+    if nf == 0 {
+        w_lget(fd);
+        wf_b(0x50);
+        w_trap_if();
+        w_lget(fd);
+        w_i64c(1);
+        wf_b(0x7d);
+        w_lset(fd);
+    }
     if wlp_n == W_LOOPS {
         t0_lim(11);
     }
@@ -1282,8 +1422,10 @@ fn w_rw_check(n: u64) -> u64 {
             }
         }
         let t = w_to_place(k);
+        let po = w_poff;
         if w_pk == WK_CADDR {
-            w_i32c(w_raddr);
+            w_i32c(0);
+            po = w_raddr;
         }
         if t >= MAX_TY {
             fail_at(1, 0);
@@ -1292,14 +1434,14 @@ fn w_rw_check(n: u64) -> u64 {
         w_value(w_expr(dep - 1, 1));
         want_p(P_SEMI);
         if tk == TYK_U64 {
-            w_mem(0x37, 3);
+            w_memo(0x37, 3, po);
         } else if tk == TYK_U8 {
             w_ltee(w_sx(0));
             w_i64c(255);
             wf_b(0x56);
             w_trap_if();
             w_lget(w_sx(0));
-            w_mem(0x3c, 0);
+            w_memo(0x3c, 0, po);
         } else {
             t0_fail(36);
         }
@@ -1396,17 +1538,24 @@ fn w_func(i: u64) -> u64 {
     w_sbase = np;
     w_nl = np + 4;
     w_maxl = w_nl;
-    // depth + 1 > ASM_MAX_DEPTH traps
-    w_gget(WG_DEPTH);
-    w_i64c(1);
-    wf_b(0x7c);
-    w_gset(WG_DEPTH);
-    w_gget(WG_DEPTH);
-    w_i64c(ASM_MAX_DEPTH);
-    wf_b(0x56);
-    w_trap_if();
+    // depth + 1 > ASM_MAX_DEPTH traps; a depth-free function (gen.tl
+    // t0_depth_free: no chain through it nears the limit) keeps no count
+    let df = t0_dfree[i] != 0;
+    if df == 0 {
+        w_gget(WG_DEPTH);
+        w_i64c(1);
+        wf_b(0x7c);
+        w_gset(WG_DEPTH);
+        w_gget(WG_DEPTH);
+        w_i64c(ASM_MAX_DEPTH);
+        wf_b(0x56);
+        w_trap_if();
+    }
     wf_b2(0x02, 0x7e);
     w_lab = 1;
+    if sf_pv_sck(i) && sf_pv_cs(MAX_TOK) == 0 {
+        w_span_entry(i);
+    }
     if sf_pv_ck(i) {
         // the @pre a caller did not prove (gen.tl t0_pre_entry)
         let ps = sf_pret[s];
@@ -1425,15 +1574,61 @@ fn w_func(i: u64) -> u64 {
     wf_b(0x0b);
     w_lab = 0;
     w_gn_clear(s);
-    w_gget(WG_DEPTH);
-    w_i64c(1);
-    wf_b(0x7d);
-    w_gset(WG_DEPTH);
+    if df == 0 {
+        w_gget(WG_DEPTH);
+        w_i64c(1);
+        wf_b(0x7d);
+        w_gset(WG_DEPTH);
+    }
     wf_b(0x0b);
     if w_maxl < np {
         fail_at(1, 0);
     }
     wm_body(w_maxl - np);
+    return 0;
+}
+
+// Function i's @span lengths on entry, as gen.tl t0_span_entry: each
+// @span(p, n * K) of a parameter n is n <= 2^47 / K, else the trap.
+fn w_span_entry(i: u64) -> u64 {
+    if i >= MAX_FN {
+        fail_at(1, 0);
+    }
+    let y = fl_sym[i];
+    if y >= SYM_CAP {
+        fail_at(1, 0);
+    }
+    let np = md_np(y);
+    let t = rg_spn[y];
+    if t == 0 {
+        return 0;
+    }
+    let e = sf_match(t - 1);
+    let g = 0;
+    while g < MAX_TOK && t < MAX_TOK && t + 2 < e fuel MAX_TOK {
+        g = g + 1;
+        il_kundo(il_kb, il_kn);
+        let pk = SF_NONE;
+        if sf_iskw(t, S_RETURN) == 0 {
+            pk = rg_pof(i, tok_val[t]);
+        }
+        let lk = rg_slen(i, t + 2);
+        let nk = rg_sc;
+        let ss = rg_ss;
+        let sw = rg_sw;
+        il_kdo(il_kb, il_kn);
+        if pk != SF_NONE && lk == 2 && nk < np && ss >= 1 && ss <= RG_SMAX {
+            w_lget(nk);
+            w_i64c(SF_ADDR_TOP / ss + 1);
+            wf_b(0x5a);
+            w_trap_if();
+        }
+        let st = 4;
+        if sw == 3 {
+            st = 6;
+        }
+        t = t + st;
+    }
     return 0;
 }
 
