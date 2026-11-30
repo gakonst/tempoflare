@@ -6,7 +6,7 @@
 const CS_ASETS = 2;
 const CS_AWAY = 64;
 const CS_AN = 128;
-const CS_AB = 28672;             // CS_AN * 224
+const CS_AB = 30720;             // CS_AN * 240
 const CS_SSETS = 8;
 const CS_SWAY = 64;
 const CS_SN = 512;

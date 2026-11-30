@@ -52,7 +52,7 @@ const CS_TM = 5;
 const CS_NONE = 18446744073709551615;
 
 // account entry (CS_AE bytes)
-const CS_AE = 224;
+const CS_AE = 240;
 const A_ADDR = 0;
 const A_HK = 24;
 const A_NONCE = 56;            // the device record: 56 .. 208
@@ -64,6 +64,7 @@ const A_INC = 192;
 const A_NS = 200;
 const A_FL = 208;
 const A_INC0 = 216;            // the incarnation as committed (a diff's wipe bit)
+const A_JM = 224;              // the journal position + 1 of its last record (0: none)
 const A_REC = 152;
 const AF_V = 1;
 const AF_E = 2;
@@ -442,6 +443,8 @@ fn cs_open() -> u64 {
     cs_init();
     cs_clear_caches();
     cs_jn = 0;
+    cs_jcp = 0;
+    cs_jgen = cs_jgen + 1;
     cs_dan = 0;
     cs_dsn = 0;
     cs_inblk = 0;
@@ -540,6 +543,7 @@ fn cs_aget(addr: u64) -> u64 {
     cs_atag[i] = tag;
     cs_cpy(e + A_ADDR, addr, 20);
     st_keccak256(addr, 20, e + A_HK);
+    store64(e + A_JM, 0);
     let r = pg_get(CS_TA, e + A_HK, 32, e + A_NONCE, A_REC);
     if r == CS_NONE {
         cs_zero_n(e + A_NONCE, A_REC);
@@ -577,11 +581,18 @@ fn cs_adirty(i: u64) -> u64 {
 // an account (its record and its exists bit).
 
 fn cs_jpush_a(i: u64) -> u64 {
+    let e = cs_ae(i);
+    // journaled since the latest checkpoint: that record already holds the
+    // value a revert to it (or to an earlier one) must restore
+    let jm = load64(e + A_JM);
+    if (jm >> 32) == cs_jgen && (jm & 4294967295) >= cs_jcp + 1 {
+        return 0;
+    }
     if cs_jn + A_REC + 24 > CS_JRB {
         cs_die(CS_E_JR);
     }
+    store64(e + A_JM, (cs_jgen << 32) | (cs_jn + 1));
     let p = bufaddr(cs_jr) + cs_jn;
-    let e = cs_ae(i);
     cs_cpy(p, e + A_NONCE, A_REC);
     store64(p + A_REC, load64(e + A_FL) & AF_E);
     store64(p + A_REC + 8, i);
@@ -602,7 +613,10 @@ fn cs_jpush_s(i: u64) -> u64 {
     return 0;
 }
 
+var cs_jcp: u64;                   // the latest checkpoint's (or revert's) journal position
+var cs_jgen: u64;                  // the journal's generation: a block's records (A_JM's high half)
 @total fn state_checkpoint() -> u64 {
+    cs_jcp = cs_jn;
     return cs_jn;
 }
 
@@ -622,6 +636,7 @@ fn cs_jpush_s(i: u64) -> u64 {
         } else {
             let q = p - A_REC - 24;
             let e = cs_ae(i);
+            store64(e + A_JM, 0);
             let ns = load64(e + A_NS);
             cs_cpy(e + A_NONCE, q, A_REC);
             if cs_canary == 3 {
@@ -633,6 +648,7 @@ fn cs_jpush_s(i: u64) -> u64 {
         }
         n = n + 1;
     }
+    cs_jcp = cp;
     cs_rooted = 0;
     return IfRes.Ok;
 }
@@ -2210,6 +2226,8 @@ fn cs_commit() -> u64 {
     cs_dan = 0;
     cs_dsn = 0;
     cs_jn = 0;
+    cs_jcp = 0;
+    cs_jgen = cs_jgen + 1;
     cs_bcn = 0;
     cs_cp32(bufaddr(cs_head_root), bufaddr(cs_root));
     cs_head_num = cs_num;
@@ -2252,6 +2270,8 @@ fn cs_abort() -> u64 {
     cs_dan = 0;
     cs_dsn = 0;
     cs_jn = 0;
+    cs_jcp = 0;
+    cs_jgen = cs_jgen + 1;
     // cs_inc stays: an aborted block's incarnations may have rows in the
     // step's transaction, so none is used again
     cs_inblk = 0;
@@ -2326,6 +2346,8 @@ fn cs_abort_rows() -> u64 {
     cs_dan = 0;
     cs_dsn = 0;
     cs_jn = 0;
+    cs_jcp = 0;
+    cs_jgen = cs_jgen + 1;
     // cs_inc stays: an aborted block's incarnations may have rows in the
     // step's transaction, so none is used again
     cs_inblk = 0;

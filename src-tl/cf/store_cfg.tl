@@ -4,14 +4,14 @@
 // sizes; nothing grows. The default fits the store's 64 MiB budget of the
 // isolate's 128 MiB (TEMPOFLARE.md, "The state store"):
 //
-//   accounts   CS_AN 32,768 x 224 B          7.0 MiB  (+ tags 0.25 MiB)
+//   accounts   CS_AN 32,768 x 240 B          7.5 MiB  (+ tags 0.25 MiB)
 //   slots      CS_SN 131,072 x 128 B        16.0 MiB  (+ tags 1 MiB)
 //   trie rows  CS_NN 16,384 x 1,240 B       19.4 MiB  (+ tags 0.125 MiB)
 //   code       CS_CN 128 x 32 KiB            4.0 MiB, one 1 MiB code buffer
 //   journal    CS_JRB                        6.0 MiB
 //   block diff CS_DFB                        4.0 MiB
 //   lists, sort scratch, trie frames          ~3.8 MiB
-//   total     65,522,752 B = 62.5 MiB (cf/store.tl cs_mem_bytes, printed
+//   total     66,047,040 B = 63.0 MiB (cf/store.tl cs_mem_bytes, printed
 //             by drivers/cf_store_dst.tl's "mem=" line)
 //
 // drivers/cf_store_dst.tl prints the sum of the store's arrays as built
@@ -21,7 +21,7 @@
 const CS_ASETS = 1024;           // account cache sets (a power of two)
 const CS_AWAY = 32;              // ways per set
 const CS_AN = 32768;             // CS_ASETS * CS_AWAY entries
-const CS_AB = 7340032;           // CS_AN * 224 bytes
+const CS_AB = 7864320;           // CS_AN * 240 bytes
 const CS_SSETS = 4096;           // slot cache sets (a power of two)
 const CS_SWAY = 32;
 const CS_SN = 131072;            // CS_SSETS * CS_SWAY entries
