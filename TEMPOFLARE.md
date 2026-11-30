@@ -143,7 +143,15 @@ numbers, and `tests/cf/run.sh` checks that they are.
   `REPLY` answers the `RPC` event of the same step; a step with no `RPC`
   event ignores it, and an `RPC` step with no `REPLY` gets HTTP 500.
 - **pg_get** copies min(len, vcap) bytes and returns the full length, so a
-  caller sees a short buffer as `ret > vcap`.
+  caller sees a short buffer as `ret > vcap`. -1 (u64 max, abi.tl's
+  `TF_NONE`) is absent.
+- **Results.** Every import returns an i64 (0 where the table gives none),
+  since a tl0 function always returns u64; the core may ignore it.
+- **pg_sync** twice in a step traps. A step that wrote nothing needs none
+  (its actions run). `tf_init` sets every global, so a reboot (fresh
+  instance, or on x86 the sim calling it again on the same memory) starts
+  from the pages alone. `TF_ACTIONS_MAX` = 4,096 records a step and
+  `TF_FETCH_MAX` = 16 fetches in flight are in abi.tl too.
 - **Transactions.** The host runs each `tf_step` inside
   `ctx.storage.transactionSync`. `pg_sync` is the commit point: after it the
   step may not write (`pg_put`/`pg_del` after `pg_sync` trap). A step that
@@ -222,3 +230,83 @@ See "What is real" below, updated as each piece lands with the command that
 proves it.
 
 ## What is real
+
+### The host (host branch)
+
+Every number below names the command that produced it, run on the shared
+5-core x86-64 box with two other agents building (load average 1 to 2.5),
+under wrangler 4.169.1's local workerd. **Local is not production**: DO
+SQLite and R2 are local files there, and none of this has run on Cloudflare.
+
+- **The host runs end to end.** `node tests/cf/e2e.mjs` (15 s) passes 14
+  checks with the hand-written toy core: `worker.js` imports only
+  `cloudflare:workers` and `./core.wasm`; RPC to edge to Chain DO to wasm
+  step to reply; halt, write without pg_sync and write after pg_sync each
+  roll back (HTTP 500, counter unchanged); the alarm loop follows 20 blocks
+  from a mock upstream in about 1.5 s with the running hash equal to the one
+  node computes, through a 500 on block 7 and a 1.5 s stall on block 11
+  (both fetched twice, so FETCHED repeats); BLOB_PUT lands in local R2 and
+  the edge serves `tf_getBlock [5]` from it (`x-tf-source: r2`) and as
+  `GET /blob/` with an immutable cache header; BLOB_GET comes back as an
+  event; a Replica DO tails the diff log to the chain's height and hash,
+  and a second one boots from a snapshot; then every wrangler process is
+  SIGKILLed mid-follow (at height 23), restarted on the same state, and the
+  follower carries on to 30 with the matching hash.
+- **The tl0 core runs in workerd.** `TL0C=<tlc with wasm-tf>
+  scripts/cf-core.sh target/cf/toy-tl.wasm` compiles src-tl/cf/toy.tl +
+  abi.tl + imports_wasm.tl to a 13,542-byte module, and `TF_CORE=target/cf/
+  toy-tl.wasm node tests/cf/e2e.mjs` passes the same checks (rollback is
+  skipped: that toy has no canary methods, the DST covers it; BLOB_GET is
+  checked by its archive pointer reaching 20). The compiler was tl0c's wasm
+  backend from the wasm workstream's uncommitted tree (tlc sha256
+  69c0c081…, tl0c/wasm.tl sha256 144e1d7a…), not this branch's seed.
+- **The tl0 side of the contract** (`sh tests/cf/run.sh`, 7 s, also
+  `GROUP=cf bash scripts/test.sh`): 14 PASS. abi.tl and worker.js agree on
+  9 constants; the core alone checks with 78 functions all @total, 0
+  unproven, 0 violations; the DST (src-tl/cf/sim.tl driving toy.tl) passes
+  seeds 1..1000 in about 0.9 to 1.3 s over 374,549 steps with 19,649
+  crashes, 9,833 rollbacks, 7,834 lost actions, 31,470 duplicate events and
+  7,725 not-yet-visible R2 reads; seeds 1, 8 and 124 replay to the same
+  trace hash; each of the 5 canaries fails (apply without the h + 1 check:
+  997 of 1000 seeds; height only in memory: 921; no pg_sync: 1000; rely on
+  R2 read-after-write: 783; mark archived when emitting BLOB_PUT: 373), its
+  first failing seed reproducing alone.
+- **Costs inside workerd** (`node tests/cf/bench.mjs`, 66 s; a cost inside a
+  step is (t(n) - t(0)) / n timed by the client, median of 5, because Workers
+  freeze Date.now() during synchronous JavaScript):
+
+  | What | Cost |
+  |---|---|
+  | a step that does nothing (RPC in, REPLY out) | 3.3 µs |
+  | a step with one pg_put + pg_sync (commit, diff, outbox) | 153 µs |
+  | a tf_status step (5 pg_get, JSON reply); the tl0c-built toy's (3 pg_get) | 58 µs; 46 µs (`TF_CORE=… node tests/cf/bench.mjs`) |
+  | raw SQLite upsert, no wasm: in one transactionSync / one each | 20 µs / 52 µs |
+  | `now()` from wasm | 0.10 µs |
+  | pg_get from wasm, 32 B / 4 KiB hit | 9.2 µs / 22.7 µs |
+  | pg_put in one transactionSync, 32 B / 4 KiB (with the diff) | 21 µs, 46,731/s / 83 µs, 12,069/s (49 MB/s) |
+  | R2 put / get, 4 KiB (sequential) | 1.95 / 0.62 ms |
+  | R2 put / get, 1 MiB | 15.9 / 1.9 ms |
+
+  Before the diff log was batched, one R2 object per step made a writing
+  step cost 478 µs (same bench, earlier commit).
+- **Memory** (`node tests/cf/bench.mjs`, resident set of the workerd
+  process that runs the worker; it holds wrangler's own workers too, so the
+  first number is not the isolate's): booting the core adds 3 MiB, and
+  writing every wasm page adds its declared size exactly (64 MiB: 144 to 208
+  MiB; 100 MiB: 139 to 239 MiB). With the memory exported, a rollback and
+  reboot adds a second memory until GC (100 MiB: 239 to 342 MiB), which
+  would break the isolate's 128 MB; with `tf.memory` imported it stays (240
+  to 243 MiB). So a 100 MiB core leaves about 28 MB (est.) for the JS heap
+  and the host's copies of events (up to 4 MiB each) under 128 MB, and the
+  core should import its memory.
+- **Deployable.** `npx wrangler@4.169.1 deploy --dry-run` on host/wrangler.toml
+  (both DOs as new_sqlite_classes, R2 binding BLOBS) passes: 31.36 KiB
+  upload. Never deployed (no credentials here).
+
+Not yet: a real deploy and production numbers; a streamed snapshot (the
+Chain DO builds one in memory, at most 64 MiB); replicas tail on read and
+reboot the core after any diff (a PAGES event would let it invalidate only
+those keys); Replica DOs are named by continent, with no locationHint; the
+edge parses JSON in JS, not in wasm; no Cache API in front of R2 reads; the
+sim does not model the diff log, replica writes or the 30 s fetch timeout;
+the tl0c wasm backend is not in this branch's seed.
