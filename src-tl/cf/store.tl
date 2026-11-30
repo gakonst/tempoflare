@@ -492,6 +492,13 @@ fn cs_afind(addr: u64) -> u64 {
 }
 
 fn cs_avictim(base: u64, tag: u64) -> u64 {
+    let w = 0;
+    while w < CS_AWAY fuel CS_AWAY {
+        if cs_atag[base + w] == 0 {
+            return base + w;
+        }
+        w = w + 1;
+    }
     let start = (tag >> 40) % CS_AWAY;
     let k = 0;
     while k < 2 * CS_AWAY fuel CS_AW2 {
@@ -733,6 +740,13 @@ fn cs_sfind(addr: u64, slot: u64, inc: u64, h: u64) -> u64 {
 }
 
 fn cs_svictim(base: u64, tag: u64) -> u64 {
+    let w = 0;
+    while w < CS_SWAY fuel CS_SWAY {
+        if cs_stag[base + w] == 0 {
+            return base + w;
+        }
+        w = w + 1;
+    }
     let start = (tag >> 40) % CS_SWAY;
     let k = 0;
     while k < 2 * CS_SWAY fuel CS_SW2 {
@@ -883,7 +897,7 @@ fn cs_sstore(addr: u64, slot: u64, val: u64) -> u64 {
         if cs_dsn >= CS_DS {
             cs_die(CS_E_DS);
         }
-        cs_dsl[cs_dsn] = i;
+        cs_dsl[cs_dsn] = i | (ai << 32);    // the slot and its account (pinned by AF_S)
         cs_dsn = cs_dsn + 1;
         store32(e + S_FL, fl | SF_D);
     }
@@ -1022,6 +1036,13 @@ fn cs_nfind(k: u64, kl: u64, h: u64) -> u64 {
 
 fn cs_nvictim(h: u64) -> u64 {
     let base = ((h >> 7) & (CS_NSETS - 1)) * CS_NWAY;
+    let w = 0;
+    while w < CS_NWAY fuel CS_NWAY {
+        if cs_ntag[base + w] == 0 {
+            return base + w;
+        }
+        w = w + 1;
+    }
     let start = (h >> 40) % CS_NWAY;
     let k = 0;
     while k < 2 * CS_NWAY fuel CS_NW2 {
@@ -1909,13 +1930,25 @@ fn cs_trie_apply(m: u64, out: u64) -> u64 {
 // slot); kind 1: accounts by hashed address.
 fn cs_before(x: u64, y: u64, kind: u64) -> u64 {
     if kind == 2 {
-        let a = cs_se(x);
-        let b = cs_se(y);
-        let r = cs_cmpn(a + S_ADDR, b + S_ADDR, 20);
-        if r != 1 {
-            return r == 0;
+        // by account entry (one per address), then hashed slot
+        let xa = x >> 32;
+        let ya = y >> 32;
+        if xa != ya {
+            return xa < ya;
         }
-        return cs_cmpn(a + S_HS, b + S_HS, 32) == 0;
+        let a = cs_se(x & 4294967295) + S_HS;
+        let b = cs_se(y & 4294967295) + S_HS;
+        let p = bswap(load64(a));
+        let q = bswap(load64(b));
+        if p != q {
+            return p < q;
+        }
+        return cs_cmpn(a, b, 32) == 0;
+    }
+    let p = bswap(load64(cs_ae(x) + A_HK));
+    let q = bswap(load64(cs_ae(y) + A_HK));
+    if p != q {
+        return p < q;
     }
     return cs_cmpn(cs_ae(x) + A_HK, cs_ae(y) + A_HK, 32) == 0;
 }
@@ -1999,7 +2032,7 @@ fn cs_root_calc() -> u64 {
     let i = 0;
     while i < cs_dsn fuel CS_DS {
         let s = cs_dsl[i];
-        cs_shs(cs_se(s));
+        cs_shs(cs_se(s & 4294967295));
         cs_srt[n] = s;
         n = n + 1;
         i = i + 1;
@@ -2008,14 +2041,10 @@ fn cs_root_calc() -> u64 {
     cs_tkind = 2;
     let g = 0;
     while g < n fuel CS_DS {
-        let ge = cs_se(cs_srt[g]);
+        let ai = cs_srt[g] >> 32;
         let h = g + 1;
-        while h < n && cs_eq20(cs_se(cs_srt[h]) + S_ADDR, ge + S_ADDR) == 1 fuel CS_DS {
+        while h < n && (cs_srt[h] >> 32) == ai fuel CS_DS {
             h = h + 1;
-        }
-        let ai = cs_afind(ge + S_ADDR);
-        if ai == CS_NONE {
-            cs_die(CS_E_TRIE);
         }
         let ae = cs_ae(ai);
         if cs_aex(ae) == 1 {
@@ -2023,10 +2052,11 @@ fn cs_root_calc() -> u64 {
             let m = 0;
             let x = g;
             while x < h fuel CS_DS {
-                let se = cs_se(cs_srt[x]);
+                let si = cs_srt[x] & 4294967295;
+                let se = cs_se(si);
                 if load32(se + S_INC) == inc {
                     cs_chk[m] = se + S_HS;
-                    cs_chs[m] = cs_srt[x];
+                    cs_chs[m] = si;
                     m = m + 1;
                 }
                 x = x + 1;
@@ -2085,12 +2115,8 @@ fn cs_commit() -> u64 {
     cs_root_calc();
     let i = 0;
     while i < cs_dsn fuel CS_DS {
-        let se = cs_se(cs_dsl[i]);
-        let ai = cs_afind(se + S_ADDR);
-        if ai == CS_NONE {
-            cs_die(CS_E_TRIE);
-        }
-        let ae = cs_ae(ai);
+        let se = cs_se(cs_dsl[i] & 4294967295);
+        let ae = cs_ae(cs_dsl[i] >> 32);
         let inc = load32(se + S_INC);
         if cs_aex(ae) == 1 && load64(ae + A_INC) == inc && (cs_canary != 1 || i > 0) {
             let k = bufaddr(cs_kb);
@@ -2136,11 +2162,11 @@ fn cs_commit() -> u64 {
     // the block's entries are the committed values now
     i = 0;
     while i < cs_dsn fuel CS_DS {
-        let s = cs_dsl[i];
+        let s = cs_dsl[i] & 4294967295;
         let se = cs_se(s);
         let fl = load32(se + S_FL) & 4294967293;  // ~SF_D
-        let ai = cs_afind(se + S_ADDR);
-        if ai == CS_NONE || load64(cs_ae(ai) + A_INC) != load32(se + S_INC) {
+        let ai = cs_dsl[i] >> 32;
+        if load64(cs_ae(ai) + A_INC) != load32(se + S_INC) {
             fl = 0;                                // a destroyed incarnation's
             cs_stag[s] = 0;
         }
@@ -2181,7 +2207,7 @@ fn cs_abort() -> u64 {
         i = cs_dsn;
     }
     while i < cs_dsn fuel CS_DS {
-        let s = cs_dsl[i];
+        let s = cs_dsl[i] & 4294967295;
         store32(cs_se(s) + S_FL, 0);
         cs_stag[s] = 0;
         i = i + 1;
@@ -2226,12 +2252,8 @@ fn cs_abort_rows() -> u64 {
     }
     i = 0;
     while i < cs_dsn fuel CS_DS {
-        let se = cs_se(cs_dsl[i]);
-        let ai = cs_afind(se + S_ADDR);
-        if ai == CS_NONE {
-            cs_die(CS_E_TRIE);
-        }
-        let ae = cs_ae(ai);
+        let se = cs_se(cs_dsl[i] & 4294967295);
+        let ae = cs_ae(cs_dsl[i] >> 32);
         let inc = load32(se + S_INC);
         cs_zero_n(se + S_VAL, 32);
         if cs_aex(ae) == 1 && load64(ae + A_INC) == inc {
@@ -2253,11 +2275,11 @@ fn cs_abort_rows() -> u64 {
     // the entries hold the committed values: clean again
     i = 0;
     while i < cs_dsn fuel CS_DS {
-        let s = cs_dsl[i];
+        let s = cs_dsl[i] & 4294967295;
         let se = cs_se(s);
-        let ai = cs_afind(se + S_ADDR);
+        let ai = cs_dsl[i] >> 32;
         let fl = load32(se + S_FL) & 4294967293;   // ~SF_D
-        if ai == CS_NONE || load64(cs_ae(ai) + A_INC) != load32(se + S_INC) {
+        if load64(cs_ae(ai) + A_INC) != load32(se + S_INC) {
             fl = 0;
             cs_stag[s] = 0;
         }

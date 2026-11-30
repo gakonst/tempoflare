@@ -23,6 +23,7 @@ var cf_stats: u64;
 var cf_last: [u64; 24];            // the counters at the last stats line
 var cf_tb: [u8; 64];
 var cf_n_commits: u64;
+var cf_t_all: u64;
 
 const ST_FIX = 0;
 var st_fetch: u64;
@@ -72,6 +73,13 @@ var st_kempty: u64;
     }
     put(' ');
     put_num(ps_stat(7));
+    put(' ');
+    put_num(cf_t_root);
+    cf_t_root = 0;
+    put(' ');
+    put_num(cf_t_commit);
+    put(' ');
+    put_num(cf_t_all);
     put(10);
     return 0;
 }
@@ -86,8 +94,27 @@ var cf_lbl: [u8; 8] = "cf blk ";
     return 0;
 }
 
+var cf_t_root: u64;
+var cf_t_commit: u64;
+var cf_t_last: u64;
 @trusted("cf backend: forwards to cf/store.tl") fn cf_commit_now() -> u64 {
+    let t0 = 0;
+    if cf_stats == 1 {
+        t0 = cf_now_us();
+        cs_root_calc();
+        let t1 = cf_now_us();
+        cf_t_root = wadd(cf_t_root, wsub(t1, t0));
+        t0 = t1;
+    }
     cs_commit();
+    if cf_stats == 1 {
+        let t2 = cf_now_us();
+        cf_t_commit = wsub(t2, t0);
+        // the block's whole time since the last commit
+        let all = wsub(t2, cf_t_last);
+        cf_t_last = t2;
+        cf_t_all = all;
+    }
     cf_n_commits = cf_n_commits + 1;
     return cf_stat_line();
 }
@@ -202,6 +229,11 @@ var cf_lbl: [u8; 8] = "cf blk ";
 
 @trusted("cf backend: forwards to cf/store.tl") @span(out32, 32) fn state_root(out32: u64) -> u64 {
     cf_init();
+    if cf_stats == 1 && cs_rooted == 0 {
+        let t0 = cf_now_us();
+        cs_root_calc();
+        cf_t_root = wadd(cf_t_root, wsub(cf_now_us(), t0));
+    }
     cs_state_root(out32);
     return IfRes.Ok;
 }

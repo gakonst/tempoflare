@@ -44,7 +44,7 @@ const PS_KMAX = 255;
 const PS_VMAX = 8388608;         // the largest value (TEMPOFLARE.md: rows up to ~2 MB; code needs more in the sim)
 const PS_ITER = 4294967296;      // bound of a scan of the log (records)
 
-world cf { disk: pg_get, pg_put, pg_del, pg_sync; env: cf_dev_open; }
+world cf { disk: pg_get, pg_put, pg_del, pg_sync; env: cf_dev_open; clock: cf_now_us; }
 
 var ps_mode: u64;
 var ps_fd: u64;
@@ -91,15 +91,33 @@ fn ps_stat_reset() -> u64 {
 }
 
 fn ps_hash(table: u64, k: u64, kl: u64) -> u64 {
-    let h = wmul(wadd(table, 0x9e3779b97f4a7c15), 0xbf58476d1ce4e5b9);
+    let h = wmul(wadd(table, 0x9e3779b97f4a7c15) ^ kl, 0xbf58476d1ce4e5b9);
     let i = 0;
-    while i < kl fuel PS_KMAX {
+    while i + 8 <= kl fuel PS_KMAX {
+        h = wmul(h ^ load64(k + i), 0x94d049bb133111eb);
+        h = h ^ (h >> 29);
+        i = i + 8;
+    }
+    while i < kl fuel 8 {
         h = wmul(h ^ load8(k + i), 0x100000001b3);
         i = i + 1;
     }
     h = h ^ (h >> 31);
     h = wmul(h, 0x94d049bb133111eb);
     return h ^ (h >> 29);
+}
+
+fn ps_cpy(d: u64, s: u64, n: u64) -> u64 {
+    let i = 0;
+    while i + 8 <= n fuel PS_VMAX {
+        store64(d + i, load64(s + i));
+        i = i + 8;
+    }
+    while i < n fuel 8 {
+        store8(d + i, load8(s + i));
+        i = i + 1;
+    }
+    return 0;
 }
 
 // The address of n bytes of the log at off (memory mode, or the write
@@ -131,12 +149,7 @@ fn ps_at(off: u64, n: u64) -> u64 {
 // Copies n bytes of the log at off to dst.
 fn ps_read(dst: u64, off: u64, n: u64) -> u64 {
     if ps_mode == 0 || off >= ps_fend {
-        let p = ps_at(off, n);
-        let i = 0;
-        while i < n fuel PS_VMAX {
-            store8(dst + i, load8(p + i));
-            i = i + 1;
-        }
+        ps_cpy(dst, ps_at(off, n), n);
         return 0;
     }
     // file: the part in the file by pread, the rest from the buffer
@@ -196,17 +209,9 @@ fn ps_append(table: u64, k: u64, kl: u64, v: u64, vl: u64) -> u64 {
     store8(p + 5, kl);
     store8(p + 6, PS_MAGIC);
     store8(p + 7, 0);
-    let i = 0;
-    while i < kl fuel PS_KMAX {
-        store8(p + 8 + i, load8(k + i));
-        i = i + 1;
-    }
-    i = 0;
-    while i < body fuel PS_VMAX {
-        store8(p + 8 + kl + i, load8(v + i));
-        i = i + 1;
-    }
-    i = 8 + kl + body;
+    ps_cpy(p + 8, k, kl);
+    ps_cpy(p + 8 + kl, v, body);
+    let i = 8 + kl + body;
     while i < n fuel 8 {
         store8(p + i, 0);
         i = i + 1;
@@ -218,8 +223,7 @@ fn ps_append(table: u64, k: u64, kl: u64, v: u64, vl: u64) -> u64 {
 
 // The index cell of (table, key): the cell holding it, or the empty cell
 // where it goes.
-fn ps_find(table: u64, k: u64, kl: u64) -> u64 {
-    let h = ps_hash(table, k, kl);
+fn ps_find(table: u64, k: u64, kl: u64, h: u64) -> u64 {
     let fp = h >> 40;
     let i = h & PS_IXM;
     let n = 0;
@@ -230,21 +234,9 @@ fn ps_find(table: u64, k: u64, kl: u64) -> u64 {
         }
         if (c >> 40) == fp {
             let off = ((c & 1099511627775) - 1) * 8;
-            ps_read(bufaddr(ps_hdr), off, 8);
-            let hp = bufaddr(ps_hdr);
-            if load8(hp + 4) == table && load8(hp + 5) == kl {
-                let p = ps_at(off, 8 + kl);
-                let same = 1;
-                let j = 0;
-                while j < kl && same == 1 fuel PS_KMAX {
-                    if load8(p + 8 + j) != load8(k + j) {
-                        same = 0;
-                    }
-                    j = j + 1;
-                }
-                if same == 1 {
-                    return i;
-                }
+            let p = ps_at(off, 8 + kl);
+            if load8(p + 4) == table && load8(p + 5) == kl && ps_eqn(p + 8, k, kl) == 1 {
+                return i;
             }
         }
         i = (i + 1) & PS_IXM;
@@ -254,17 +246,38 @@ fn ps_find(table: u64, k: u64, kl: u64) -> u64 {
     return 0;
 }
 
-fn ps_index(table: u64, k: u64, kl: u64, off: u64) -> u64 {
-    let i = ps_find(table, k, kl);
+fn ps_eqn(a: u64, b: u64, n: u64) -> u64 {
+    let i = 0;
+    while i + 8 <= n fuel PS_KMAX {
+        if load64(a + i) != load64(b + i) {
+            return 0;
+        }
+        i = i + 8;
+    }
+    while i < n fuel 8 {
+        if load8(a + i) != load8(b + i) {
+            return 0;
+        }
+        i = i + 1;
+    }
+    return 1;
+}
+
+// The index cell i (ps_find's answer for hash h) to the record at off.
+fn ps_index_at(i: u64, h: u64, off: u64) -> u64 {
     if ps_ix[i] == 0 {
         ps_used = ps_used + 1;
         if ps_used > PS_IX / 4 * 3 {
             exit(155);
         }
     }
-    let h = ps_hash(table, k, kl);
     ps_ix[i] = ((h >> 40) << 40) | (off / 8 + 1);
     return 0;
+}
+
+fn ps_index(table: u64, k: u64, kl: u64, off: u64) -> u64 {
+    let h = ps_hash(table, k, kl);
+    return ps_index_at(ps_find(table, k, kl, h), h, off);
 }
 
 // The log from scratch: the index of every record before the last commit
@@ -475,6 +488,13 @@ fn cf_dev_open() -> u64 {
 }
 var ps_tmp_path: [u8; 4096];
 
+var ps_ts: [u8; 16];
+// Microseconds on the monotonic clock (the stats lines' timings only).
+fn cf_now_us() -> u64 {
+    syscall6(228, 1, bufaddr(ps_ts), 0, 0, 0, 0);
+    return wadd(wmul(load64(bufaddr(ps_ts)), 1000000), load64(bufaddr(ps_ts) + 8) / 1000);
+}
+
 // ---- the host ABI (TEMPOFLARE.md) ----
 
 // The value of (table, key) into vptr (at most vcap bytes): its length,
@@ -485,7 +505,7 @@ fn pg_get(table: u64, kptr: u64, klen: u64, vptr: u64, vcap: u64) -> u64 {
     if table == 0 || klen > PS_KMAX {
         exit(159);
     }
-    let i = ps_find(table, kptr, klen);
+    let i = ps_find(table, kptr, klen, ps_hash(table, kptr, klen));
     let c = ps_ix[i];
     if c == 0 {
         return 18446744073709551615;
@@ -514,8 +534,10 @@ fn pg_put(table: u64, kptr: u64, klen: u64, vptr: u64, vlen: u64) -> u64 {
     if ps_write_ok() == 0 {
         return 0;
     }
+    let h = ps_hash(table, kptr, klen);
+    let i = ps_find(table, kptr, klen, h);
     let off = ps_append(table, kptr, klen, vptr, vlen);
-    ps_index(table, kptr, klen, off);
+    ps_index_at(i, h, off);
     return 0;
 }
 
@@ -527,12 +549,13 @@ fn pg_del(table: u64, kptr: u64, klen: u64) -> u64 {
     if ps_write_ok() == 0 {
         return 0;
     }
-    let i = ps_find(table, kptr, klen);
+    let h = ps_hash(table, kptr, klen);
+    let i = ps_find(table, kptr, klen, h);
     if ps_ix[i] == 0 {
         return 0;               // never written: nothing to delete
     }
     let off = ps_append(table, kptr, klen, 0, PS_DEL);
-    ps_index(table, kptr, klen, off);
+    ps_index_at(i, h, off);
     return 0;
 }
 
