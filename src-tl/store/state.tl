@@ -48,17 +48,18 @@ const ST_S_SIZE = 152;
 const ST_C_SIZE = 48;     // hash 32, addr, len
 
 const ST_J_REC = 128;     // kind, rec, nonce, exists|wiped<<1, 32, 32, commitment 32
-const ST_J_CAP = 4194304;
-const ST_D_CAP = 4194304;
+// journal and dirty-list entries: 256Ki each in wasm's static memory
+const ST_J_CAP = 4194304 - TL_WASM * (4194304 - 262144);
+const ST_D_CAP = 4194304 - TL_WASM * (4194304 - 262144);
 const ST_CN_CAP = 65536;  // code entries created since the last commit
 const ST_FULL = 0;        // record allocators: slab full
 // The fixed-size mappings' bytes (span globals: a single constant each)
-const ST_J_B = 536870912;     // ST_J_REC * ST_J_CAP
-const ST_D_B = 33554432;      // 8 * ST_D_CAP
+const ST_J_B = ST_J_REC * ST_J_CAP;
+const ST_D_B = 8 * ST_D_CAP;
 const ST_CN_B = 524288;       // 8 * ST_CN_CAP
 const ST_SCNT_B = 524288;     // 8 * 65536
 const ST_Q_B = 1572864;       // 16 * ST_QCAP + 16 * ST_QMAX
-const ST_X_B = 33554432;      // 8 * ST_XCAP
+const ST_X_B = 33554432 - TL_WASM * (33554432 - 2097152);      // 8 * ST_XCAP
 const ST_HB_B = 98304;        // 24 * ST_HB
 
 var st_ready: u64;
@@ -307,17 +308,19 @@ var st_mfn: [u8; 16];      // a memfd's name
         st_fix = 0;
     }
     sr_init();
+    // the defaults: 64Ki accounts, 256Ki slots, 16Ki codes and 64 MiB of
+    // code in wasm's static memory (tl0c/parse.tl TL_WASM)
     if st_cfg_acc == 0 {
-        st_cfg_acc = 4194304;
+        st_cfg_acc = 4194304 - TL_WASM * (4194304 - 65536);
     }
     if st_cfg_slots == 0 {
-        st_cfg_slots = 16777216;
+        st_cfg_slots = 16777216 - TL_WASM * (16777216 - 262144);
     }
     if st_cfg_codes == 0 {
-        st_cfg_codes = 262144;
+        st_cfg_codes = 262144 - TL_WASM * (262144 - 16384);
     }
     if st_cfg_cbytes == 0 {
-        st_cfg_cbytes = 1073741824;
+        st_cfg_cbytes = 1073741824 - TL_WASM * (1073741824 - 67108864);
     }
     if st_cfg_acc > ST_CFG_MAX || st_cfg_slots > ST_CFG_MAX || st_cfg_codes > ST_CFG_MAX || st_cfg_cbytes > ST_CFG_MAX {
         exit(84);
@@ -1177,7 +1180,7 @@ fn st_anew(h: u64) -> u64 {
 }
 
 // The overlay for long-lived forks (TL_NOCOW; st_x_on below).
-const ST_XCAP = 4194304;   // cells (32 MiB, populated after the fork)
+const ST_XCAP = 4194304 - TL_WASM * (4194304 - 262144);   // cells (32 MiB, populated after the fork; 2 MiB in wasm)
 const ST_XMAX = 2097152;   // entries (half full at most)
 var st_nocow: u64;         // TL_NOCOW (import.tl imp_init): 1 unless 0; 2: canary, overlay entries never found
 var st_xmem: u64;

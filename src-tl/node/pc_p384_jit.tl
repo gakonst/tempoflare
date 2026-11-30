@@ -1074,6 +1074,10 @@ fn p384j_layout(base: u64) -> u64 {
 // cpuid leaf 7's ebx (0 when the CPU has no leaf 7), through x86_jit.tl's
 // probe f(leaf, out), which stores eax ebx ecx edx at out.
 fn p384j_cpuid7_ebx() -> u64 {
+    // wasm has no cpuid (and no JIT): no features, the portable path
+    if TL_WASM != 0 {
+        return 0;
+    }
     let p = bufaddr(p384j_cpu);
     let f = xjn_probe_build();
     rt_call2(f, 0, p);

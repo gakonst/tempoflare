@@ -716,6 +716,10 @@ fn xjn_get32(a: u64) -> u64 {
 // words at 0 4).
 @modifies_assumed("x86_jit.tl's CPUID and XGETBV probe pages store only through their arguments (tests/jit_stores)") @trusted("CPUID and XGETBV probes: runs xjn_probe_build's page (k 0) or xjk_xgetbv_build's (k 1) through call2, which writes to the 16-byte arena block xjn_cpu, and reads the u32 at off (at most 12) back") @pre(off <= 12)
 fn xj_probe(k: u64, leaf: u64, off: u64) -> u64 {
+    // wasm has no cpuid (and no JIT): no features, the portable paths
+    if TL_WASM != 0 {
+        return 0;
+    }
     if xjn_cpu == 0 {
         xjn_cpu = arena_alloc(16);
     }

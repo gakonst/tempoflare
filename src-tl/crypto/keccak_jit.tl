@@ -107,6 +107,10 @@ fn kj_build8() -> u64 {
 }
 
 fn keccak_use_jit() -> u64 {
+    // wasm: no generated code, the tl0 path (tl0c/parse.tl TL_WASM)
+    if TL_WASM != 0 {
+        return keccak_use_generic();
+    }
     if k_ready == 0 {
         kj_init();
     }

@@ -58,5 +58,9 @@ fn ei_evm_init() -> u64 {
 // pc_jit.tl's pc_jit_init, or the Zone SPF core's src-tl/spf/pc_nojit.tl
 // (@total) in its place.
 fn ei_jit_init() -> u64 {
+    // wasm: no generated code (the precompiles' tl0 paths, pc_jit_mode 2)
+    if TL_WASM != 0 {
+        pc_jit_mode = 2;
+    }
     return pc_jit_init();
 }

@@ -94,9 +94,9 @@
 // ring (rpc_blocks, rpc_bytes).
 
 const SUMMARY_EVERY = 100;
-const PEND_MAX = 1048576;      // blocks held for a descendant's proof (a catch-up over the
+const PEND_MAX = 1048576 - TL_WASM * (1048576 - 4096);      // (4096 in wasm) blocks held for a descendant's proof (a catch-up over the
                                // devp2p network, which certifies only the tip: about 6 mainnet days)
-const PEND_BYTES = 536870912;  // their blk lines (pages touched as used)
+const PEND_BYTES = 536870912 - TL_WASM * (536870912 - 4194304);  // their blk lines (pages touched as used; 4 MiB in wasm)
 
 var clbl: [u8; 512] = "ok millis shared_gas general_gas extra gas_used gas_limit_max base_fee_missing difficulty nonce ommers_hash wd_root_missing blob_fields parent_hash number gas_limit_delta gas_limit_min base_fee excess_blob timestamp ommers_body tx_root wd_root tx_invalid gas_sum receipts_root bloom state_root sender system_tx subblock_tx genesis genesis_state incentive_gas dkg_outcome beneficiary tx_gas_limit ";
 var ulbl: [u8; 128] = "x u_sender u_state u_exec u_trie u_state_root u_cap ";
@@ -1082,7 +1082,7 @@ fn pipe_end() -> u64 {
 }
 
 // ---- Y: blocks from an RLP chain file ----
-const YF_CAP = 134217728;   // file bytes buffered at a time (a block fits: RAW_CAP)
+const YF_CAP = 134217728 - TL_WASM * (134217728 - 16777216);   // file bytes buffered at a time (a block fits: RAW_CAP; 16 MiB in wasm)
 const YF_LPOP = 134217728;  // bytes of each TL_PARX write log populated at the start
 var yf_buf: [u8; YF_CAP];
 var yf_path: [u8; 4096];    // NUL-terminated path

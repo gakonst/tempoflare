@@ -4,7 +4,8 @@
 
 @deterministic;
 
-const IN_CAP = 268435456;
+// the input line buffer and a raw block: 32 and 8 MiB in wasm (tl0c/parse.tl TL_WASM)
+const IN_CAP = 268435456 - TL_WASM * (268435456 - 33554432);
 var inb: [u8; IN_CAP];
 var in_len: Len;
 var ip: u64;
@@ -17,7 +18,7 @@ var txh: u64;      // arena: expected tx hashes (32 each)
 const MAX_TX = 65536;
 // Raw block buffer (tl0's arena is 16 GiB from selfhost3 9d9e9b8, so the
 // node drivers keep half the input buffer again, as before the 1 GiB squeeze).
-const RAW_CAP = 134217728;
+const RAW_CAP = 134217728 - TL_WASM * (134217728 - 8388608);
 
 @halts("unreviewed") fn vec_read(off: u64) -> u64 {
     if off > IN_CAP {

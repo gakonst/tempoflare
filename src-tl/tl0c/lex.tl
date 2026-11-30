@@ -264,7 +264,9 @@ var lim_tail: [u8; 32] = " than tl0c holds\n";
 
 // ---- symbols ----
 
-// Byte i of the source (which 0), of kw_text (which 1) or of en_nbuf (2).
+// Byte i of the source (which 0), of kw_text (which 1), of en_nbuf (2) or
+// of w_tname (3).
+var w_tname: [u8; 8] = "TL_WASM";
 @total fn lx_byte(which: u64, i: u64) -> u64 {
     if which == 0 {
         if i >= MAX_SRC {
@@ -277,6 +279,12 @@ var lim_tail: [u8; 32] = " than tl0c holds\n";
             fail_at(1, 0);
         }
         return en_nbuf[i];          // a name tl0c/enum.tl spells (E.V)
+    }
+    if which == 3 {
+        if i >= 8 {
+            fail_at(1, 0);
+        }
+        return w_tname[i];          // TL_WASM (tl0c/wasm.tl w_target_const)
     }
     if i >= 512 {
         fail_at(1, 0);

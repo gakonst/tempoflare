@@ -23,11 +23,13 @@
 // and a decoded string (no longer than its raw bytes) at most JS_SMAX. The
 // guards that say so in the code never fire on any input.
 
-const JS_CAP = 268435456;     // input bytes (mmap'd), and decoded-string scratch
+// input bytes (mmap'd), and decoded-string scratch; 64 MiB in wasm's
+// static memory (tl0c/parse.tl TL_WASM)
+const JS_CAP = 268435456 - TL_WASM * (268435456 - 67108864);
 const JS_STEPS = 268435457;
 const JS_DEPTH = 512;
 const JS_PMAX = 268435472;    // JS_CAP + 16: offsets a lookahead may form
-const JS_SMAX = 268435452;    // JS_CAP - 4: longest decoded string
+const JS_SMAX = JS_CAP - 4;   // longest decoded string
 
 enum JsTok {
     Eof,
@@ -964,9 +966,10 @@ enum JNode {
 }
 
 const J_STEPS = 268435456;       // fuel for loops over the input
-const J_NODE_CAP = 16777216;     // nodes
-const J_STACK_CAP = 16777216;    // child ids pending in open containers
-const J_STK_BYTES = 134217728;   // J_STACK_CAP * 8
+// nodes and child ids pending in open containers: 4M each in wasm
+const J_NODE_CAP = 16777216 - TL_WASM * (16777216 - 4194304);
+const J_STACK_CAP = 16777216 - TL_WASM * (16777216 - 4194304);
+const J_STK_BYTES = J_STACK_CAP * 8;
 const J_DEPTH = 512;
 const J_NAMES = 256;
 

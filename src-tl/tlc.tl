@@ -3135,6 +3135,66 @@ fn tlc_lay_entry(n: u64) -> u64 {
     return 1;
 }
 
+// tlc build0 wasm / wasm-tf (tl0c/wasm.tl): 1 for "wasm", 2 for
+// "wasm-tf", else 0.
+fn tlc_wasm_arg(a: u64) -> u64 {
+    if load8(a) != 'w' || load8(a + 1) != 'a' || load8(a + 2) != 's' || load8(a + 3) != 'm' {
+        return 0;
+    }
+    if load8(a + 4) == 0 {
+        return 1;
+    }
+    if load8(a + 4) == '-' && load8(a + 5) == 't' && load8(a + 6) == 'f' && load8(a + 7) == 0 {
+        return 2;
+    }
+    return 0;
+}
+
+// The wasm backend's sizes from the environment: TL_WASM_MEM (the
+// memory, MiB) and TL_WASM_ARENA (the default arena, MiB), 1..4096.
+var tlc_wenv_s: [u8; 32] = "TL_WASM_MEM=\0TL_WASM_ARENA=\0";
+var tlc_wenv_m: [u8; 64] = "tlc build0: TL_WASM_MEM and TL_WASM_ARENA take 1..4096 (MiB)\n";
+
+fn tlc_wenv_pre(n: u64, o: u64, l: u64) -> u64 {
+    if l > n || l > 16 || o > 16 {
+        return 0;
+    }
+    let i = 0;
+    while i < l fuel 16 {
+        if tlc_env_e[i] != tlc_wenv_s[o + i] {
+            return 0;
+        }
+        i = i + 1;
+    }
+    return 1;
+}
+
+fn tlc_wenv_entry(n: u64) -> u64 {
+    let k = 0;
+    let l = 0;
+    if tlc_wenv_pre(n, 0, 12) {
+        k = 1;
+        l = 12;
+    } else if tlc_wenv_pre(n, 13, 14) {
+        k = 2;
+        l = 14;
+    }
+    if k == 0 {
+        return 0;
+    }
+    let v = tlc_lay_val(n, l);
+    if v == U64_ALL || v == 0 || v > 4096 {
+        write(2, tlc_wenv_m, 0, 61);
+        rt_fatal(2);
+    }
+    if k == 1 {
+        w_mem_mb = v;
+    } else {
+        w_arena_mb = v;
+    }
+    return 1;
+}
+
 fn tlc_env_layout() -> u64 {
     let fd = sys_open(bufaddr(tlc_env_p), 0, 0);
     if slt(fd, 0) == 1 {
@@ -3152,7 +3212,9 @@ fn tlc_env_layout() -> u64 {
         while i < r fuel 4096 {
             let c = tlc_env_b[i];
             if c == 0 {
-                tlc_lay_entry(n);
+                if tlc_lay_entry(n) == 0 {
+                    tlc_wenv_entry(n);
+                }
                 n = 0;
             } else {
                 if n < 64 {
@@ -3181,6 +3243,13 @@ fn main() -> u64 {
     }
     if tlc_is(cmd, TS_C_BUILD0) && argc() == 2 {
         return tl0c_main();
+    }
+    if tlc_is(cmd, TS_C_BUILD0) && argc() == 3 && tlc_wasm_arg(sys_argv(2)) != 0 {
+        let wk = tlc_wasm_arg(sys_argv(2));
+        if wk == 0 {
+            return 2;
+        }
+        return tl0c_wasm(wk - 1);
     }
     if tlc_is(cmd, TS_C_BUILD0) && argc() == 3 && tlc_syms_arg(sys_argv(2)) {
         return tl0c_syms();

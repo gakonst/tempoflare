@@ -42,3 +42,5 @@ tl0c/compile.tl
 lin.tl
 aara.tl
 tlc.tl
+wasm/mod.tl
+tl0c/wasm.tl

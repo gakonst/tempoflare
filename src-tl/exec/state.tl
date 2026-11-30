@@ -18,7 +18,8 @@ const SX_MAXT = 2097152;    // 120M gas of warm TSTOREs (100 each) fits
 const SX_TMASK = 4194303;
 const SX_TE = 80;           // transient entry: acct, key, val, hslot
 const SX_JMAX = 4194304;
-const SX_HEAP = 1073741824; // state heap: code bytes (touched on use); a 30M-gas tx loads at most
+// 256 MiB in wasm's static memory (tl0c/parse.tl TL_WASM)
+const SX_HEAP = 1073741824 - TL_WASM * (1073741824 - 268435456); // state heap: code bytes (touched on use); a 30M-gas tx loads at most
                             // 30M / 2400 accounts of 24576 bytes (307 MB) on top of tp_cache_bound's half
 const SX_K1 = 0x9E3779B97F4A7C15;
 const SX_K2 = 0xC2B2AE3D27D4EB4F;
@@ -64,7 +65,7 @@ var sx_gone: [u8; SX_MAXA];   // deleted by sx_tx_end and not yet written back (
 @range(140737488355328) var sx_thash: u64;
 @range(2097152) var sx_tn: u64;
 @range(140737488355328) var sx_heap: u64;
-@range(1073741824) var sx_htop: u64;
+@range(SX_HEAP) var sx_htop: u64;
 @range(140737488355328) var sx_zero: u64;
 var jr_k: [u8; SX_JMAX];
 var jr_a: [u64; SX_JMAX];

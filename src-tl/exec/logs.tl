@@ -34,9 +34,10 @@
 @deterministic;
 
 const LG_MAX = 1048576;       // logs per transaction
-const LG_HEAP = 1073741824;   // record bytes (mmap'd, touched on use)
-const LG_HEAPW = 134217728;   // LG_HEAP / 8 words
-const LG_RTOP = 1073741800;   // LG_HEAP - 24: past it no record header fits
+// record bytes (mmap'd, touched on use); 64 MiB in wasm's static memory
+const LG_HEAP = 1073741824 - TL_WASM * (1073741824 - 67108864);
+const LG_HEAPW = LG_HEAP / 8;  // words
+const LG_RTOP = LG_HEAP - 24;  // past it no record header fits
 const LG_KEEP = 0xffffffffffffffff;   // jpos of an lg_append log
 
 var lg_ready: u64;
