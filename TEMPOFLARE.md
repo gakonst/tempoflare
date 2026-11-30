@@ -113,6 +113,77 @@ earlier `FETCH`), 3 `BLOB` (the bytes of an earlier `BLOB_GET`), 4 `RPC`
 1 `FETCH(url NUL body)`, 2 `BLOB_PUT(key NUL bytes)`, 3 `BLOB_GET(key)`,
 4 `REPLY(bytes)`, 5 `ALARM(u64 ns)`.
 
+### The ABI in detail (host branch)
+
+Everything below refines the tables above without changing them; the
+`src-tl/cf/abi.tl` constants and `host/worker.js` constants are the same
+numbers, and `tests/cf/run.sh` checks that they are.
+
+- **Byte order.** Every u32 and u64 inside an event or action is
+  little-endian (wasm's own order).
+- **Limits.** `TF_IN_CAP` = 4,194,304 bytes (one event), `TF_OUT_CAP` =
+  4,194,304 bytes (one step's actions), `TF_TABLES` = 16 (a table id is
+  0..15), `TF_KEY_CAP` = 1,024 bytes, `TF_VAL_CAP` = 1,048,576 bytes (DO
+  SQLite takes 2 MB a row), `TF_URL_CAP` = 2,048 bytes. The host checks each
+  one and a breach traps the step (rolled back, see below).
+- **Event payloads** (the `len` bytes at `tf_in()`):
+  - 1 `TICK`: 8 bytes, the host's clock in ns when the alarm ran.
+  - 2 `FETCHED`: `[u32 status][u32 ulen][url][body]`. status is the HTTP
+    status, 0 for a network error or timeout, 1 when the body is over
+    `TF_IN_CAP` (body empty). The url is the one of the `FETCH` it answers,
+    byte for byte, so the core can match it.
+  - 3 `BLOB`: `[u32 found][u32 klen][key][bytes]`: found 1 present, 0
+    absent, 2 over `TF_IN_CAP` (bytes empty).
+  - 4 `RPC`: one JSON-RPC request body, as the client sent it.
+- **Actions.** Records `[u32 kind][u32 len][bytes]`, packed with no padding,
+  `tf_step` returns their total length (at most `TF_OUT_CAP`). `FETCH`'s
+  bytes are `url NUL body`: an empty body is a GET, any other a POST with
+  content-type application/json. `ALARM` is 8 bytes, an absolute time in ns
+  on `now()`'s clock; the last `ALARM` of a step wins (a DO has one alarm).
+  `REPLY` answers the `RPC` event of the same step; a step with no `RPC`
+  event ignores it, and an `RPC` step with no `REPLY` gets HTTP 500.
+- **pg_get** copies min(len, vcap) bytes and returns the full length, so a
+  caller sees a short buffer as `ret > vcap`.
+- **Transactions.** The host runs each `tf_step` inside
+  `ctx.storage.transactionSync`. `pg_sync` is the commit point: after it the
+  step may not write (`pg_put`/`pg_del` after `pg_sync` trap). A step that
+  wrote and returned without `pg_sync`, trapped, called `halt`, broke a
+  limit or returned an action length over `TF_OUT_CAP` is rolled back: none
+  of its writes land and **none of its actions run**. Actions run only after
+  the transaction committed, in record order.
+- **Actions are at most once.** An isolate can be evicted after a commit and
+  before or during its actions, so a `FETCH`, `BLOB_PUT` or `ALARM` may
+  never happen. The core keeps what it is waiting for in its pages and
+  re-issues it on `TICK`; the host keeps an alarm armed (it re-arms
+  `TF_ALARM_FLOOR_MS` = 1,000 ms ahead when a step leaves none), so a TICK
+  always comes. `FETCHED` and `BLOB` events can therefore arrive twice (a
+  re-issued fetch whose first answer also lands), in any order, or never; the
+  core must make each one idempotent. The host never retries a step, never
+  merges events and runs one step at a time.
+- **R2 is eventually visible to the core.** A `BLOB_GET` right after a
+  `BLOB_PUT` of the same key may answer found 0 (R2 is strongly consistent
+  today, but the sim models a lag so the core never relies on it).
+- **The diff log is the host's.** Every committed step that wrote also
+  appends one diff record to the DO's `tf_outbox` table in the same
+  transaction; the host ships it to R2 as `diff/<seq, 16 hex digits>` and
+  deletes it from the outbox once R2 acknowledged it (an outbox, so an
+  eviction delays a diff but never loses one). A diff is `TFD1`, u64 seq,
+  then per write `[u8 op: 1 put, 2 del][u32 table][u32 klen][key][u32
+  vlen][val]` (vlen 0 and no val for a delete). A Replica DO applies them in
+  seq order on top of the snapshot `snap/<seq>` named by `snap/latest`.
+- **Immutable reads at the edge.** The edge answers a JSON-RPC request from
+  R2 key `rpc/<method>/<params as JSON.stringify>` when it exists, without
+  waking a DO; the core writes those keys with `BLOB_PUT` for what can never
+  change (a finalized block by number, a receipt by hash). `GET /blob/<key>`
+  serves any R2 object with an immutable cache header.
+- **Config.** `tf_init` gets the bytes of the `TF_CONFIG` variable
+  (`key=value` lines) at `tf_in()`; it returns 0, or the host halts.
+  A replica runs the same module with `role=replica`; its `pg_put` and
+  `pg_del` trap.
+- **The module.** Workers refuse to compile wasm from bytes at run time, so
+  worker.js imports the core as `./core.wasm` (a CompiledWasm module rule):
+  the only imports are `cloudflare:workers` and the core itself.
+
 ## Status
 
 See "What is real" below, updated as each piece lands with the command that
