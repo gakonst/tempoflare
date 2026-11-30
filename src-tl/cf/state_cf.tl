@@ -23,6 +23,7 @@ var cf_stats: u64;
 var cf_last: [u64; 24];            // the counters at the last stats line
 var cf_tb: [u8; 64];
 var cf_n_commits: u64;
+var cf_diffs: u64;                 // 1: each commit's diff to the TL_CF_DIFF file
 var cf_t_all: u64;
 
 const ST_FIX = 0;
@@ -40,8 +41,11 @@ var st_kempty: u64;
         return 0;
     }
     cf_ready = 1;
-    cf_stats = cf_dev_open();
+    let o = cf_dev_open();
+    cf_stats = o & 1;
+    cf_diffs = o >> 1;
     cs_open();
+    cs_diff_on = cf_diffs;
     if_par_veto = 1;
     return 0;
 }
@@ -106,7 +110,14 @@ var cf_t_last: u64;
         cf_t_root = wadd(cf_t_root, wsub(t1, t0));
         t0 = t1;
     }
+    if cf_gen == 1 {
+        cs_diff_on = 0;             // genesis chunks: the replicas start from a snapshot
+    }
     cs_commit();
+    cs_diff_on = cf_diffs;
+    if cf_diffs == 1 && cf_gen == 0 {
+        cf_diff_out(bufaddr(cs_diff), cs_diff_n);
+    }
     if cf_stats == 1 {
         let t2 = cf_now_us();
         cf_t_commit = wsub(t2, t0);
@@ -122,8 +133,8 @@ var cf_t_last: u64;
 // the genesis block, if open, committed
 @trusted("cf backend: forwards to cf/store.tl") fn cf_gen_close() -> u64 {
     if cf_gen == 1 {
-        cf_gen = 0;
         cf_commit_now();
+        cf_gen = 0;
     }
     return 0;
 }

@@ -44,7 +44,7 @@ const PS_KMAX = 255;
 const PS_VMAX = 8388608;         // the largest value (TEMPOFLARE.md: rows up to ~2 MB; code needs more in the sim)
 const PS_ITER = 4294967296;      // bound of a scan of the log (records)
 
-world cf { disk: pg_get, pg_put, pg_del, pg_sync, cf_file_open, cf_file_read, cf_file_close; env: cf_dev_open; clock: cf_now_us; }
+world cf { disk: pg_get, pg_put, pg_del, pg_sync, cf_file_open, cf_file_read, cf_file_close, cf_diff_out; env: cf_dev_open; clock: cf_now_us; }
 
 var ps_mode: u64;
 var ps_fd: u64;
@@ -432,6 +432,10 @@ var ps_env: [u8; 65536];
 var ps_envp: [u8; 24] = "/proc/self/environ";
 var ps_k1: [u8; 16] = "TL_CF_DEV=";
 var ps_k2: [u8; 16] = "TL_CF_STATS=1";
+var ps_k3: [u8; 16] = "TL_CF_DIFF=";
+var ps_dpath: [u8; 4096];
+var ps_dfd: u64;
+var ps_dw: [u8; 16];
 fn ps_env_has(i: u64, k: u64, kl: u64) -> u64 {
     let j = 0;
     while j < kl fuel 16 {
@@ -469,7 +473,21 @@ fn cf_dev_open() -> u64 {
             mode = 1;
         }
         if ps_env_has(i, bufaddr(ps_k2), 13) == 1 {
-            stats = 1;
+            stats = stats | 1;
+        }
+        if ps_env_has(i, bufaddr(ps_k3), 11) == 1 {
+            let j = 0;
+            while i + 11 + j < n && ps_env[i + 11 + j] != 0 && j < 4095 fuel 4095 {
+                ps_dpath[j] = ps_env[i + 11 + j];
+                j = j + 1;
+            }
+            ps_dpath[j] = 0;
+            let fd = syscall6(2, bufaddr(ps_dpath), 577, 420, 0, 0, 0);
+            if slt(fd, 0) == 1 {
+                exit(158);
+            }
+            ps_dfd = fd;
+            stats = stats | 2;
         }
         // the next variable
         while i < n && ps_env[i] != 0 fuel 65536 {
@@ -506,6 +524,22 @@ fn cf_file_read(fd: u64, p: u64, n: u64, off: u64) -> u64 {
 }
 fn cf_file_close(fd: u64) -> u64 {
     return syscall6(3, fd, 0, 0, 0, 0, 0);
+}
+
+// A block's diff appended to the TL_CF_DIFF file: its length (u64), its
+// bytes (the Chain DO's BLOB_PUT of diff/<number> on Cloudflare).
+fn cf_diff_out(p: u64, n: u64) -> u64 {
+    store64(bufaddr(ps_dw), n);
+    let w = syscall6(1, ps_dfd, bufaddr(ps_dw), 8, 0, 0, 0);
+    let k = 0;
+    while k < n fuel 1048576 {
+        let r = syscall6(1, ps_dfd, p + k, n - k, 0, 0, 0);
+        if slt(r, 1) == 1 {
+            exit(152);
+        }
+        k = k + r;
+    }
+    return w;
 }
 
 // ---- the host ABI (TEMPOFLARE.md) ----

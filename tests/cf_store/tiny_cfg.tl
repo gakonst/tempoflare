@@ -24,3 +24,4 @@ const CS_JRB = 262144;
 const CS_DA = 64;
 const CS_DS = 256;
 const CS_LLN = 768;
+const CS_DFB = 1048576;          // the block diff's buffer

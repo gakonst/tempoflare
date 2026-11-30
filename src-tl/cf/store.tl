@@ -63,6 +63,7 @@ const A_SR = 160;
 const A_INC = 192;
 const A_NS = 200;
 const A_FL = 208;
+const A_INC0 = 216;            // the incarnation as committed (a diff's wipe bit)
 const A_REC = 152;
 const AF_V = 1;
 const AF_E = 2;
@@ -544,12 +545,14 @@ fn cs_aget(addr: u64) -> u64 {
         cs_zero_n(e + A_NONCE, A_REC);
         cs_cp32(e + A_CH, bufaddr(cs_kempty));
         cs_cp32(e + A_SR, bufaddr(cs_eroot));
+        store64(e + A_INC0, 0);
         store64(e + A_FL, AF_V | AF_R);
         return i;
     }
     if r != A_REC {
         cs_die(CS_E_DEV);
     }
+    store64(e + A_INC0, load64(e + A_INC));
     store64(e + A_FL, AF_V | AF_E | AF_R);
     return i;
 }
@@ -1023,6 +1026,9 @@ fn cs_set_code(addr: u64, code: u64, n: u64) -> u64 {
             pg_put(CS_TC, h, 32, code, n);
             cs_inc_st(15, n);
             cs_cput_cache(h, code, n);
+        }
+        if cs_diff_on == 1 {
+            cs_bcode_add(h);
         }
     }
     let hh = bufaddr(cs_tb) + 320;
@@ -2163,6 +2169,9 @@ fn cs_commit() -> u64 {
         cs_inc_st(12, 1);
         i = i + 1;
     }
+    if cs_diff_on == 1 {
+        cs_diff_build();
+    }
     let k = bufaddr(cs_kb);
     store32(k, 1684104552);    // "head"
     let v = bufaddr(cs_tb);
@@ -2194,12 +2203,14 @@ fn cs_commit() -> u64 {
     i = 0;
     while i < cs_dan fuel CS_DA {
         let ae = cs_ae(cs_dal[i]);
+        store64(ae + A_INC0, load64(ae + A_INC));
         store64(ae + A_FL, load64(ae + A_FL) & (18446744073709551615 ^ (AF_D | AF_S)));
         i = i + 1;
     }
     cs_dan = 0;
     cs_dsn = 0;
     cs_jn = 0;
+    cs_bcn = 0;
     cs_cp32(bufaddr(cs_head_root), bufaddr(cs_root));
     cs_head_num = cs_num;
     cs_inc_c = cs_inc;
@@ -2217,6 +2228,7 @@ fn cs_commit() -> u64 {
 // store halts).
 fn cs_abort() -> u64 {
     cs_init();
+    cs_bcn = 0;
     if cs_taint == 1 && cs_canary != 5 {
         return cs_abort_rows();
     }
@@ -2265,6 +2277,7 @@ fn cs_abort_rows() -> u64 {
             }
             fl = fl | AF_E;
         }
+        store64(e + A_INC0, load64(e + A_INC));
         store64(e + A_FL, fl);
         i = i + 1;
     }
@@ -2370,4 +2383,210 @@ fn cs_has_storage(addr: u64) -> u64 {
         return 0;
     }
     return load64(e + A_NS) > 0;
+}
+
+// ---- the per-block state diff (TLDIFF01) ----
+// What the Chain DO writes to R2 after each commit for the replicas
+// (TEMPOFLARE.md, "The state diff"): little-endian u64 words,
+//   header (CS_DH bytes): "TLDIFF01", number, parent root (32), root (32),
+//     accounts, slots, codes
+//   per account the block wrote: address (32, zero padded), flags (bit 0
+//     exists, bit 1 wiped: its storage is gone, a new incarnation),
+//     nonce, balance (32), code hash (32), TIP-1108 commitment (32)
+//   per slot the block wrote, after the accounts: address (32), slot (32),
+//     value (32; zero deletes)
+//   per code the block created: hash (32), length, bytes padded to 8
+//   trailer: "TLDIFFEN", the bytes before it
+// A replica applies it with cs_diff_apply over the parent's state (the
+// accounts first, so a wiped account's slots land in its new storage) and
+// checks the root; the slots carry their preimages, since the replica's
+// caches, like the writer's, are keyed by address and slot.
+
+const CS_DH = 104;
+const CS_DACC = 144;
+const CS_DSLOT = 96;
+const CS_BCN = 256;                // codes one block may create (for its diff)
+const CS_E_DIFF = 183;             // a diff larger than CS_DFB
+
+var cs_diff_on: u64;
+var cs_diff: [u8; CS_DFB];
+var cs_diff_n: u64;
+var cs_bcode: [u8; 8192];          // CS_BCN * 32: the block's new code hashes
+@capacity(CS_BCN, drop) var cs_bcn: u64;
+
+fn cs_bcode_add(h: u64) -> u64 {
+    if cs_bcn < CS_BCN {
+        cs_cp32(bufaddr(cs_bcode) + 32 * cs_bcn, h);
+        cs_bcn = cs_bcn + 1;
+        return 0;
+    }
+    cs_die(CS_E_DIFF);
+    return 0;
+}
+
+fn cs_dput(n: u64) -> u64 {
+    if cs_diff_n + n > CS_DFB {
+        cs_die(CS_E_DIFF);
+    }
+    let p = bufaddr(cs_diff) + cs_diff_n;
+    cs_diff_n = cs_diff_n + n;
+    return p;
+}
+
+fn cs_dmagic(p: u64, last: u64) -> u64 {
+    // "TLDIFF01" / "TLDIFFEN"
+    store64(p, 0x3130464649444c54);
+    if last == 1 {
+        store64(p, 0x4e45464649444c54);
+    }
+    return 0;
+}
+
+// The open block's diff into cs_diff (cs_diff_n bytes); its root computed.
+fn cs_diff_build() -> u64 {
+    cs_root_calc();
+    cs_diff_n = 0;
+    let h = cs_dput(CS_DH);
+    cs_dmagic(h, 0);
+    store64(h + 8, cs_num);
+    cs_cp32(h + 16, bufaddr(cs_head_root));
+    cs_cp32(h + 48, bufaddr(cs_root));
+    let na = 0;
+    let i = 0;
+    while i < cs_dan fuel CS_DA {
+        let e = cs_ae(cs_dal[i]);
+        let p = cs_dput(CS_DACC);
+        cs_zero_n(p, 32);
+        cs_cpy(p, e + A_ADDR, 20);
+        let fl = 0;
+        if cs_aex(e) == 1 {
+            fl = 1;
+        }
+        if load64(e + A_INC) != load64(e + A_INC0) {
+            fl = fl | 2;
+        }
+        store64(p + 32, fl);
+        store64(p + 40, load64(e + A_NONCE));
+        cs_cp32(p + 48, e + A_BAL);
+        cs_cp32(p + 80, e + A_CH);
+        cs_cp32(p + 112, e + A_CC);
+        na = na + 1;
+        i = i + 1;
+    }
+    let ns = 0;
+    i = 0;
+    while i < cs_dsn fuel CS_DS {
+        let se = cs_se(cs_dsl[i] & 4294967295);
+        let ae = cs_ae(cs_dsl[i] >> 32);
+        if cs_aex(ae) == 1 && load64(ae + A_INC) == load32(se + S_INC) {
+            let p = cs_dput(CS_DSLOT);
+            cs_zero_n(p, 32);
+            cs_cpy(p, se + S_ADDR, 20);
+            cs_cp32(p + 32, se + S_SLOT);
+            cs_cp32(p + 64, se + S_VAL);
+            ns = ns + 1;
+        }
+        i = i + 1;
+    }
+    let nc = 0;
+    i = 0;
+    while i < cs_bcn fuel CS_BCN {
+        let hc = bufaddr(cs_bcode) + 32 * i;
+        let c = cs_code(hc);
+        if c == 0 {
+            cs_die(CS_E_DIFF);
+        }
+        let n = cs_code_len;
+        let p = cs_dput(40);
+        cs_cp32(p, hc);
+        store64(p + 32, n);
+        let q = cs_dput((n + 7) / 8 * 8);
+        cs_cpy(q, c, n);
+        cs_zero_n(q + n, (n + 7) / 8 * 8 - n);
+        nc = nc + 1;
+        i = i + 1;
+    }
+    h = bufaddr(cs_diff);
+    store64(h + 80, na);
+    store64(h + 88, ns);
+    store64(h + 96, nc);
+    let end = cs_diff_n;
+    let tr = cs_dput(16);
+    cs_dmagic(tr, 1);
+    store64(tr + 8, end);
+    return cs_diff_n;
+}
+
+// A diff (n bytes at p) applied as the next block and committed: 0, or 1
+// for a malformed diff, 2 when its parent is not the head, 3 when the root
+// it reaches is not the diff's.
+fn cs_diff_apply(p: u64, n: u64) -> u64 {
+    cs_init();
+    if n < CS_DH + 16 || load64(p) != 0x3130464649444c54 {
+        return 1;
+    }
+    let na = load64(p + 80);
+    let ns = load64(p + 88);
+    let nc = load64(p + 96);
+    if cs_eq32(p + 16, bufaddr(cs_head_root)) == 0 {
+        return 2;
+    }
+    cs_begin(load64(p + 8));
+    let o = CS_DH;
+    let i = 0;
+    while i < na fuel CS_DA {
+        if o + CS_DACC > n {
+            return 1;
+        }
+        let q = p + o;
+        let fl = load64(q + 32);
+        if (fl & 2) != 0 || (fl & 1) == 0 {
+            cs_destroy(q);
+        }
+        if (fl & 1) == 1 {
+            cs_set_account(q, load64(q + 40), q + 48, q + 80);
+            cs_set_cc(q, q + 112);
+        }
+        o = o + CS_DACC;
+        i = i + 1;
+    }
+    i = 0;
+    while i < ns fuel CS_DS {
+        if o + CS_DSLOT > n {
+            return 1;
+        }
+        let q = p + o;
+        cs_sstore(q, q + 32, q + 64);
+        o = o + CS_DSLOT;
+        i = i + 1;
+    }
+    i = 0;
+    let hc = bufaddr(cs_tb) + 256;
+    while i < nc fuel CS_BCN {
+        if o + 40 > n {
+            return 1;
+        }
+        let q = p + o;
+        let cl = load64(q + 32);
+        if cl > CS_CBIG || o + 40 + cl > n {
+            return 1;
+        }
+        st_keccak256(q + 40, cl, hc);
+        if cs_eq32(hc, q) == 0 {
+            return 1;
+        }
+        cs_put_code(q + 40, cl, hc);
+        o = o + 40 + (cl + 7) / 8 * 8;
+        i = i + 1;
+    }
+    if o + 16 != n || load64(p + o) != 0x4e45464649444c54 {
+        return 1;
+    }
+    cs_root_calc();
+    if cs_eq32(bufaddr(cs_root), p + 48) == 0 {
+        cs_abort();
+        return 3;
+    }
+    cs_commit();
+    return 0;
 }

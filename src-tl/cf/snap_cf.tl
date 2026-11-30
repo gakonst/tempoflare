@@ -106,6 +106,8 @@ var cfs_w: [u8; 112] = "snapshot_load accounts slots codes bytes us chunks snaps
         flush();
         return 1;
     }
+    let don = cs_diff_on;
+    cs_diff_on = 0;                 // the import's chunks are no blocks for the replicas
     cfi_begin();
     let off = 0;
     let it = 0;
@@ -122,6 +124,7 @@ var cfs_w: [u8; 112] = "snapshot_load accounts slots codes bytes us chunks snaps
     }
     cf_file_close(fd);
     let bad = cfi_end();
+    cs_diff_on = don;
     let h = bufaddr(cfi_hdr);
     let ok = 0;
     if bad == 0 && load64(h + 8) == imp_chain {

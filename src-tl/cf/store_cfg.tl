@@ -37,3 +37,4 @@ const CS_JRB = 8388608;          // journal bytes (one block's undo records)
 const CS_DA = 16384;             // accounts one block may write (dirty list)
 const CS_DS = 65536;             // slots one block may write
 const CS_LLN = 131328;           // 2 * (CS_DS + 128): the trie build's leaf list
+const CS_DFB = 4194304;          // the block diff's buffer (cf/store.tl TLDIFF01)
