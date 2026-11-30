@@ -2021,6 +2021,10 @@ fn bj_prot(prot: u64) -> u64 {
 // cpuid leaf 7's ebx (0 when the CPU has no leaf 7), through a probe
 // written at the page start: f(leaf, out) stores eax ebx ecx edx at out.
 fn bj_cpuid7_ebx() -> u64 {
+    // wasm has no cpuid (and no JIT): no features, the portable path
+    if TL_WASM != 0 {
+        return 0;
+    }
     let p = bufaddr(bj_cpu);
     bj_pos = 0;
     // push rbx; mov eax, edi; xor ecx, ecx; cpuid; mov [rsi], eax;

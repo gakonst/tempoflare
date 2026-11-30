@@ -9,7 +9,9 @@
 #   STUB=1     build against tests/evm/stub_evm.tl (loader test; automatic when
 #              src-tl/exec/evm.tl is absent)
 #   PREBUILT=path  use this statetest binary instead of building one
-#   JOBS=3     parallel files; TIMEOUT=20 seconds per file
+#   JOBS=3     parallel files; TIMEOUT=20 seconds per file (60 with WASM=1)
+#   WASM=1     build the statetest for wasm (TL_TARGET=wasm, a 1 GiB arena)
+#              and run it under node (tests/wasm/run.mjs)
 #   OUT=dir    keeps per-file outputs (default a fresh mktemp dir); every case
 #              line lands in $OUT/cases.txt
 # A file that times out or crashes counts all of its cases as failing.
@@ -19,7 +21,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 FORK=${FORK:-Cancun}
 JOBS=${JOBS:-3}
-TIMEOUT=${TIMEOUT:-20}
+WASM=${WASM:-0}
+if [ "$WASM" = 1 ]; then TIMEOUT=${TIMEOUT:-60}; else TIMEOUT=${TIMEOUT:-20}; fi
 EVMTESTS=${EVMTESTS:-$HOME/.cache/tl-exec/evmtests}
 FIXTURES_URL=https://github.com/ethereum/tests/raw/develop/fixtures_general_state_tests.tgz
 FIXTURES_SHA256=82bc3cb1c23f48b2b8a2b3d9cb5d9b96ddf6c31683f75368173bee3b25a24274
@@ -39,6 +42,10 @@ if [ -n "${PREBUILT:-}" ]; then
 elif [ "${STUB:-0}" = 1 ] || [ ! -f $x/evm.tl ]; then
     echo "note: building against tests/evm/stub_evm.tl (every tx rejected)"
     b0 "$BIN" src-tl/rt.tl $x/span.tl $x/abi.tl $x/word.tl tests/evm/stub_evm.tl src-tl/lib/json.tl $x/statetest.tl $x/drivers/statetest.tl
+elif [ "$WASM" = 1 ]; then
+    TL_TARGET=wasm TL_WASM_ARENA=${TL_WASM_ARENA:-1024} b0 "$BIN.wasm" $(tests/evm/files.sh $x/drivers/statetest.tl)
+    printf '#!/bin/sh\nexec node %s/tests/wasm/run.mjs %s "$@"\n' "$root" "$BIN.wasm" > "$BIN"
+    chmod +x "$BIN"
 else
     b0 "$BIN" $(tests/evm/files.sh $x/drivers/statetest.tl)
 fi

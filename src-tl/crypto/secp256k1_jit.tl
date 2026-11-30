@@ -1652,7 +1652,13 @@ fn kj_have_adx() -> u64 {
 }
 
 // cpuid(leaf) into the 16 bytes at buf (eax, ebx, ecx, edx).
-@modifies_assumed("x86_jit.tl's CPUID and XGETBV probe pages store only through their arguments (tests/jit_stores)") @trusted("CPUID probe: f is x86_jit.tl's probe page (xjn_probe_build), which call2 runs to write cpuid(leaf)'s eax..edx to the 16 bytes at buf") @span(buf, 16) fn kj_cpuid(f: u64, leaf: u64, buf: u64) -> u64 { return call2(f, leaf, buf); }
+@modifies_assumed("x86_jit.tl's CPUID and XGETBV probe pages store only through their arguments (tests/jit_stores)") @trusted("CPUID probe: f is x86_jit.tl's probe page (xjn_probe_build), which call2 runs to write cpuid(leaf)'s eax..edx to the 16 bytes at buf") @span(buf, 16) fn kj_cpuid(f: u64, leaf: u64, buf: u64) -> u64 {
+    // wasm has no cpuid (and no JIT): no features
+    if TL_WASM != 0 {
+        return 0;
+    }
+    return call2(f, leaf, buf);
+}
 
 // ---- 8-lane AVX-512 IFMA recovery engine ----
 //

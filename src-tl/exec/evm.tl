@@ -17,7 +17,9 @@ enum EvStatus {
 
 @deterministic;
 
-const EV_FH = 8589934592;      // frame heap bytes (own MAP_NORESERVE mapping: 1024 frames of 1 MB memory fit)
+// frame heap bytes (own MAP_NORESERVE mapping: 1024 frames of 1 MB memory
+// fit); 512 MiB of wasm's static 4 GiB (tl0c/parse.tl TL_WASM)
+const EV_FH = 8589934592 - TL_WASM * (8589934592 - 536870912);
 const EV_MEMCAP = 67108864;    // EVM memory above this is treated as out of gas
 const EV_NF = 22;
 const EV_MAXDEPTH = 1024;
@@ -32,7 +34,7 @@ var evm_unsupported: u64;
 var ev_trace: u64;     // 1: print depth pc op gas sp per step (debug drivers); 2: alist.tl's access-list step hook; 3: struct log steps (trace.tl); 4: no output, fused pairs off (drivers/evm_fuse.tl)
 var ev_inited: u64;
 @range(140737488355328) var ev_fh: u64;
-@range(8589934592) var ev_ftop: u64;   // <= EV_FH
+@range(EV_FH) var ev_ftop: u64;   // <= EV_FH
 var ev_in: [u8; 256];
 var ev_out: [u8; 256];
 var ev_save: [u64; 22660];

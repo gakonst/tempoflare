@@ -875,6 +875,8 @@ fn decls() -> u64 {
     data_size = 8;
     un_scan();
     gn_scan();
+    // TL_WASM, the target as a const (tl0c/wasm.tl)
+    w_target_const();
     tp = 0;
     // Each item takes a token, so the tokens bound the loop.
     let it = 0;
@@ -992,4 +994,94 @@ fn decls() -> u64 {
     }
     return 0;
 }
+// ---- the wasm backend's front-end pieces (tl0c/wasm.tl) ----
+
+// TL_WASM: 0 in an x86-64 build, 1 in a wasm one (wasm and wasm-tf). A
+// module with an x86-only path (a JIT, cpuid) selects its portable one with
+// "if TL_WASM != 0 { ... }", which gen.tl folds away (t0_kfold): the x86
+// ELF is the one without it. A size the wasm build's static memory cannot
+// hold is chosen the same way, in its const: X - TL_WASM * (X - Y).
+var w_target: u64;
+
+fn w_target_const() -> u64 {
+    let s = sym_intern(3, 0, 7);
+    if s >= SYM_CAP {
+        fail_at(1, 0);
+    }
+    if cn_def[s] {
+        t0_fail(20);
+    }
+    cn_def[s] = 1;
+    cn_val[s] = w_target;
+    pc_def[s] = 1;
+    pc_val[s] = w_target;
+    pc_tok[s] = 0;
+    return 0;
+}
+
+// ---- @import and @export (tl0c/wasm.tl) ----
+
+// @import and @export (sf_attrs words 54 and 55, wx_attr), per function
+// symbol: the string tokens + 1 of the import's module and name, and of
+// the export's name (0 for none)
+var wx_im: [u64; SYM_CAP];
+var wx_in: [u64; SYM_CAP];
+var wx_ex: [u64; SYM_CAP];
+var wx_pi1: u64;
+var wx_pi2: u64;
+var wx_pe: u64;
+
+
+@total fn wx_reset_p() -> u64 {
+    wx_pi1 = 0;
+    wx_pi2 = 0;
+    wx_pe = 0;
+    return 0;
+}
+
+// The string token at tp, taken: its index + 1.
+fn wx_str() -> u64 {
+    let t = tp;
+    if t >= MAX_TOK {
+        fail_at(1, 0);
+    }
+    if tok_kind[t] != TK_STR {
+        t0_fail(60);
+    }
+    tp = t + 1;
+    return t + 1;
+}
+
+// sf_attrs: @export("name") (w 54) or @import("module", "name") (w 55).
+fn wx_attr(w: u64) -> u64 {
+    if eat_p(P_LP) == 0 {
+        t0_fail(60);
+    }
+    if w == 54 {
+        wx_pe = wx_str();
+    } else {
+        wx_pi1 = wx_str();
+        want_p(P_COMMA);
+        wx_pi2 = wx_str();
+    }
+    want_p(P_RP);
+    return 0;
+}
+
+// decls, after decl_fn: the pending @import / @export go to function s.
+fn wx_attr_fn(s: u64) -> u64 {
+    if s >= SYM_CAP {
+        fail_at(1, 0);
+    }
+    if wx_pi1 != 0 && wx_pi2 != 0 {
+        wx_im[s] = wx_pi1;
+        wx_in[s] = wx_pi2;
+    }
+    if wx_pe != 0 {
+        wx_ex[s] = wx_pe;
+    }
+    wx_reset_p();
+    return 0;
+}
+
 @halts("the compiler: a bad program or a full table stops it with its error code");

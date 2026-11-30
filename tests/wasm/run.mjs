@@ -82,10 +82,15 @@ function sys6(n, a, b, c, d, e, f) {
         return 0n;
       } catch (x) { return errno(x); }
     }
+    case 1000: // the module's heap is exhausted (tl0c/wasm.tl w_nomem): a, the bytes asked; b, the bytes left
+      if (trace) process.stderr.write('wasm: mmap of ' + a + ' bytes, ' + b + ' left in the static heap\n');
+      return 0n;
     case 7: return 1n; // poll: ready
     case 13: case 14: case 35: case 72: return 0n; // sigaction, sigprocmask, nanosleep, fcntl
     case 39: return BigInt(process.pid);
-    case 60: case 231: throw new Exit(Number(a & 255n));
+    case 60: case 231:
+      if (trace && a !== 0n) process.stderr.write('wasm: exit ' + a + '\n' + new Error().stack + '\n');
+      throw new Exit(Number(a & 255n));
     case 228: { // clock_gettime(clk, ts)
       const t = process.hrtime.bigint();
       const v = new DataView(mem.buffer);

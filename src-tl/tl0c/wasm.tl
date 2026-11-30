@@ -27,7 +27,7 @@
 // W_MEM_DEF, wasm32's 4 GiB: reserved, not touched). mmap and arena_alloc bump allocate in the heap
 // past the data and trap when it is exhausted; the arena is carved from the
 // heap's top at its first allocation (arena_reserve's size, else
-// TL_WASM_ARENA MiB, default half the heap).
+// TL_WASM_ARENA MiB, default W_ARENA_DEF, 1 GiB).
 //
 // Intrinsics: syscalls go to the host import sys.syscall6 (mmap, munmap,
 // mprotect and madvise stay inside: the heap), argc/argv/rdtsc to sys
@@ -39,6 +39,7 @@
 
 const W_DATA_BASE = 65536;
 const W_MEM_DEF = 4294967296;
+const W_ARENA_DEF = 1073741824;
 const W_MEM_MAX = 4294967296;
 const W_LOC = 65536;
 const W_LOOPS = 4096;
@@ -90,7 +91,7 @@ var w_names: [u8; W_NAMES_CAP] = "memory_startsyssyscall6argcargvrdtsc";
 
 var w_tf: u64;          // 1: wasm-tf (no sys imports)
 var w_mem_mb: u64;      // TL_WASM_MEM, MiB (0: the default)
-var w_arena_mb: u64;    // TL_WASM_ARENA, MiB (0: half the heap)
+var w_arena_mb: u64;    // TL_WASM_ARENA, MiB (0: W_ARENA_DEF)
 var wf_idx: [u64; SYM_CAP];
 var w_nsys: u64;
 @capacity(MAX_FN, fatal) var w_nimp: u64;
@@ -115,69 +116,6 @@ var w_raddr: u64;
 var w_pk: u64;          // w_to_place's kind
 var w_bufsym: u64;
 
-// @import and @export (sf_attrs words 54 and 55, wx_attr), per function
-// symbol: the string tokens + 1 of the import's module and name, and of
-// the export's name (0 for none)
-var wx_im: [u64; SYM_CAP];
-var wx_in: [u64; SYM_CAP];
-var wx_ex: [u64; SYM_CAP];
-var wx_pi1: u64;
-var wx_pi2: u64;
-var wx_pe: u64;
-
-// ---- attributes ----
-
-@total fn wx_reset_p() -> u64 {
-    wx_pi1 = 0;
-    wx_pi2 = 0;
-    wx_pe = 0;
-    return 0;
-}
-
-// The string token at tp, taken: its index + 1.
-fn wx_str() -> u64 {
-    let t = tp;
-    if t >= MAX_TOK {
-        fail_at(1, 0);
-    }
-    if tok_kind[t] != TK_STR {
-        t0_fail(60);
-    }
-    tp = t + 1;
-    return t + 1;
-}
-
-// sf_attrs: @export("name") (w 54) or @import("module", "name") (w 55).
-fn wx_attr(w: u64) -> u64 {
-    if eat_p(P_LP) == 0 {
-        t0_fail(60);
-    }
-    if w == 54 {
-        wx_pe = wx_str();
-    } else {
-        wx_pi1 = wx_str();
-        want_p(P_COMMA);
-        wx_pi2 = wx_str();
-    }
-    want_p(P_RP);
-    return 0;
-}
-
-// decls, after decl_fn: the pending @import / @export go to function s.
-fn wx_attr_fn(s: u64) -> u64 {
-    if s >= SYM_CAP {
-        fail_at(1, 0);
-    }
-    if wx_pi1 != 0 && wx_pi2 != 0 {
-        wx_im[s] = wx_pi1;
-        wx_in[s] = wx_pi2;
-    }
-    if wx_pe != 0 {
-        wx_ex[s] = wx_pe;
-    }
-    wx_reset_p();
-    return 0;
-}
 
 // Whether function s is an @import.
 fn wx_import_of(s: u64) -> u64 {
@@ -1540,6 +1478,29 @@ fn w_mapfill() -> u64 {
     return 0;
 }
 
+// The i32 on the stack: the heap cannot give local l's bytes, a trap;
+// first the test host's pseudo-syscall 1000 (len, what is left), which
+// tests/wasm/run.mjs reports under TL_WASM_TRACE=1.
+fn w_nomem(l: u64) -> u64 {
+    wf_b2(0x04, 0x40);
+    if w_tf == 0 {
+        w_i64c(1000);
+        w_lget(l);
+        w_gget(WG_HTOP);
+        w_gget(WG_HEAP);
+        wf_b(0x7d);
+        w_i64c(0);
+        w_i64c(0);
+        w_i64c(0);
+        w_i64c(0);
+        w_callf(WI_SYS6);
+        wf_b(0x1a);
+    }
+    wf_b(0x00);
+    wf_b(0x0b);
+    return 0;
+}
+
 // (local l & m) != 0, an i32
 fn w_flag(l: u64, m: u64) -> u64 {
     w_lget(l);
@@ -1708,7 +1669,7 @@ fn w_helpers() -> u64 {
     w_lget(3);
     w_gget(WG_HTOP);
     wf_b(0x56);
-    w_trap_if();
+    w_nomem(0);
     w_lget(3);
     w_gset(WG_HEAP);
     w_lget(2);
@@ -2007,10 +1968,7 @@ fn w_arena_def() -> u64 {
         }
         return w_arena_mb << 20;
     }
-    if w_msize < w_heap {
-        fail_at(1, 0);
-    }
-    return ((w_msize - w_heap) / 2) & 18446744073709547520;
+    return W_ARENA_DEF;
 }
 
 // ---- the module ----
@@ -2226,6 +2184,75 @@ fn w_program() -> u64 {
         put(elf_data[d]);
         d = d + 1;
     }
+    w_names_sec();
+    return 0;
+}
+
+// The "name" custom section: each function's name (traps then name the
+// tl0 functions on the stack).
+fn w_names_sec() -> u64 {
+    wb_sn = 0;
+    ws_u(4);
+    ws_b('n');
+    ws_b('a');
+    ws_b('m');
+    ws_b('e');
+    ws_b(1);
+    // the function names subsection, its size unknown yet: built after
+    // the 6 bytes, then moved (wb_s holds it; its length goes first)
+    let hd = wb_sn;
+    let i = 0;
+    let n = 0;
+    while i < n_fl fuel MAX_FN {
+        if fl_sym[i] < SYM_CAP {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    let body0 = wb_sn;
+    ws_u(n);
+    i = 0;
+    while i < n_fl fuel MAX_FN {
+        let s = fl_sym[i];
+        if s < SYM_CAP {
+            ws_u(wf_idx[s]);
+            let ln = sym_len[s];
+            let st = sym_start[s];
+            if ln > 4096 || st > POOL_CAP {
+                fail_at(1, 0);
+            }
+            ws_u(ln);
+            let k = 0;
+            while k < ln fuel 4096 {
+                let q = st + k;
+                if q >= POOL_CAP {
+                    fail_at(1, 0);
+                }
+                ws_b(sym_pool[q]);
+                k = k + 1;
+            }
+        }
+        i = i + 1;
+    }
+    if wb_sn < body0 {
+        fail_at(1, 0);
+    }
+    let bl = wb_sn - body0;
+    // out: id 0, the section's size, then "name", 1, the subsection's size, its body
+    put(0);
+    wm_u(hd + wm_ulen(bl) + bl);
+    let j = 0;
+    while j < hd && j < WB_S_CAP fuel WB_S_CAP {
+        put(wb_s[j]);
+        j = j + 1;
+    }
+    wm_u(bl);
+    j = body0;
+    while j < wb_sn && j < WB_S_CAP fuel WB_S_CAP {
+        put(wb_s[j]);
+        j = j + 1;
+    }
+    wb_sn = 0;
     return 0;
 }
 
@@ -2250,6 +2277,7 @@ fn w_imp_sys(n: u64, np: u64) -> u64 {
 // wasm module on stdout.
 fn tl0c_wasm(tf: u64) -> u64 {
     w_tf = tf;
+    w_target = 1;
     read_all();
     asm_reset();
     lx_init();
