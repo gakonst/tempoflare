@@ -5,38 +5,46 @@
 // snapshot; the store starts empty and fills with what the follower
 // touches.
 //
-//   pg table PN_T   key keccak(node) (32 B)   value the node's RLP
+//   pg table PN_T   key trie (32 B: zeros for the account trie, keccak of
+//                   the address for a storage trie), path length (1 B),
+//                   path (packed nibbles, up to 32 B)
+//                   value the RLP of the node at that path
 //
-// Content-addressed, so a row can never be wrong: a node is found by the
-// hash its parent names, and wt_add keys what it reads by its own keccak
-// (a row that does not hash to its key is never reached). Old nodes stay
-// (garbage, never read again once nothing names them).
+// A row is the node at its path, overwritten in place when the path's node
+// changes, so the store holds about one row per node of the state the
+// follower has touched, not every version of it. A row is trusted only by
+// its hash: a node is read for the hash its parent names, and wt_add keys
+// what it reads by its own keccak, so a row that holds another node (the
+// path was rewritten, or the account was destroyed and created again) is
+// a miss, never a wrong node.
 //
-// - Reads. node/witness.tl's table is the cache in wasm memory: a node it
-//   lacks goes to wt_fault, which reads the row (pg_get) into the table.
 // - Proofs only for misses. Before phase 2 (pn_proofs, plan.tl's hook),
 //   every proof request at a block's parent is walked from the window's
-//   parent state root: an account whose path, and slots whose storage
-//   paths, resolve to a leaf or to an absence from stored nodes need no
-//   eth_getProof. A later block of the window reads them from nodes the
-//   earlier blocks' dry runs hashed (wt_fresh keeps every node the trie
-//   hashes), so the window's parent state is enough. A request with
-//   nothing left is dropped; one with some slots left asks only those.
+//   parent state root through node/witness.tl's table (the cache in wasm
+//   memory) and the rows: an account whose path, and slots whose storage
+//   paths, end at a leaf or an absence need no eth_getProof, and every
+//   node the walk reads stays in the table for the window's dry runs and
+//   import. At a branch of two children the walk also reads the other
+//   child, the node a deletion would collapse onto. A later block of the
+//   window reads its keys from nodes the earlier blocks' dry runs hashed
+//   (wt_fresh keeps every node the trie hashes), so the window's parent
+//   state is enough. A request with nothing left is dropped; one with
+//   some slots left asks only those.
 // - Writes once per window. pn_flush (before dq_save's pg_sync) walks the
 //   window's last state root through the table and writes every node it
 //   reaches that did not come from SQLite this window: the post-state's
-//   new nodes and the proof nodes still in use. Nodes the window replaced
-//   are not written.
+//   new nodes and the proof nodes still in use, each at its path. Nodes
+//   the window replaced are not written.
 // - Losing writes is safe. A node missing from the store only means a
 //   proof (the stateless path) for the keys under it, so the table being
 //   full, a dropped flush or an eviction cost fetches, never a wrong root:
 //   the state root check of every block stays the follower's own.
 
-@kinds("RLP bytes compared as the numbers they are");
+@kinds("RLP bytes and nibbles compared as the numbers they are");
 
 const PN_T = 6;                        // the pg table (plan.tl's counters are table 1)
 const PN_NB = 4096;                    // a node's bytes (witness.tl WT_ENCN is 1,300)
-const PN_SMAX = 4096;                  // the flush walk's stack
+const PN_SMAX = 1024;                  // the flush walk's stack
 const PN_BAD = 18446744073709551615;
 const PN_TROOM = 512;                  // table entries left to the planner's proofs
 const PN_DROOM = 524288;               // and table bytes
@@ -47,12 +55,13 @@ var pn_h: [u8; 32];                    // the hash being looked up
 var pn_root: [u8; 32];                 // the walk's state root
 var pn_sr: [u8; 32];                   // an account's storage root
 var pn_key: [u8; 64];                  // the walk's key, 64 nibbles
+var pn_tid: [u8; 32];                  // the trie of the walk or the row (zeros: accounts)
+var pn_path: [u8; 64];                 // the row's path, a nibble a byte
+var pn_rk: [u8; 72];                   // a row key
 var pn_t8: [u8; 8];
 var pn_ck: [u64; 16384];               // per table slot: its hash's tag when SQLite holds it (WT_TCAP)
 var pn_vis: [u64; 16384];              // per table slot: the flush that visited it
 var pn_fgen: u64;                      // flushes so far
-var pn_st: [u8; 131072];               // the flush stack: PN_SMAX hashes
-var pn_sa: [u8; 4096];                 // and whether each is the account trie's
 
 // counters, per window (pn_flush logs and clears them)
 var pn_c_req: u64;                     // phase 2 requests seen
@@ -61,13 +70,14 @@ var pn_c_acct: u64;                    // accounts walked
 var pn_c_accth: u64;                   // and resolved from the store
 var pn_c_slot: u64;                    // slots walked
 var pn_c_sloth: u64;                   // and resolved
-var pn_c_get: u64;                     // pg_get of a node
-var pn_c_geth: u64;                    // found
+var pn_c_get: u64;                     // pg_get of a row
+var pn_c_geth: u64;                    // found with the hash asked for
 var pn_c_getb: u64;                    // their bytes
+var pn_c_stale: u64;                   // found holding another node
 var pn_c_fresh: u64;                   // nodes the trie hashed, new to the table
-var pn_c_full: u64;                    // a fault or fresh node refused (table near full)
+var pn_c_full: u64;                    // a read or fresh node refused (table near full)
 var pn_c_put: u64;                     // rows written
-var pn_c_putb: u64;                    // their bytes
+var pn_c_putb: u64;                    // their bytes (keys and values)
 var pn_c_sover: u64;                   // flush stack overflows
 var pn_c_tn: u64;                      // the table's entries before the flush
 var pn_c_tdo: u64;                     // and bytes
@@ -152,25 +162,10 @@ fn pn_tag(s: u64) -> u64 {
     return 1;
 }
 
-// node/witness.tl's backing store: the node of hash h32 from SQLite into
-// the table (1), or 0 when the store does not hold it.
-@span(h32, 32) fn wt_fault(h32: u64) -> u64 {
-    if pn_room() == 0 {
-        return 0;
-    }
-    pn_c_get = wadd(pn_c_get, 1);
-    let n = pg_get(PN_T, h32, 32, bufaddr(pn_vb), PN_NB);
-    if n == TF_NONE || n == 0 || n > PN_NB {
-        return 0;
-    }
-    pn_c_geth = wadd(pn_c_geth, 1);
-    pn_c_getb = wadd(pn_c_getb, n);
-    let h = wt_add(bufaddr(pn_vb), n);
-    let s = wt_slot(h);
-    if s < WT_TCAP && wt_tkey[s] != 0 {
-        pn_ck[s] = pn_tag(s);
-    }
-    return 1;
+// node/witness.tl's backing store asks by hash alone; rows are keyed by
+// path, so the walks below read them ahead (pn_proofs) and this finds none.
+@total @span(h32, 32) fn wt_fault(h32: u64) -> u64 {
+    return 0;
 }
 
 // Every node the trie hashes (node/witness.tl wt_ref_d, wt_root): into the
@@ -191,21 +186,68 @@ fn pn_tag(s: u64) -> u64 {
     return 0;
 }
 
-// The node of hash pn_h into pn_nb, from the table or the store: its
-// length, or TF_NONE.
-fn pn_load() -> u64 {
+// The row key of trie pn_tid's path pn_path[0..pl) into pn_rk: its length.
+fn pn_rkey(pl: u64) -> u64 {
+    mem_copy(bufaddr(pn_rk), bufaddr(pn_tid), 32);
+    let l = pl;
+    if l > 64 {
+        l = 64;
+    }
+    pn_rk[32] = l;
+    let nb = (l + 1) / 2;
+    let i = 0;
+    while i < nb && i < 32 fuel 32 {
+        let a = pn_path[2 * i] & 15;
+        let b = 0;
+        if 2 * i + 1 < l {
+            b = pn_path[2 * i + 1] & 15;
+        }
+        pn_rk[33 + i] = (a << 4) | b;
+        i = i + 1;
+    }
+    return 33 + nb;
+}
+
+// The node of hash pn_h at trie pn_tid's path pn_path[0..pl) in the table
+// (from its row when the table lacks it): its slot, or WT_TCAP.
+fn pn_have(pl: u64) -> u64 {
     let s = wt_slot(bufaddr(pn_h));
     if s >= WT_TCAP {
-        return TF_NONE;
+        return WT_TCAP;
     }
-    if wt_tkey[s] == 0 {
-        if wt_fault(bufaddr(pn_h)) == 0 {
-            return TF_NONE;
-        }
-        s = wt_slot(bufaddr(pn_h));
-        if s >= WT_TCAP || wt_tkey[s] == 0 {
-            return TF_NONE;
-        }
+    if wt_tkey[s] != 0 {
+        return s;
+    }
+    if pn_room() == 0 {
+        return WT_TCAP;
+    }
+    let kl = pn_rkey(pl);
+    if kl > 72 {
+        return WT_TCAP;
+    }
+    pn_c_get = wadd(pn_c_get, 1);
+    let n = pg_get(PN_T, bufaddr(pn_rk), kl, bufaddr(pn_vb), PN_NB);
+    if n == TF_NONE || n == 0 || n > PN_NB {
+        return WT_TCAP;
+    }
+    wt_add(bufaddr(pn_vb), n);
+    s = wt_slot(bufaddr(pn_h));
+    if s >= WT_TCAP || wt_tkey[s] == 0 {
+        // the row holds another node now
+        pn_c_stale = wadd(pn_c_stale, 1);
+        return WT_TCAP;
+    }
+    pn_c_geth = wadd(pn_c_geth, 1);
+    pn_c_getb = wadd(pn_c_getb, n);
+    pn_ck[s] = pn_tag(s);
+    return s;
+}
+
+// pn_have, and the node's bytes into pn_nb: their length, or TF_NONE.
+fn pn_load(pl: u64) -> u64 {
+    let s = pn_have(pl);
+    if s >= WT_TCAP {
+        return TF_NONE;
     }
     let n = wt_tlen[s];
     if n == 0 || n > PN_NB {
@@ -234,15 +276,57 @@ var pn_vl: u64;
     return b & 15;
 }
 
-// The key pn_key from the trie of root r32: 1 a leaf (its value at pn_vo,
-// pn_vl in pn_nb), 2 absent, 0 a node on the path neither in the table
-// nor in the store.
+// The branch in pn_nb whose children run from p to pe: when it has two,
+// the one other than nib into the table (at path pn_path[0..pos) and its
+// nibble), the node deleting under nib would collapse onto.
+fn pn_sib(p: u64, pe: u64, nib: u64, pos: u64) -> u64 {
+    if pos >= 64 {
+        return 0;
+    }
+    let q = p;
+    let c = 0;
+    let kids = 0;
+    let other = 16;
+    let oo = 0;
+    while c < 16 fuel 16 {
+        let qe = pn_item(q, pe);
+        if qe == PN_BAD {
+            return 0;
+        }
+        if pn_ilist == 1 || pn_il > 0 {
+            kids = kids + 1;
+            if c != nib {
+                other = c;
+                oo = q;
+            }
+        }
+        q = qe;
+        c = c + 1;
+    }
+    if kids != 2 || other >= 16 {
+        return 0;
+    }
+    if pn_item(oo, pe) == PN_BAD || pn_ilist == 1 || pn_il != 32 || pn_ip > PN_NB - 32 {
+        return 0;
+    }
+    mem_copy(bufaddr(pn_h), wadd(bufaddr(pn_nb), pn_ip), 32);
+    let keep = pn_path[pos];
+    pn_path[pos] = other;
+    pn_have(pos + 1);
+    pn_path[pos] = keep;
+    return 0;
+}
+
+// The key pn_key from trie pn_tid of root r32: 1 a leaf (its value at
+// pn_vo, pn_vl in pn_nb), 2 absent, 0 a node on the path neither in the
+// table nor in the store.
 @span(r32, 32) fn pn_walk(r32: u64) -> u64 {
     if mem_eq(r32, wt_emptyp(), 32) == 1 {
         return 2;
     }
+    mem_copy(bufaddr(pn_path), bufaddr(pn_key), 64);
     mem_copy(bufaddr(pn_h), r32, 32);
-    let n = pn_load();
+    let n = pn_load(0);
     if n == TF_NONE {
         return 0;
     }
@@ -269,7 +353,7 @@ var pn_vl: u64;
         if e2 == PN_BAD {
             return 0;
         }
-        // the child: [co, ce) with its payload (ci, cl, clist)
+        // the child: [co, ce) with its payload (pn_ip, pn_il, pn_ilist)
         let co = e1;
         let ce = e2;
         if e2 == pe {
@@ -311,7 +395,6 @@ var pn_vl: u64;
                 return 0;
             }
             let nib = pn_key[pos];
-            pos = wadd(pos, 1);
             let q = p;
             let c = 0;
             while c < nib && c < 16 fuel 16 {
@@ -326,6 +409,16 @@ var pn_vl: u64;
             if ce == PN_BAD {
                 return 0;
             }
+            let cl = pn_il;
+            let clist = pn_ilist;
+            let cip = pn_ip;
+            if clist == 1 || cl > 0 {
+                pn_sib(p, pe, nib, pos);
+            }
+            pn_il = cl;
+            pn_ilist = clist;
+            pn_ip = cip;
+            pos = wadd(pos, 1);
         }
         if pn_ilist == 1 {
             // an embedded node
@@ -336,11 +429,11 @@ var pn_vl: u64;
         if pn_il == 0 {
             return 2;
         }
-        if pn_il != 32 || pn_ip > PN_NB - 32 {
+        if pn_il != 32 || pn_ip > PN_NB - 32 || pos > 64 {
             return 0;
         }
         mem_copy(bufaddr(pn_h), wadd(bufaddr(pn_nb), pn_ip), 32);
-        n = pn_load();
+        n = pn_load(pos);
         if n == TF_NONE {
             return 0;
         }
@@ -378,6 +471,8 @@ fn pn_sroot() -> u64 {
 
 // ---- phase 2: proofs only for what the store lacks ----
 
+var pn_z32: [u8; 32];
+
 // Request i (at its block's parent): 1 when it still needs a proof (its
 // slots cut to those the store lacks), 0 when the store holds it all.
 fn pn_req(i: u64) -> u64 {
@@ -385,6 +480,7 @@ fn pn_req(i: u64) -> u64 {
         return 1;
     }
     pn_c_acct = wadd(pn_c_acct, 1);
+    mem_copy(bufaddr(pn_tid), bufaddr(pn_z32), 32);
     wt_hkey(dq_qap(i), 20, bufaddr(pn_key));
     let r = pn_walk(bufaddr(pn_root));
     if r == 0 {
@@ -401,6 +497,7 @@ fn pn_req(i: u64) -> u64 {
     if pn_sroot() == 0 {
         return 1;
     }
+    keccak256(dq_qap(i), 20, bufaddr(pn_tid));
     let s0 = dq_qs0[i];
     let k = 0;
     let t = 0;
@@ -440,13 +537,17 @@ fn pn_req(i: u64) -> u64 {
 }
 
 // plan.tl's hook: phase 2's requests [lo, dq_qn), walked from the
-// window's parent state root; those the store answers dropped.
+// window's parent state root; those the store answers dropped. The root's
+// node goes into the table first, for the dry run of a block with none.
 fn pn_proofs(lo: u64) -> u64 {
     if dq_wn == 0 {
         return 0;
     }
     ws_init();
     mem_copy(bufaddr(pn_root), dq_hp(0, 2), 32);
+    mem_copy(bufaddr(pn_tid), bufaddr(pn_z32), 32);
+    mem_copy(bufaddr(pn_h), bufaddr(pn_root), 32);
+    pn_have(0);
     let w = lo;
     let i = lo;
     while i < dq_qn && i < DQ_QMAX fuel DQ_QMAX {
@@ -473,22 +574,35 @@ fn pn_proofs(lo: u64) -> u64 {
 // ---- the window's writes ----
 
 @capacity(PN_SMAX, drop) var pn_sp: u64;   // the stack's height (a push past it is dropped: a lost write)
+var pn_st: [u8; 32768];                // per entry: the node's hash (PN_SMAX x 32)
+var pn_stt: [u8; 32768];               // its trie
+var pn_stp: [u8; 65536];               // its path, a nibble a byte (PN_SMAX x 64)
+var pn_stl: [u64; 1024];               // the path's length
+var pn_sa: [u8; 1024];                 // 1: the account trie's (its leaves name storage roots)
+var pn_cp: [u8; 64];                   // a child's path being built
+var pn_ct: [u8; 32];                   // a storage trie's id being built
 
-@span(h32, 32) fn pn_push(h32: u64, acct: u64) -> u64 {
-    if pn_sp >= PN_SMAX {
+// A node to visit: hash h32, trie t32, path pn_cp[0..pl).
+@span(h32, 32, t32, 32) fn pn_push(h32: u64, t32: u64, pl: u64, acct: u64) -> u64 {
+    if pn_sp >= PN_SMAX || pl > 64 {
         pn_c_sover = wadd(pn_c_sover, 1);
         return 0;
     }
-    mem_copy(wadd(bufaddr(pn_st), 32 * pn_sp), h32, 32);
-    pn_sa[pn_sp] = acct & 1;
-    pn_sp = pn_sp + 1;
+    let k = pn_sp;
+    mem_copy(wadd(bufaddr(pn_st), 32 * k), h32, 32);
+    mem_copy(wadd(bufaddr(pn_stt), 32 * k), t32, 32);
+    mem_copy(wadd(bufaddr(pn_stp), 64 * k), bufaddr(pn_cp), 64);
+    pn_stl[k] = pl;
+    pn_sa[k] = acct & 1;
+    pn_sp = k + 1;
     return 0;
 }
 
-// The children of the node in pn_nb[0..n) onto the stack (acct: it is the
-// account trie's, whose leaves name storage roots).
-fn pn_kids(n: u64, acct: u64) -> u64 {
-    if pn_item(0, n) == PN_BAD || pn_ilist == 0 {
+// The children of the node in pn_nb[0..n), at trie pn_tid's path
+// pn_path[0..pl), onto the stack (acct: the account trie's, whose leaves
+// name storage roots).
+fn pn_kids(n: u64, pl: u64, acct: u64) -> u64 {
+    if pl > 64 || pn_item(0, n) == PN_BAD || pn_ilist == 0 {
         return 0;
     }
     let p = pn_ip;
@@ -503,29 +617,53 @@ fn pn_kids(n: u64, acct: u64) -> u64 {
     if e2 == PN_BAD {
         return 0;
     }
+    mem_copy(bufaddr(pn_cp), bufaddr(pn_path), 64);
     if e2 == pe {
-        if l0 == 0 || i0 >= PN_NB {
+        if l0 == 0 || l0 > 33 || i0 >= PN_NB {
             return 0;
         }
         let f = pn_nb[i0] >> 4;
+        if f > 3 {
+            return 0;
+        }
+        let xl = wadd(wmul(2, wsub(l0, 1)), f & 1);
+        if xl > 64 - pl {
+            return 0;
+        }
+        let k = 0;
+        while k < xl && k < 64 fuel 64 {
+            let q = pl + k;
+            if q < 64 {
+                pn_cp[q] = pn_hpnib(i0, f, k);
+            }
+            k = k + 1;
+        }
         if f >= 2 {
-            // a leaf: an account's storage root
-            if acct == 1 {
+            // a leaf: an account's storage root, a trie keyed by the leaf's path
+            if acct == 1 && pl + xl == 64 {
                 pn_vo = pn_ip;
                 pn_vl = pn_il;
                 if pn_sroot() == 1 && mem_eq(bufaddr(pn_sr), wt_emptyp(), 32) == 0 {
-                    pn_push(bufaddr(pn_sr), 0);
+                    let b = 0;
+                    while b < 32 fuel 32 {
+                        pn_ct[b] = ((pn_cp[2 * b] & 15) << 4) | (pn_cp[2 * b + 1] & 15);
+                        b = b + 1;
+                    }
+                    pn_push(bufaddr(pn_sr), bufaddr(pn_ct), 0, 0);
                 }
             }
             return 0;
         }
         if pn_ilist == 0 && pn_il == 32 && pn_ip <= PN_NB - 32 {
             mem_copy(bufaddr(pn_h), wadd(bufaddr(pn_nb), pn_ip), 32);
-            pn_push(bufaddr(pn_h), acct);
+            pn_push(bufaddr(pn_h), bufaddr(pn_tid), pl + xl, acct);
         }
         return 0;
     }
     // a branch's 16 children (embedded ones are under 32 bytes: no hashed child)
+    if pl >= 64 {
+        return 0;
+    }
     let q = p;
     let c = 0;
     while c < 16 fuel 16 {
@@ -535,7 +673,8 @@ fn pn_kids(n: u64, acct: u64) -> u64 {
         }
         if pn_ilist == 0 && pn_il == 32 && pn_ip <= PN_NB - 32 {
             mem_copy(bufaddr(pn_h), wadd(bufaddr(pn_nb), pn_ip), 32);
-            pn_push(bufaddr(pn_h), acct);
+            pn_cp[pl] = c;
+            pn_push(bufaddr(pn_h), bufaddr(pn_tid), pl + 1, acct);
         }
         q = qe;
         c = c + 1;
@@ -545,22 +684,26 @@ fn pn_kids(n: u64, acct: u64) -> u64 {
 
 // plan.tl's hook, before dq_save's pg_sync: every node of the window's
 // last state root that the table holds, walked; those SQLite does not
-// hold yet written (one row each).
+// hold yet written at their paths (one row each).
 fn pn_flush() -> u64 {
     pn_c_tn = wt_tn;
     pn_c_tdo = wt_tdo;
     if dq_wn > 0 && dq_wn <= DQ_WMAX {
         pn_fgen = wadd(pn_fgen, 1);
         pn_sp = 0;
-        pn_push(dq_hp(dq_wn - 1, 1), 1);
+        pn_push(dq_hp(dq_wn - 1, 1), bufaddr(pn_z32), 0, 1);
         let it = 0;
         while pn_sp > 0 && it < 1048576 fuel 1048576 {
             it = it + 1;
-            pn_sp = pn_sp - 1;
-            let acct = pn_sa[pn_sp];
-            mem_copy(bufaddr(pn_h), wadd(bufaddr(pn_st), 32 * pn_sp), 32);
+            let k = pn_sp - 1;
+            pn_sp = k;
+            let acct = pn_sa[k];
+            let pl = pn_stl[k];
+            mem_copy(bufaddr(pn_h), wadd(bufaddr(pn_st), 32 * k), 32);
+            mem_copy(bufaddr(pn_tid), wadd(bufaddr(pn_stt), 32 * k), 32);
+            mem_copy(bufaddr(pn_path), wadd(bufaddr(pn_stp), 64 * k), 64);
             let s = wt_slot(bufaddr(pn_h));
-            if s >= WT_TCAP || wt_tkey[s] == 0 || pn_vis[s] == pn_fgen {
+            if s >= WT_TCAP || wt_tkey[s] == 0 || pn_vis[s] == pn_fgen || pl > 64 {
                 continue;
             }
             pn_vis[s] = pn_fgen;
@@ -571,12 +714,15 @@ fn pn_flush() -> u64 {
             mem_copy(bufaddr(pn_nb), wt_mem(wt_tval[s], n), n);
             let tg = pn_tag(s);
             if pn_ck[s] != tg {
-                pg_put(PN_T, bufaddr(pn_h), 32, bufaddr(pn_nb), n);
-                pn_ck[s] = tg;
-                pn_c_put = wadd(pn_c_put, 1);
-                pn_c_putb = wadd(pn_c_putb, n);
+                let kl = pn_rkey(pl);
+                if kl <= 72 {
+                    pg_put(PN_T, bufaddr(pn_rk), kl, bufaddr(pn_nb), n);
+                    pn_ck[s] = tg;
+                    pn_c_put = wadd(pn_c_put, 1);
+                    pn_c_putb = wadd(pn_c_putb, wadd(n, kl));
+                }
             }
-            pn_kids(n, acct);
+            pn_kids(n, pl, acct);
         }
     }
     pn_log();
@@ -618,8 +764,9 @@ var pn_dd: [u8; 20];
 
 // "pn" then key=value pairs: w (blocks), req/reqk (phase 2 requests seen,
 // kept), acct/accth, slot/sloth (walked, resolved from the store),
-// get/geth/getb (node rows read, found, bytes), fresh, full, put/putb (rows
-// written, bytes), sover, tn/tdo (the witness table's entries and bytes).
+// get/geth/getb/stale (rows read, found with the hash asked for, their
+// bytes, found holding another node), fresh, full, put/putb (rows written,
+// their key and value bytes), sover, tn/tdo (the witness table's entries and bytes).
 fn pn_log() -> u64 {
     pn_ln = 0;
     pn_lc('p');
@@ -634,6 +781,7 @@ fn pn_log() -> u64 {
     pn_kv('g', 0, pn_c_get);
     pn_kv('G', 0, pn_c_geth);
     pn_kv('b', 0, pn_c_getb);
+    pn_kv('x', 0, pn_c_stale);
     pn_kv('f', 0, pn_c_fresh);
     pn_kv('F', 0, pn_c_full);
     pn_kv('p', 0, pn_c_put);
@@ -651,6 +799,7 @@ fn pn_log() -> u64 {
     pn_c_get = 0;
     pn_c_geth = 0;
     pn_c_getb = 0;
+    pn_c_stale = 0;
     pn_c_fresh = 0;
     pn_c_full = 0;
     pn_c_put = 0;

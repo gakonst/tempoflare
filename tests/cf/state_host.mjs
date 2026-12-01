@@ -52,7 +52,7 @@ const onLog = (s) => {
   const rows = tables.get(6) ? tables.get(6).size : 0;
   let rowBytes = 0;
   if (tables.get(6)) for (const [k, v] of tables.get(6)) rowBytes += k.length / 2 + v.length;
-  windows.push({ blocks: kv.w, req: kv.r, kept: kv.k, acct: kv.a, acct_hit: kv.A, slot: kv.s, slot_hit: kv.S, get: kv.g, get_hit: kv.G, get_bytes: kv.b, fresh: kv.f, full: kv.F, put: kv.p, put_bytes: kv.P, stack_over: kv.o, table_n: kv.t, table_bytes: kv.T, proof_calls: cur.proofCalls, proof_bytes: cur.proofBytes, calls: cur.calls, bytes: cur.bytes, posts: cur.posts, rows_after: rows, row_bytes_after: rowBytes });
+  windows.push({ blocks: kv.w, req: kv.r, kept: kv.k, acct: kv.a, acct_hit: kv.A, slot: kv.s, slot_hit: kv.S, get: kv.g, get_hit: kv.G, get_bytes: kv.b, stale: kv.x, fresh: kv.f, full: kv.F, put: kv.p, put_bytes: kv.P, stack_over: kv.o, table_n: kv.t, table_bytes: kv.T, proof_calls: cur.proofCalls, proof_bytes: cur.proofBytes, calls: cur.calls, bytes: cur.bytes, posts: cur.posts, rows_after: rows, row_bytes_after: rowBytes });
   cur = { proofCalls: 0, proofBytes: 0, calls: 0, bytes: 0, posts: 0 };
   if (!has('--quiet')) { const w = windows[windows.length - 1]; process.stderr.write('pn window ' + windows.length + ': blocks ' + w.blocks + ' proofs ' + w.proof_calls + ' (' + w.proof_bytes + ' B) of ' + w.req + ' requests, kept ' + w.kept + ', accounts ' + w.acct_hit + '/' + w.acct + ' slots ' + w.slot_hit + '/' + w.slot + ' from the store, rows read ' + w.get_hit + '/' + w.get + ' written ' + w.put + ' (' + w.put_bytes + ' B), table ' + w.table_n + ' entries ' + w.table_bytes + ' B, store ' + rows + ' rows ' + rowBytes + ' B\n'); }
 };
