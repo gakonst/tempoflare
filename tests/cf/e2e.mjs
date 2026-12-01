@@ -70,12 +70,12 @@ const upPort = up.address().port;
 
 // ---- wrangler dev ----
 let dev = null;
-async function start() {
+async function start(extra = {}) {
   const t0 = Date.now();
   dev = spawn('sh', [root + 'scripts/cf-dev.sh'], {
     cwd: root,
     detached: true,
-    env: { ...process.env, PORT: String(PORT), TF_STATE: state, TF_APP: app, TF_CONFIG: 'up=http://127.0.0.1:' + upPort + '\nwindow=4\nperiod_ms=250' },
+    env: { ...process.env, PORT: String(PORT), TF_STATE: state, TF_APP: app, ...extra, TF_CONFIG: 'up=http://127.0.0.1:' + upPort + '\nwindow=4\nperiod_ms=250' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -214,7 +214,7 @@ try {
   const before = await chainStatus();
   await stop('SIGKILL');
   console.log('e2e: SIGKILL at height ' + mid.height);
-  const ms = await start();
+  const ms = await start({ TF_ALARM_FETCHES: '3' }); // after the restart, a small alarm budget
   const after = await chainStatus();
   ok('restart.state', after.count === before.count && BigInt(after.height) >= BigInt(before.height) && after.blob === before.blob, 'restarted in ' + ms + ' ms; count ' + after.count + ', height ' + before.height + ' -> ' + after.height);
   const g2 = await fetch(base + '/blob/' + encodeURIComponent('rpc/tf_getBlock/[5]'));
@@ -223,6 +223,9 @@ try {
   ok('restart.follow', s30 && s30.hash === expectHash(30) && (TL || BigInt(s30.ticks) > BigInt(before.ticks)), 'height ' + s30?.height + ', hash matches' + (TL ? '' : ', ticks ' + before.ticks + ' -> ' + s30?.ticks));
   const stats = await (await fetch(base + '/_tf/stats')).json();
   console.log('e2e: chain stats after restart ' + JSON.stringify(stats));
+  // TF_ALARM_FETCHES=3 after the restart: an alarm that spent its fetches
+  // dropped the rest and the next one carried on (the follow reached 30)
+  ok('budget', stats.budget_drops > 0 && stats.last_alarm && stats.last_alarm.fetches <= 3 && !!s30, 'after the restart ' + stats.budget_drops + ' FETCHes dropped by the budget of 3 an alarm, follow still reached 30');
 } catch (e) {
   console.log('FAIL e2e: ' + (e.stack || e));
   fails++;

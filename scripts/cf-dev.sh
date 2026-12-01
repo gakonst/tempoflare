@@ -32,6 +32,9 @@ fi
     printf 'TF_CONFIG="%s"\n' "${TF_CONFIG:-}"
     printf 'TF_ADMIN="1"\n'
     printf 'TF_MEMORY_PAGES="%s"\n' "$PAGES"
+    # one alarm's budget (host/README.md, "The alarm loop")
+    [ -z "${TF_ALARM_FETCHES:-}" ] || printf 'TF_ALARM_FETCHES="%s"\n' "$TF_ALARM_FETCHES"
+    [ -z "${TF_ALARM_BUDGET_MS:-}" ] || printf 'TF_ALARM_BUDGET_MS="%s"\n' "$TF_ALARM_BUDGET_MS"
 } > "$app/.dev.vars"
 export WRANGLER_SEND_METRICS=false
 export NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
