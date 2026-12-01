@@ -44,7 +44,7 @@ import zlib from 'node:zlib';
 const TF_IN_CAP = 4194304;
 const EV_TICK = 1, EV_FETCHED = 2, EV_RPC = 4;
 const ACT_FETCH = 1, ACT_REPLY = 4, ACT_ALARM = 5;
-const FETCH_MAX = 16, BATCH_MAX = 100;
+const FETCH_MAX = 16, BATCH_MAX = 100, BURST = 240;
 const T0 = 1796160733000000000n; // virtual ns at boot (the recording's wall time)
 
 // ---- the fixture ----
@@ -291,7 +291,7 @@ export function chainGate(corePath, fx, a = {}, seed = 1) {
   let clock = T0;
   let syncs = 0, heads = 0;
   const used = new Set();
-  const m = { exact: 0, subset: 0, finalized: 0, toobig: 0,  steps: 0, ticks: 0, fetches: 0, calls: 0, maxBatch: 0, drops: 0, lost: 0, dups: 0, errs: 0, e413: 0, rollbacks: 0, injected: 0, reboots: 0, evictions: 0, misses: [], errors: [], maxInflight: 0, commits: 0, beyond: 0 };
+  const m = { burst: 0, exact: 0, subset: 0, finalized: 0, toobig: 0,  steps: 0, ticks: 0, fetches: 0, calls: 0, maxBatch: 0, drops: 0, lost: 0, dups: 0, errs: 0, e413: 0, rollbacks: 0, injected: 0, reboots: 0, evictions: 0, misses: [], errors: [], maxInflight: 0, commits: 0, beyond: 0 };
   const host = {
     now: () => (clock += 1000n),
     rand: rnd,
@@ -316,6 +316,9 @@ export function chainGate(corePath, fx, a = {}, seed = 1) {
     if (process.env.REPLAY_TRACE) process.stderr.write('fetch ' + list.length + ': ' + list.map((x) => x.method + JSON.stringify(x.params).slice(0, +process.env.REPLAY_TRACE)).join(' | ') + '\n');
     m.calls += list.length; if (list.length > m.maxBatch) m.maxBatch = list.length;
     if (list.length > BATCH_MAX) { m.e413++; return { status: 413, body: '{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"request too large"}}' }; }
+    // rpc.tempo.xyz's rate limit: eth_getProof and debug_getRawBlock / debug_traceBlockByNumber cost 4 units, others 1, burst 240: a batch over it is refused every time
+    const units = list.reduce((u, x) => u + (/^(eth_getProof|debug_getRawBlock|debug_traceBlockByNumber)$/.test(x.method) ? 4 : 1), 0);
+    if (units > BURST) { m.burst++; return { status: 429, body: '{"jsonrpc":"2.0","id":null,"error":{"code":-32005,"message":"request costs ' + units + ' rate-limit units, more than the limit\'s burst of ' + BURST + '"}}' }; }
     const res = list.map((x) => {
       const how = {};
       const r = answerCall(fx, x, how);
@@ -426,7 +429,7 @@ export function chainGate(corePath, fx, a = {}, seed = 1) {
 
 // ---- main ----
 
-const fmt = (m) => 'steps ' + m.steps + ' commits ' + m.commits + ' fetches ' + m.fetches + ' calls ' + m.calls + ' (recorded ' + m.exact + ', proof subsets ' + m.subset + ', finalized pinned ' + m.finalized + ', past the window ' + m.beyond + '; recorded calls never asked ' + m.unused + ') max_batch ' + m.maxBatch + ' max_inflight ' + m.maxInflight + ' dups ' + m.dups + ' lost ' + m.lost + ' upstream_err ' + m.errs + ' toobig ' + m.toobig + ' drops ' + m.drops + ' rollbacks ' + m.rollbacks + ' (injected ' + m.injected + ') reboots ' + m.reboots + ' evictions ' + m.evictions;
+const fmt = (m) => 'steps ' + m.steps + ' commits ' + m.commits + ' fetches ' + m.fetches + ' calls ' + m.calls + ' (recorded ' + m.exact + ', proof subsets ' + m.subset + ', finalized pinned ' + m.finalized + ', past the window ' + m.beyond + '; recorded calls never asked ' + m.unused + ') max_batch ' + m.maxBatch + ' max_inflight ' + m.maxInflight + ' dups ' + m.dups + ' lost ' + m.lost + ' upstream_err ' + m.errs + ' toobig ' + m.toobig + ' burst429 ' + m.burst + ' drops ' + m.drops + ' rollbacks ' + m.rollbacks + ' (injected ' + m.injected + ') reboots ' + m.reboots + ' evictions ' + m.evictions;
 
 if (process.argv[1] && process.argv[1].endsWith('replay.mjs')) {
   const args = process.argv.slice(2);
