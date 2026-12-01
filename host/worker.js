@@ -641,6 +641,25 @@ export class Chain extends DurableObject {
       assert(got === n * size, 'r2bench read back');
       return { n, size, put_ms: put, get_ms: get, put_ms_each: put / n, get_ms_each: get / n };
     }
+    if (path === '/_tf/upbench') {
+      // n sequential JSON-RPC POSTs to TF_RPC from this DO (body: the request;
+      // default eth_blockNumber): the upstream's latency as the core sees it
+      const n = Math.min(Number(q.n || 10), 100);
+      const req = body || '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}';
+      const ms = [];
+      let bytes = 0, status = 0;
+      for (let i = 0; i < n; i++) {
+        const t0 = Date.now();
+        const r = await fetch(this.env.TF_RPC, { method: 'POST', body: req, headers: { 'content-type': 'application/json' } });
+        bytes = (await r.arrayBuffer()).byteLength;
+        status = r.status;
+        ms.push(Date.now() - t0);
+      }
+      const s = [...ms].sort((a, b) => a - b);
+      let colo = null; // where this DO runs
+      try { colo = /colo=(\w+)/.exec(await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text())?.[1] || null; } catch {}
+      return { n, status, bytes, ms_median: s[Math.floor(n / 2)], ms_min: s[0], ms_max: s[n - 1], colo };
+    }
     if (path === '/_tf/snapshot') return this.snapshot();
     if (path === '/_tf/sqlbench') {
       // raw DO SQLite, no wasm: n 32-byte upserts in one transactionSync
