@@ -365,6 +365,7 @@ var cf_t_last: u64;
 @total fn ovl_mirror_commits(on: u64) -> u64 { return 0; }
 @total fn ovl_mirror_op(op: u64, d32: u64, par32: u64, num: u64, src: u64, wn: u64) -> u64 { return 0; }
 @total fn ovl_on() -> u64 { return 0; }
+@total fn ovl_pw_tick() -> u64 { return 0; }
 @total fn sf_ml_op(op: u64, d32: u64, par32: u64, num: u64, src: u64, wn: u64) -> u64 { return 0; }
 @total fn state_dirty_drop() -> u64 { return 1; }
 @total fn state_par_settle() -> u64 { return 1; }
