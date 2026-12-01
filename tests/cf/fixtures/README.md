@@ -1,0 +1,46 @@
+# Recorded mainnet fixtures (the x86 reference)
+
+What tempolang's x86 stateless witness follower (`drivers/node_follow.tl`,
+`WITNESS=1`, built for x86-64 from the pinned submodule) saw and printed on a
+window of finalized mainnet blocks, fetched from https://rpc.tempo.xyz
+through a recording proxy. `tests/cf/replay.mjs` holds the wasm core to it.
+
+| Path | What |
+|---|---|
+| `mainnet-51774052-5/` | 5 consecutive finalized blocks 51774052..51774056: 12 txs, 4 storage-branch collapses in the NONCE precompile, the epoch 2396 identity from boundary block 51753599 |
+| `  calls.jsonl.gz` | every JSON-RPC call the reference's fetcher made, one per line: `{method, params, response}` (79 calls) |
+| `  vectors.txt.gz` | the vector lines the fetcher fed the follower (K, B/T/F/A/S/W/H/X/Y/Z, Z certificate, R) |
+| `  follow.out` | the follower's output: TXG and blk lines, and the summary (all_ok=5, fin_ok=5) |
+| `  first` | the first block |
+| `follow_<start>_<n>.bin.gz` | a recorded live run of the core itself (`follow_host.mjs --record`), for `follow_replay.sh` |
+
+A blk line's `us=` and `lag_ms=` are wall times: lines are compared up to
+`us=`. The block hash in it covers the header, so its state root, receipts
+root, bloom and gas used; the verdict words say the follower recomputed and
+matched each of them.
+
+## The gate
+
+    sh tests/cf/x86_replay.sh target/cf/follow.wasm
+
+runs, per fixture, the x86 vectors through the wasm follower (`--lines`),
+then the whole core as the Chain DO runs it (`--dst`), its FETCHes answered
+from `calls.jsonl`, under every host adversity of README.md's ABI: FETCHED
+twice, out of order or held back, a FETCH lost, upstream 429, 502 or status
+0, a body over TF_IN_CAP (window and batch halving), a rollback of each
+commit, a reboot and an eviction before every step; and random seeds of all
+of them at once. Repro one run with flags, such as
+
+    node tests/cf/replay.mjs target/cf/follow.wasm tests/cf/fixtures/mainnet-51774052-5 --narrow 3 --reboot-at 8
+
+(`REPLAY_TRACE=80` prints every upstream call).
+
+## Recording another window
+
+From a clone with the x86 reference built (its tools: a recording JSON-RPC
+proxy, a splitter into per-call lines and the reference fetcher), within
+about 4500 blocks of the head (the RPC's proof window): run the fetcher
+through the proxy into the x86 follower, split the proxy's log into
+`calls.jsonl`, keep its stdout as `vectors.txt` and the follower's as
+`follow.out`, gzip the two large files, and check the directory with
+`node tests/cf/replay.mjs CORE.wasm DIR --lines` before the full run.

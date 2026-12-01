@@ -1,0 +1,19 @@
+fin_identity 0 epoch=2396 kind=new
+TXG 51774052 46791 0
+TXG 51774052 46803 0
+blk 51774052 0x3542633879649d61b0d55caeabd89566f49a96f02a0771b2cfcf6eab344136f8 txs=2 link=anchor hdr=ok body=ok txroot=ok senders=ok exec=ok gas=ok rcpt=ok bloom=ok state=ok fin=ok code=ok us=2917 lag_ms=200851
+TXG 51774053 46803 0
+TXG 51774053 33683 0
+blk 51774053 0xda61904c838f3eb9c464cbb7c024633bbbda4393a61700f6e1cbbc67138a2c65 txs=2 link=ok hdr=ok body=ok txroot=ok senders=ok exec=ok gas=ok rcpt=ok bloom=ok state=ok fin=ok code=ok us=1429 lag_ms=200304
+TXG 51774054 46791 0
+TXG 51774054 46803 0
+blk 51774054 0x9e28d05d7153df736b1203a83755a1f507d4d7ac4536f095565710853f5ab4ba txs=2 link=ok hdr=ok body=ok txroot=ok senders=ok exec=ok gas=ok rcpt=ok bloom=ok state=ok fin=ok code=ok us=1493 lag_ms=199733
+TXG 51774055 66345 0
+TXG 51774055 46803 0
+TXG 51774055 39942 0
+TXG 51774055 53354 0
+blk 51774055 0x40284e0d8b6b85e2b868e7a3fce2e5b540dc70e28545ad209c5cb638c45beef5 txs=4 link=ok hdr=ok body=ok txroot=ok senders=ok exec=ok gas=ok rcpt=ok bloom=ok state=ok fin=ok code=ok us=2111 lag_ms=199190
+TXG 51774056 46803 0
+TXG 51774056 39942 0
+blk 51774056 0xb31acbc08992eb15d82a1e7b1b6c54370cf309033a168668b48fea8353187ebf txs=2 link=ok hdr=ok body=ok txroot=ok senders=ok exec=ok gas=ok rcpt=ok bloom=ok state=ok fin=ok code=ok us=2013 lag_ms=198664
+summary blocks=5 first=51774052 last=51774056 hash_ok=5 linked=4 executed=5 exec_with_txs=5 gas_ok=5 rcpt_ok=5 bloom_ok=5 state_ok=5 all_ok=5 reorgs=0 gaps=0 txs_total=12 fin_ok=5 wall_ms=14 blocks_per_s_x100=28479 import_us_avg=1992 lag_ms_avg=199748 fin_bad=0 fin_na=0 fin_us_avg=1257 fin_us_max=1887 fin_desc=0 fin_pend=0 pay=11 nonpay=1 sys=0 dkg_checked=0 boundary_ok=0 gas_used=560863 mgas_per_s_x100=3993
