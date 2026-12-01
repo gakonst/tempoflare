@@ -224,8 +224,8 @@ try {
   const stats = await (await fetch(base + '/_tf/stats')).json();
   console.log('e2e: chain stats after restart ' + JSON.stringify(stats));
   // TF_ALARM_FETCHES=3 after the restart: an alarm that spent its fetches
-  // dropped the rest and the next one carried on (the follow reached 30)
-  ok('budget', stats.budget_drops > 0 && stats.last_alarm && stats.last_alarm.fetches <= 3 && !!s30, 'after the restart ' + stats.budget_drops + ' FETCHes dropped by the budget of 3 an alarm, follow still reached 30');
+  // held the rest for the next one, which carried on (the follow reached 30)
+  ok('budget', stats.deferred > 0 && stats.last_alarm && stats.last_alarm.fetches <= 3 && !!s30, 'after the restart ' + stats.deferred + ' FETCHes held past the budget of 3 an alarm, follow still reached 30');
 } catch (e) {
   console.log('FAIL e2e: ' + (e.stack || e));
   fails++;
