@@ -563,7 +563,7 @@ export class Chain extends DurableObject {
         if (!res.alarm) this.nextAlarm = Date.now() + TF_ALARM_FLOOR_MS;
         // this TICK's events, until the core's next TICK is due
         await this.settle(() => Math.min(end, this.nextAlarm));
-        if (b.closed || Date.now() >= end || n >= ticks) break;
+        if (b.closed || Date.now() >= end || n >= ticks || this.core.meta('paused') === 1) break;
         if (this.nextAlarm >= end) break;
         // always a timer, even when the TICK is due now: Workers advance
         // Date.now() only across I/O, and the budget reads it
