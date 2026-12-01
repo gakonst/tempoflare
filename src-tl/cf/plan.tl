@@ -1306,6 +1306,11 @@ fn dq_on_head(root: u64, now: u64) -> u64 {
     }
     dq_qlo = 0;
     dq_round = 0;
+    // a state store (src-tl/cf/nodes.tl) drops the keys it already holds
+    pn_proofs(0);
+    if dq_qn == 0 {
+        return dq_after_proofs(now);
+    }
     return dq_begin_proofs(2, now);
 }
 
@@ -2167,6 +2172,7 @@ fn dq_import(now: u64) -> u64 {
     }
     dq_next = wadd(dq_next, dq_wn);
     dq_cnt[0] = dq_next;
+    pn_flush();
     dq_save();
     dq_wend();
     return dq_start(now);
