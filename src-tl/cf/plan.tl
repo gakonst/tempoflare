@@ -41,7 +41,7 @@ const DQ_SCAP = 2097152;               // the window's store: lines, raw blocks,
 const DQ_QMAX = 2048;                  // proof requests per window
 const DQ_QSMAX = 8192;                 // their slots
 const DQ_FMAX = 256;                   // fetches per phase
-const DQ_PB = 100;                     // eth_getProof calls per fetch (upstream takes batches of up to 100 calls)
+const DQ_PB = 50;                      // eth_getProof calls per fetch: upstream meters 4 units a proof against a burst of 240 (and 100 calls a batch)
 const DQ_AMAX = 4096;                  // a block's prestate accounts, diff accounts
 const DQ_SMAX = 16384;                 // a block's prestate slots, diff slots
 const DQ_RETRY_NS = 20000000000;       // a fetch unanswered this long is sent again
@@ -1471,6 +1471,11 @@ fn dq_cand(n: u64) -> u64 {
             return 0;
         }
         last = pl - 1;
+        // an extension's child is a branch: a collapse onto it needs only
+        // its hash (node/witness.tl wt_bh)
+        if b1 == 0xa0 && i1 + 33 == n {
+            wt_bh_add(mem_sl(p, DQ_NODE, i1 + 1, 32));
+        }
     }
     let cut = 1;
     while cut <= last && cut <= 64 fuel 64 {
@@ -2175,6 +2180,18 @@ fn dq_import(now: u64) -> u64 {
     pn_flush();
     dq_save();
     dq_wend();
+    // caught up with the finalized head the window saw: the next poll at
+    // its period, not at once (an empty head fetch per window otherwise)
+    if dq_next > dq_fin {
+        dq_phase = 0;
+        dq_fn = 0;
+        let at = wadd(dq_ptime, dq_idle_ns);
+        if at < now {
+            at = now;
+        }
+        tf_emit_alarm(at);
+        return 0;
+    }
     return dq_start(now);
 }
 
@@ -2376,6 +2393,25 @@ fn dq_ferr(why: u64, st: u64) -> u64 {
     return 0;
 }
 
+// Whether the FETCHED body says "burst" (the upstream's refusal of a request
+// over its burst, as opposed to "try again in <n>ms").
+var dq_w_burst: [u8; 5] = "burst";
+fn dq_over_burst(len: u64) -> u64 {
+    let b = tf_ev_body_off(len);
+    let n = tf_ev_body_len(len);
+    if n > 512 {
+        n = 512;
+    }
+    let i = 0;
+    while i + 5 <= n && i < 512 fuel 512 {
+        if tf_in_eq(wadd(b, i), bufaddr(dq_w_burst), 5) == 1 {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
 // A FETCHED event of len bytes.
 fn dq_fetched(len: u64, now: u64) -> u64 {
     if tf_ev_fetched_ok(len) == 0 {
@@ -2399,6 +2435,11 @@ fn dq_fetched(len: u64, now: u64) -> u64 {
     let i = dq_udec(wadd(dq_up, 1), ue);
     if boot != dq_boot || gen != dq_gen || i >= dq_fn || i >= DQ_FMAX || dq_fdone[i] == 1 {
         return 0;
+    }
+    // a 429 for a request that costs more than the upstream's burst ("more
+    // than the limit's burst") never passes: smaller, as for TOOBIG
+    if st == 429 && dq_over_burst(len) == 1 {
+        st = TF_ST_TOOBIG;
     }
     if st == TF_ST_TOOBIG {
         // a smaller window or batch, the phase from the start
