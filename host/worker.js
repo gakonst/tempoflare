@@ -440,6 +440,7 @@ export class Chain extends DurableObject {
     this.inflight = new Set();
     this.fetching = 0;
     this.deferred = []; // FETCHes waiting for a slot or the next alarm
+    this.ftrace = []; // the last fetches: [issued ms mod 1e5, ms to answer, tag, calls, status, bytes, 429 retries]
     this.tokens = TF_RPC_BURST; // the upstream pacer
     this.tokensAt = Date.now();
     this.shipping = false;
@@ -518,6 +519,7 @@ export class Chain extends DurableObject {
     const calls = countCalls(body);
     this.hstats.calls += calls;
     const url = dec.decode(urlb);
+    const t0 = Date.now();
     const p = (async () => {
       let status = 0;
       let b = new Uint8Array(0);
@@ -542,6 +544,8 @@ export class Chain extends DurableObject {
           }
           if (8 + urlb.length + got.length > TF_IN_CAP) status = 1;
           else { status = r.status; b = got; }
+          this.ftrace.push([t0 % 100000, Date.now() - t0, url.slice(url.indexOf('#') + 1), calls, status, got.length, t]);
+          if (this.ftrace.length > 96) this.ftrace.shift();
           break;
         }
       } catch (e) {
@@ -750,7 +754,7 @@ export class Chain extends DurableObject {
   // Admin (TF_ADMIN=1 only; the edge refuses otherwise).
   async admin(path, q, body) {
     if (path === '/_tf/stats') return this.stats();
-    if (path === '/_tf/logs') return { logs: this.core.logs, fetch_status: this.hstats.fetch_status };
+    if (path === '/_tf/logs') return { logs: this.core.logs, fetch_status: this.hstats.fetch_status, fetches: this.ftrace };
     if (path === '/_tf/fail') return this.core.failure();
     // a deploy does not replace an object that is never idle (the alarm
     // loop): this drops the instance, and the next request or alarm starts
