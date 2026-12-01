@@ -159,12 +159,40 @@ function decodeActions(out) {
   return acts;
 }
 
+// DO SQLite with the rows each statement read and wrote added up (what
+// SQLite-backed Durable Objects bill), read from a cursor once the next
+// statement runs or stats ask, when it has been consumed.
+class CountedSql {
+  constructor(sql) {
+    this.raw = sql;
+    this.prev = null;
+    this.n = { stmts: 0, rows_read: 0, rows_written: 0 };
+  }
+  exec(...a) {
+    this.flush();
+    const c = this.raw.exec(...a);
+    this.n.stmts++;
+    this.prev = c;
+    return c;
+  }
+  flush() {
+    if (!this.prev) return;
+    this.n.rows_read += this.prev.rowsRead || 0;
+    this.n.rows_written += this.prev.rowsWritten || 0;
+    this.prev = null;
+  }
+  counts() {
+    this.flush();
+    return { ...this.n };
+  }
+}
+
 // One instance of the core over one DO's SQLite: the imports, the step and
 // its transaction, the diff it appends to the outbox.
 class Core {
   constructor(ctx, env, role) {
     this.ctx = ctx;
-    this.sql = ctx.storage.sql;
+    this.sql = new CountedSql(ctx.storage.sql);
     this.env = env;
     this.role = role; // 'chain' or 'replica'
     // the diff log needs R2 (BLOBS): without the binding a chain commits
@@ -421,9 +449,15 @@ export class Chain extends DurableObject {
     this.kick = null; // wakes settle() when a step moves the core's ALARM
     this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null, fetch_status: {}, calls: 0, deferred: 0, retries_429: 0, paced_ms: 0, t0: Date.now() };
     ctx.blockConcurrencyWhile(async () => {
-      if (this.core.meta('paused') !== 1 && (await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
+      if (!this.paused() && (await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
     });
     this.track(this.ship());
+  }
+
+  // /_tf/pause's flag, read from tf_meta once per instance
+  paused() {
+    if (this.pausedC === undefined) this.pausedC = this.core.meta('paused') === 1;
+    return this.pausedC;
   }
 
   track(p) {
@@ -648,7 +682,7 @@ export class Chain extends DurableObject {
   // step rolled back). maxTicks = 1 is /_tf/tick: one TICK and its events (the runtime
   // passes an alarm-info object instead, which means no limit).
   async alarm(maxTicks) {
-    if (this.core.meta('paused') === 1) return; // /_tf/pause: no re-arm
+    if (this.paused()) return; // /_tf/pause: no re-arm
     this.hstats.alarms++;
     const t0 = Date.now();
     const end = t0 + num(this.env.TF_ALARM_BUDGET_MS, TF_ALARM_BUDGET_MS);
@@ -672,7 +706,7 @@ export class Chain extends DurableObject {
         if (!res.alarm) this.nextAlarm = Date.now() + TF_ALARM_FLOOR_MS;
         // this TICK's events, until the core's next TICK is due
         await this.settle(() => Math.min(end, this.nextAlarm));
-        if (b.closed || Date.now() >= end || n >= ticks || this.core.meta('paused') === 1) break;
+        if (b.closed || Date.now() >= end || n >= ticks || this.paused()) break;
         if (this.nextAlarm >= end) break;
         // always a timer, even when the TICK is due now: Workers advance
         // Date.now() only across I/O, and the budget reads it
@@ -686,7 +720,7 @@ export class Chain extends DurableObject {
       this.budget = null;
       if (!ok || !this.nextAlarm) this.nextAlarm = Date.now() + TF_ALARM_FLOOR_MS;
       if (ok && this.deferred.length) this.nextAlarm = Date.now(); // held fetches go out at once
-      if (this.core.meta('paused') !== 1) await this.ctx.storage.setAlarm(Math.max(this.nextAlarm, Date.now()));
+      if (!this.paused()) await this.ctx.storage.setAlarm(Math.max(this.nextAlarm, Date.now()));
       this.track(this.ship());
       this.hstats.last_alarm = { at: new Date(t0).toISOString(), ms: Date.now() - t0, ticks: n, steps: this.core.stats.steps - steps0, rollbacks: this.core.stats.rollbacks - rb0, fetches: b.fetches, closed_by_budget: b.fetches >= b.max };
     }
@@ -701,8 +735,8 @@ export class Chain extends DurableObject {
   }
 
   stats() {
-    const ob = this.ctx.storage.sql.exec('SELECT COUNT(*) AS n FROM tf_outbox').toArray()[0].n;
-    return { ...this.core.stats, ...this.hstats, seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size, paused: this.core.meta('paused') === 1, next_alarm: this.nextAlarm ? new Date(this.nextAlarm).toISOString() : null };
+    const ob = this.core.sql.exec('SELECT COUNT(*) AS n FROM tf_outbox').toArray()[0].n;
+    return { ...this.core.stats, sql: this.core.sql.counts(), ...this.hstats, seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size, paused: this.paused(), next_alarm: this.nextAlarm ? new Date(this.nextAlarm).toISOString() : null };
   }
 
   // GET /status: the core's tf_status (one RPC step) and the host's stats.
@@ -724,13 +758,14 @@ export class Chain extends DurableObject {
     if (path === '/_tf/restart') { setTimeout(() => this.ctx.abort('tf: restart'), 100); return { restarting: true }; }
     if (path === '/_tf/rpc') return this.rpc(body);
     if (path === '/_tf/tick') { await this.alarm(1); return this.stats(); }
-    if (path === '/_tf/pause') { this.core.setMeta('paused', 1); await this.ctx.storage.deleteAlarm(); return this.stats(); }
-    if (path === '/_tf/resume') { this.core.setMeta('paused', 0); await this.ctx.storage.setAlarm(Date.now()); return this.stats(); }
+    if (path === '/_tf/pause') { this.core.setMeta('paused', 1); this.pausedC = true; await this.ctx.storage.deleteAlarm(); return this.stats(); }
+    if (path === '/_tf/resume') { this.core.setMeta('paused', 0); this.pausedC = false; await this.ctx.storage.setAlarm(Date.now()); return this.stats(); }
     if (path === '/_tf/reset') {
       // every page, the meta and the outbox: the core starts again from its config
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.core = new Core(this.ctx, this.env, 'chain');
+      this.pausedC = undefined;
       await this.ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
       return this.stats();
     }
