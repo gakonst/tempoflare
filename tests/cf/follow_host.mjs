@@ -137,10 +137,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // FETCHED answer by request, gzipped for .gz, for the offline gate), replay
 // (FILE: those answers, call by call, instead of the network: the core may
 // batch its calls differently from the recording).
+// tables (a Map of the pg tables, kept across instances), onLog (every log
+// line) and onFetch (url, request body, response body, status) let a caller
+// (tests/cf/state_host.mjs) measure the store and the fetches.
 export async function follow(path, opts) {
-  const tables = new Map();
+  const tables = opts.tables || new Map();
   const mk = async () => {
-    const c = await makeCore(path, { tables, log: (s) => { const h = /^heap \w+ \d+ left (\d+)/.exec(s); if (h && +h[1] < m.heapLeftMin) m.heapLeftMin = +h[1]; if (opts.verbose) process.stderr.write('log: ' + s + '\n'); } });
+    const c = await makeCore(path, { tables, log: (s) => { const h = /^heap \w+ \d+ left (\d+)/.exec(s); if (h && +h[1] < m.heapLeftMin) m.heapLeftMin = +h[1]; if (opts.onLog) opts.onLog(s); if (opts.verbose) process.stderr.write('log: ' + s + '\n'); } });
     if (c.init('rpc=' + opts.rpc + '\nstart=' + opts.start + '\n' + (opts.cfg ? opts.cfg.replace(/,/g, '\n') + '\n' : '') + 'role=chain\n') !== 0) throw new Error('tf_init failed');
     return c;
   };
@@ -228,6 +231,7 @@ export async function follow(path, opts) {
         inflight--;
       }
       m.downBytes += b.length;
+      if (opts.onFetch) opts.onFetch(url, body, b, status);
       if (process.env.TF_FETCH_TRACE) process.stderr.write('fetch ' + url + ' up ' + body.length + ' ' + body.toString().slice(0, +process.env.TF_FETCH_TRACE) + '\n  -> ' + status + ' ' + b.length + ' ' + b.toString().slice(0, +process.env.TF_FETCH_TRACE) + '\n');
       const ev = Buffer.alloc(8 + urlb.length + b.length);
       ev.writeUInt32LE(status, 0); ev.writeUInt32LE(urlb.length, 4); urlb.copy(ev, 8); b.copy(ev, 8 + urlb.length);
