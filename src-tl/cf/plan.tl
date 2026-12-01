@@ -2404,6 +2404,25 @@ fn dq_fetched(len: u64, now: u64) -> u64 {
             }
             return dq_start(now);
         }
+        // a proof fetch over TF_IN_CAP: its requests split in two new
+        // fetches of this phase, the others (answered or in flight) kept
+        let lo = dq_flo[i];
+        let hi = dq_fhi[i];
+        let k = dq_fn;
+        if hi > lo && hi - lo > 1 && k < DQ_FMAX - 1 {
+            let mid = wadd(lo, (hi - lo) / 2);
+            dq_fdone[i] = 1;
+            dq_flo[k] = lo;
+            dq_fhi[k] = mid;
+            dq_fdone[k] = 0;
+            dq_ft[k] = 0;
+            dq_flo[k + 1] = mid;
+            dq_fhi[k + 1] = hi;
+            dq_fdone[k + 1] = 0;
+            dq_ft[k + 1] = 0;
+            dq_fn = k + 2;
+            return dq_pump(now);
+        }
         if dq_pbatch > 1 {
             dq_pbatch = dq_pbatch / 2;
         }
