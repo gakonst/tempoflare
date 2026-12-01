@@ -1,2 +1,0 @@
-tests/lang2/muldiv_floor.tl:21: error[underflow]: op `halve`: cannot prove `dust[who] -= h * 2 + 1;` does not underflow (no require implies the amount is at most the current value)
-tests/lang2/muldiv_floor.tl: rejected (1 error(s))

@@ -1,3 +1,0 @@
-tests/aara/reject_below_const.tl: op `g`: 5 storage operations on the worst path (3 reads, 2 writes)
-tests/aara/reject_below_const.tl: op `g`: sload 3, sstore 2, keccak 0, log 0 (worst path)
-tests/aara/reject_below_const.tl:9: error[cost]: E173: op `g`: states sload 2, below the inferred sload 3

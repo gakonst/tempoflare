@@ -1,5 +1,0 @@
-fn sock line 10 cost 21 traps 5 unproven 0 raw 0 @total
-fn send_rest line 24 cost 7 traps 3 unproven 0 raw 0 @total
-fn main line 32 cost 35 traps 2 unproven 0 raw 0 @total
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 10 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
-region: 0 raw sites and 1 additions proven, 1 call sites checked, 0 functions with requirements, 1 of 1 span arguments proven

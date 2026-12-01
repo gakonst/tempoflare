@@ -1,3 +1,0 @@
-tests/lang3/for_count_noreset.tl:6: error[invariant]: op `over` may break invariant `count_bound` (n <= 4)
-tests/lang3/for_count_noreset.tl:13: error[invariant]: op `maybe` may break invariant `count_bound` (n <= 4)
-tests/lang3/for_count_noreset.tl: rejected (2 error(s))

@@ -1,1 +1,0 @@
-tests/lang3/walk_late.tl:34: error[type]: a for loop that writes state must be the op's last statement and cannot require

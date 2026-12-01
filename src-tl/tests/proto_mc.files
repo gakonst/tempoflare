@@ -1,1 +1,0 @@
-rt.tl world/os.tl lib/mem.tl sys.tl proto/simplex.tl proto/mc.tl proto/mc_hooks.tl drivers/proto_mc.tl

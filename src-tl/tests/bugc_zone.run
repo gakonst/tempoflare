@@ -1,7 +1,0 @@
-# Zone privacy canaries (tests/bugc/zone_*.tl): flow.tl must reject a public fee estimate
-# read from zone gas use and a log query that skips the caller scope; the scoped versions pass.
-!1 check tests/bugc/zone_fee_estimate_leak.tl => tests/golden-tl/bugc/zone_fee_estimate_leak.out
-!1 check tests/bugc/zone_logs_unscoped.tl => tests/golden-tl/bugc/zone_logs_unscoped.out
-!1 check tests/bugc/zone_logs_unscoped_in_zone.tl => tests/golden-tl/bugc/zone_logs_unscoped_in_zone.out
-check tests/bugc/zone_fee_estimate_scoped.tl => tests/golden-tl/bugc/zone_fee_estimate_scoped.out
-check tests/bugc/zone_logs_scoped.tl => tests/golden-tl/bugc/zone_logs_scoped.out

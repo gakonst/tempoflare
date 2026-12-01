@@ -3,7 +3,7 @@
 `worker.js` is the only JavaScript in tempoflare. It imports
 `cloudflare:workers` and the core (`./core.wasm`, the tl0 node compiled by
 tl0c's wasm target), nothing else, and hosts the core's step machine
-(TEMPOFLARE.md, "The host ABI" and "The ABI in detail") in three places:
+(README.md, "The host ABI" and "The ABI in detail") in three places:
 
 | Piece | What it does |
 |---|---|

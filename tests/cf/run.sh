@@ -1,5 +1,5 @@
 #!/bin/sh
-# The host DST gate (TEMPOFLARE.md, "The ABI in detail (host branch)"):
+# The host DST gate (README.md, "The ABI in detail (host branch)"):
 #
 #   1 the ABI constants of src-tl/cf/abi.tl equal host/worker.js's (every
 #     limit, and any other TF_* constant both declare)

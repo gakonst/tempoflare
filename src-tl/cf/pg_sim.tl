@@ -1,5 +1,5 @@
 // cf/pg_sim.tl: the simulated Durable Object SQLite device behind the host
-// ABI's page imports (TEMPOFLARE.md, "The host ABI": pg_get, pg_put,
+// ABI's page imports (README.md, "The host ABI": pg_get, pg_put,
 // pg_del, pg_sync), for the x86 builds of the cf store (cf/store.tl): the
 // DST driver (drivers/cf_store_dst.tl) and the follower with
 // STATE_FILES=cf. The wasm build links the host's imports in this file's
@@ -41,7 +41,7 @@ const PS_RB = 4096;              // file mode: one read
 const PS_DEL = 4294967295;       // vlen of a delete record
 const PS_MAGIC = 167;
 const PS_KMAX = 255;
-const PS_VMAX = 8388608;         // the largest value (TEMPOFLARE.md: rows up to ~2 MB; code needs more in the sim)
+const PS_VMAX = 8388608;         // the largest value (README.md: rows up to ~2 MB; code needs more in the sim)
 const PS_ITER = 4294967296;      // bound of a scan of the log (records)
 
 world cf { disk: pg_get, pg_put, pg_del, pg_sync, cf_file_open, cf_file_read, cf_file_close, cf_diff_out; env: cf_dev_open; clock: cf_now_us; }
@@ -542,7 +542,7 @@ fn cf_diff_out(p: u64, n: u64) -> u64 {
     return w;
 }
 
-// ---- the host ABI (TEMPOFLARE.md) ----
+// ---- the host ABI (README.md) ----
 
 // The value of (table, key) into vptr (at most vcap bytes): its length,
 // or PS_ABSENT (-1) when there is none. A value longer than vcap is an

@@ -1,7 +1,0 @@
-fn run line 5 cost 3 traps 1 unproven 0 raw 1
-fn main line 6 cost 6 traps 1 unproven 0 raw 0
-site 5 kind 15
-violation 209 line 5
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 2 unproven 0 raw 1 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-determinism roots 2 reach 2 seams 0 seam_calls 0 trusted_call2 0 keyed_tables 0 keyed_fns 0 folds 0 escapes 0 escape_calls 0
-det violation 209 line 5 fn run root run

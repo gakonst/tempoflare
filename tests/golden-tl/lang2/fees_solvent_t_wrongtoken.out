@@ -1,3 +1,0 @@
-tests/lang2/fees_solvent_t_wrongtoken.tl:305: error[invariant]: op `rebalance_swap` may break invariant `solvent_t` (sum(reserve_user[t]) + sum(reserve_validator[t]) + sum(collected_fees[t]) + sum(fee_escrow[t]) == fm_balance[t])
-    aliasing: sender != user_token != validator_token != to != FEE_MANAGER (pairwise)
-tests/lang2/fees_solvent_t_wrongtoken.tl: rejected (1 error(s))

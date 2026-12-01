@@ -1,2 +1,0 @@
-tests/lang2/keys_scalar_raw.tl:20: error[limit]: op `create`: key `counter` is read after a write to `counter` on this path; tl reads cell keys at their pre-state value
-tests/lang2/keys_scalar_raw.tl: rejected (1 error(s))

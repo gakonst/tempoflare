@@ -1,3 +1,0 @@
-tests/lang2/keyed_wrongtoken.tl:22: error[invariant]: op `deposit` may break invariant `cons` (sum(balance[t]) + pool[t] == supply[t])
-    aliasing: t != u != from (pairwise)
-tests/lang2/keyed_wrongtoken.tl: rejected (1 error(s))

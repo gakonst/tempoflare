@@ -1,1 +1,0 @@
-tests/tlc/perr_assign_opaque_op.tl:3: error[type]: '+=' does not apply to an address or bytes32: use =

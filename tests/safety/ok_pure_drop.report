@@ -1,8 +1,0 @@
-fn imp_zero line 10 cost 44 traps 4 unproven 0 raw 0
-fn hd_zero line 22 cost 132 traps 5 unproven 0 raw 0
-fn read_wiped line 31 cost 136 traps 3 unproven 0 raw 0
-fn first_zero line 38 cost 290 traps 14 unproven 0 raw 0
-fn main line 54 cost 569 traps 12 unproven 1 raw 0
-site 58 kind 2
-summary fns 5 bounded 5 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 38 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
-region: 4 raw sites and 4 additions proven, 16 call sites checked, 4 functions with requirements

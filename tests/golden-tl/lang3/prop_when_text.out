@@ -1,2 +1,0 @@
-tests/lang3/prop_when_text.tl:11: error[underflow]: op `h`: cannot prove `x - y` does not underflow in `require a <= x else Short;`
-tests/lang3/prop_when_text.tl: rejected (1 error(s))

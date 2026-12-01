@@ -1,4 +1,0 @@
-# Wire decoder fuzz (drivers/wire_fuzz.tl): 30000 mutated votes, certificates and p2p messages, decoded and fed to a voter; no trap, accepted = canonical (<1 s).
-30000 1592590336
-# The fixed length-field cases alone (cw_pos + n wrapping past 2^64, n past the buffer's end: rejected, the run goes on).
-0 1

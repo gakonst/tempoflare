@@ -1,9 +1,0 @@
-# A verified block's transactions left the mempool (vt_apply called mp_seen):
-# a nullified block lost them. Removal belongs to finalization only.
-class=out-of-order-state
-fix="#177 (2a61756e), rule #269 (9ea38154)"
-file=node/voter.tl
-edit='s/(    imp_advance\(0\);\n)(    return 0;\n\}\n)/$1    mp_seen(0);\n$2/'
-build=validator
-expect=90
-at='mp_seen\(0\)'

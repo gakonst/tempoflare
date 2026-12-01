@@ -1,3 +1,0 @@
-# store/drivers/v2_root_bench.tl, a hand-run bench over an imported
-# datadir (PATH BLOCKS SLOTS ACCTS R SEED ...): built here, so it checks;
-# it needs a state.v2 to run, so nothing runs it.

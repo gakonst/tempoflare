@@ -1,1 +1,0 @@
-tests/lang3/for_loop_nested.tl:7: error[type]: for loops are only allowed at an op's top level, not nested

@@ -1,2 +1,0 @@
-# u256.tl against the byte-wise reference and its stated contracts (src-tl/tests/u256_diff.tl).
- => tests/golden-tl/u256/diff.out

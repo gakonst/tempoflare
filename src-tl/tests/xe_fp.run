@@ -1,5 +1,0 @@
-# General-tier footprints end to end (src-tl/tests/xe_fp.tl): admission's
-# slots against imp_fp_call's entries (tests/xe/fp_ref.txt, which
-# tests/xe/fp.sh checks against imp_fp_call itself), the leader's interning
-# and the slot accounting. Any argument: the reference must be on stdin.
-ref < tests/xe/fp_ref.txt

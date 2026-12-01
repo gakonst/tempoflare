@@ -1,4 +1,0 @@
-tests/lang3/flow_cross_zone.tl:11: error[flow]: op `bridge`: reads secret(zb) `bbal`, but the op is zone(za); an op reads only its own zone's secrets
-tests/lang3/flow_cross_zone.tl:14: error[flow]: op `bridge`: `bbal[who] = abal[who];` writes a secret(za) value to secret(zb) `bbal`
-tests/lang3/flow_cross_zone.tl:18: error[flow]: op `audit`: reads secret(za) `abal`, but the op is public; an op reads only its own zone's secrets
-tests/lang3/flow_cross_zone.tl: rejected (3 error(s))

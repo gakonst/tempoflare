@@ -18,7 +18,7 @@ W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 PASS=0; FAIL=0
 ok() { echo "ok   $1"; PASS=$((PASS + 1)); }
 bad() { echo "FAIL $1"; FAIL=$((FAIL + 1)); }
-STATE_FILES=cf nice sh scripts/node-follow/build.sh tests/store/tlc "$W/nf" > /dev/null
+nice sh scripts/cf-follow-build.sh tests/store/tlc "$W/nf" > /dev/null
 nice sh tests/cf_store/build_replica.sh "$W/rep"
 v() { grep '^summary' "$1" | tail -1 | tr ' ' '\n' | sed -n "s/^$2=//p"; }
 gzip -dc tests/node/vectors/mainnet_3840.snap.gz > "$W/m.snap"

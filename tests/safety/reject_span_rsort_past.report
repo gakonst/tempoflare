@@ -1,7 +1,0 @@
-fn rsort line 8 cost 7340036 traps 8 unproven 1 raw 0 @trusted
-fn main line 17 cost 14680077 traps 3 unproven 1 raw 0 @total
-site 10 kind 14
-site 19 kind 19
-violation 65 line 19
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 1 traps 11 unproven 2 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-region: 3 raw sites and 4 additions proven, 2 call sites checked, 0 functions with requirements, 1 of 2 span arguments proven

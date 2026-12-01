@@ -1,7 +1,0 @@
-# Lets tempoxyz/tempo-multi-region-benchmark workflows read this repository
-# through github-sts, to build tempolang for that benchmark.
-subject_pattern:
-  - repo:tempoxyz@211589300/tempo-multi-region-benchmark@1155439395:((ref:refs/heads/.+)|pull_request)
-permissions:
-  contents: read
-max_ttl: 1h

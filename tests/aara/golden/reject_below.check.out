@@ -1,2 +1,0 @@
-tests/aara/reject_below.tl:9: error[cost]: E173: op `f`: states sload 10 + 1 * len(xs), below the inferred sload 2 + 2 * len(xs) at len(xs) = 32
-tests/aara/reject_below.tl: rejected (1 error(s))

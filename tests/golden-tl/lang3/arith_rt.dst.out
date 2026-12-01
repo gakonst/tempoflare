@@ -1,9 +1,0 @@
-seed 0x5eed0001 ops 3000 ok 3000 reverts 0 trace 0x9df0d3c324696a41
-seed 0x5eed0002 ops 3000 ok 3000 reverts 0 trace 0xc1550f28c6357cbd
-seed 0x5eed0003 ops 3000 ok 3000 reverts 0 trace 0x621e3b2e65f0777f
-seed 0x5eed0004 ops 3000 ok 3000 reverts 0 trace 0x9739a7dfe1b7a92d
- ops 12000 ok 12000 reverts 0 0 515 0
-divmod 2981 0
-mulcheck 2942 0
-wide 3033 0
-ratio 3044 0

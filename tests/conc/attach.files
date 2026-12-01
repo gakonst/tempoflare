@@ -1,6 +1,0 @@
-# disk2's attach and the split mempool reader: a model from git history (src-tl/tests/mc_model_attach.tl)
-rt.tl
-store/lines.tl
-!tests/mc_model_attach.tl
-tests/mc.tl
-tests/mc_attach.tl

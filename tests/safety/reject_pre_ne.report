@@ -1,6 +1,0 @@
-fn g line 5 cost 2 traps 1 unproven 0 raw 0 @total @pre
-fn f line 9 cost 7 traps 2 unproven 1 raw 0 @total
-fn main line 16 cost 10 traps 1 unproven 0 raw 0 @trusted
-site 11 kind 16
-violation 72 line 11
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 4 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0

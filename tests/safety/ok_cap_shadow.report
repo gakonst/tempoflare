@@ -1,6 +1,0 @@
-fn push line 9 cost 6 traps 3 unproven 0 raw 0 @total
-fn spread line 18 cost 6 traps 2 unproven 0 raw 0 @total
-fn get line 27 cost 4 traps 2 unproven 0 raw 0 @total
-fn main line 34 cost 35 traps 3 unproven 0 raw 0 @total
-summary fns 4 bounded 4 recursive 0 unbounded 0 bound_attr 0 total_attr 4 traps 10 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 1 dropped 0
-capacity vars 1 inserts 5 fatal 0 trusted 0

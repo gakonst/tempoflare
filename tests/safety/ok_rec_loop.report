@@ -1,5 +1,0 @@
-fn walk line 7 cost inf traps 3 unproven 1 raw 0 recursive @trusted
-fn run line 11 cost inf traps 6 unproven 0 raw 0 recursive @total @rec=40 @pre
-fn step line 22 cost inf traps 3 unproven 0 raw 0 recursive @total @rec=40 @pre
-fn main line 31 cost inf traps 10 unproven 0 raw 0 unbounded @total
-summary fns 4 bounded 0 recursive 3 unbounded 1 bound_attr 0 total_attr 3 traps 22 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0

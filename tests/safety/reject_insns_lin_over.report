@@ -1,6 +1,0 @@
-fn copy line 9 cost 261 traps 4 unproven 0 raw 0 @total @pre
-fn main line 19 cost 264 traps 2 unproven 0 raw 0 @total
-violation 136 line 9
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 6 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-insns copy line 9 ins 16 + 10 * n budget 40 + 9 * n cycles 6 + 4 * n top loop line 12 640
-insns budgets 1 over 1 unbounded 0 cost_assumed 0

@@ -1,4 +1,0 @@
-op transfer(sender: address, to: address, amount: u256) cost 6 {
-@@@@
-op transfer(sender: address, to: address, amount: u256) cost 5 {
-@@@@

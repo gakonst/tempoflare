@@ -1,7 +1,0 @@
-src-tl/exec/precompile.tl
-src-tl/exec/pc_jit.tl
-src-tl/exec/pc_bn.tl
-src-tl/exec/pc_modexp.tl
-src-tl/exec/pc_kzg.tl
-src-tl/exec/pc_p256.tl
-src-tl/exec/pc_bls.tl

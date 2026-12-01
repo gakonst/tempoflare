@@ -1,9 +1,0 @@
-# np_tload reading the transient slot before its TLOAD charge. np_find_c is
-# @after(ev_use): moving the lookup above the charge is error 132.
-class=gas-order
-fix="#670 (679b84cc)"
-file=node/pc.tl
-edit='s/(fn np_tload\(a20: u64, k32: u64, out32: u64\) -> PcStatus \{\n)    if ev_use\(gp\(GP_WARM\)\) == 0 \{\n        return PcStatus.Oog;\n    \}\n((?:.*\n)*?    let t1 = np_find_c\(1, sx_slot\(aw\), kw\);\n)/$1$2    if ev_use(gp(GP_WARM)) == 0 {\n        return PcStatus.Oog;\n    }\n/'
-build=validator
-expect=132
-at='np_find_c\(1, sx_slot\(aw\), kw\)'

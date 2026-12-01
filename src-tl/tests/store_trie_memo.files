@@ -1,7 +1,0 @@
-rt.tl
-crypto/keccak.tl
-crypto/keccak_f.tl
-rlp.tl
-store/mpt.tl
-store/trie_iface.tl
-tests/store_trie_memo.tl

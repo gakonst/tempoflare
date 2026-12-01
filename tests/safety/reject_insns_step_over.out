@@ -1,2 +1,0 @@
-tl0c: error 136 line 8
-insns w64 line 8 ins 21 + 29 * n / 64 budget 30 + 7 * n / 16 cycles 8 + 5 * n / 32 top loop line 11 30408704

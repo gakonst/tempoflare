@@ -1,3 +1,0 @@
-# Simplex DST: 400 seeds x views<=4: 0 honest safety violations, 0 honest runs missing
-# progress after GST (K = 2 views), >= 6 safety mutants caught, liveness mutant M_LEADER_SILENT caught (~80 s).
-400 4

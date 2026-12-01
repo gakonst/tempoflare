@@ -1,1 +1,0 @@
-tests/tlc/perr_addr_rhs.tl:2: error[type]: 'x' is not an address parameter

@@ -1,7 +1,0 @@
-fn ring_put line 9 cost 7 traps 8 unproven 0 raw 0
-fn main line 19 cost 20 traps 1 unproven 0 raw 0
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 9 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
-capacity vars 1 inserts 5 fatal 0 trusted 0
-infer ring_put line 9
-infer main line 19
-infer: 2 functions, 14 lines

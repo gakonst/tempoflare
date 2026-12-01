@@ -1,8 +1,0 @@
-# keccak256_many and keccak256 / sha3-256 one at a time against the
-# reference permutation (crypto/drivers/keccak_many.tl): 4,665 messages of
-# 0..4,492 bytes, 301 of them ending at a PROT_NONE page; on
-# keccak_use_jit() (the 8-way AVX-512 code when cpuid has it), on the plain
-# x86-64 fallback (xjk_ok = 2) and on ct_keccak_f.
-
-p
-g

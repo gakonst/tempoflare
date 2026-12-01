@@ -1,9 +1,0 @@
-# the RLPx frame-mac compare (rx_dgdiff) returns at the first differing byte. cttaint (crypto/cttaint.tl) finds every function a declared
-# secret reaches and rejects the reintroduced form on its line.
-class=constant-time
-fix=60c27b75
-file=net/rlpx.tl
-edit='s/(        d = d \| \(rx_dg\[i\] \^ mem_ld8\(t, tn, i\)\);)/        if rx_dg[i] != mem_ld8(t, tn, i) {\n            return 1;\n        }\n$1/'
-ct=files:net_rlpx
-diag=': branch'
-at='if rx_dg\[i\] != mem_ld8\(t, tn, i\)'

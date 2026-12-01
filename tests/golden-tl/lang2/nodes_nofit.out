@@ -1,3 +1,0 @@
-tests/lang2/nodes_nofit.tl:11: error[overflow]: op `mark`: cannot prove key `ring[ptr]` fits in u64 in `seen[ring[ptr]]`
-    aliasing: ptr != ring[ptr]
-tests/lang2/nodes_nofit.tl: rejected (1 error(s))

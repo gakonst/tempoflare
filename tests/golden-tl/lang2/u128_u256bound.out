@@ -1,2 +1,0 @@
-tests/lang2/u128_u256bound.tl:18: error[overflow]: op `add_total`: cannot prove `total` does not overflow u128 in `total += v;`
-tests/lang2/u128_u256bound.tl: rejected (1 error(s))

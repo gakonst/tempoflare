@@ -1,3 +1,0 @@
-tests/hillclimb/facts_reject_depth.tl:12: error[facts]: op `grant_role`: `role_admins[role]` (line 15) is not in the stated footprint
-tests/hillclimb/facts_reject_depth.tl:12: error[facts]: op `grant_role`: footprint depth 1 (`roles[sender][role_admins[role]]` at line 15), stated depth 0
-tests/hillclimb/facts_reject_depth.tl: rejected (2 error(s))

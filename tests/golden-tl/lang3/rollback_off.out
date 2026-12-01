@@ -1,2 +1,0 @@
-tests/lang3/rollback_off.tl:7: error[require_after_effect]: op `bump`: `require t < 2 else BadType;` follows a state write; every check must come before the first write so a revert leaves no partial writes
-tests/lang3/rollback_off.tl: rejected (1 error(s))

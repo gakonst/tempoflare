@@ -1,2 +1,0 @@
-tests/aara/reject_resource.tl:6: error[cost]: E171: op `f`: an unknown resource 'gas' (sload, sstore, keccak, log or ops)
-tests/aara/reject_resource.tl: rejected (1 error(s))

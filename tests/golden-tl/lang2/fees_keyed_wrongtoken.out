@@ -1,4 +1,0 @@
-tests/lang2/fees_keyed_wrongtoken.tl:168: error[invariant]: op `mint` may break invariant `moves_t` (sum(balance[t]) + fm_balance[t] == token_supply_of[t])
-    aliasing: sender != user_token != validator_token != to != FEE_MANAGER (pairwise)
-    path: if reserve_user[user_token][validator_token] == 0 && reserve_validator[user_token][validator_token] == 0 -> then
-tests/lang2/fees_keyed_wrongtoken.tl: rejected (1 error(s))

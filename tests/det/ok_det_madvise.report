@@ -1,6 +1,0 @@
-fn warm line 4 cost 6 traps 1 unproven 0 raw 2
-fn main line 9 cost 10 traps 2 unproven 0 raw 0 alloc
-site 5 kind 15
-site 6 kind 15
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 3 unproven 0 raw 2 alloc_fns 1 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
-determinism roots 2 reach 2 seams 0 seam_calls 0 trusted_call2 0 keyed_tables 0 keyed_fns 0 folds 0 escapes 0 escape_calls 0

@@ -1,3 +1,0 @@
-tests/lang2/opaque_facts_live.tl:21: error[underflow]: op `push`: cannot prove `total -= 1;` does not underflow (no require implies the amount is at most the current value)
-    path: if head == h -> then
-tests/lang2/opaque_facts_live.tl: rejected (1 error(s))

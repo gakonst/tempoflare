@@ -1,3 +1,0 @@
-tests/aara/reject_lin_order.tl: op `tally`: 1 storage operations on the worst path (1 reads, 0 writes)
-tests/aara/reject_lin_order.tl: op `tally`: sload 0 + 1 * len(xs), sstore 0 + 1 * len(xs), keccak 0 + 2 * len(xs), log 0 (worst path)
-tests/aara/reject_lin_order.tl:8: error[cost]: E173: op `tally`: states keccak 1 + 1 * len(xs), below the inferred keccak 0 + 2 * len(xs) at len(xs) = 64

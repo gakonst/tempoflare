@@ -1,6 +1,0 @@
-# Incremental state root after a second commit equals a full rebuild (fixed slot set; trie layer and state seam; a rebuild of a 5,000-slot trie, serial and in 3 forked workers): 'root ok checks=17 mismatches=0'.
-root => sha256 34889e22480d160ec939068908bcf35354c387b7a6304781c8d6aeb6d936bf04
-# The same randomized, 50 seeds x 12 commits of inserts, overwrites and deletes on the cached trie: 'root_dst ok checks=600 mismatches=0'.
-root_dst 50 12 => sha256 88a0d5b784fcef5782300710a4bd1f0857900a024136a3edf0670be8e7d62230
-# RLP declared lengths bounded by the bytes present, and the nesting bound: 'rlp ok checks=20 mismatches=0'.
-rlp => sha256 5cd1784bdf12c3cf8ac4ff2e6e069ea01b17eb3588b03b2e1b304180801ab0c5

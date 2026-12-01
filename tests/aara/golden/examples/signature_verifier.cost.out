@@ -1,8 +1,0 @@
-examples/precompiles/signature_verifier.tl: op `recover`: 1 storage operations on the worst path (0 reads, 1 writes)
-examples/precompiles/signature_verifier.tl: op `recover`: sload 0, sstore 1, keccak 0, log 0 (worst path)
-examples/precompiles/signature_verifier.tl: op `verify`: 1 storage operations on the worst path (0 reads, 1 writes)
-examples/precompiles/signature_verifier.tl: op `verify`: sload 0, sstore 1, keccak 0, log 0 (worst path)
-examples/precompiles/signature_verifier.tl: op `verify_keychain`: 7 storage operations on the worst path (5 reads, 2 writes)
-examples/precompiles/signature_verifier.tl: op `verify_keychain`: sload 5, sstore 2, keccak 9, log 0 (worst path)
-examples/precompiles/signature_verifier.tl: op `verify_keychain_admin`: 3 storage operations on the worst path (1 reads, 2 writes)
-examples/precompiles/signature_verifier.tl: op `verify_keychain_admin`: sload 1, sstore 2, keccak 1, log 0 (worst path)

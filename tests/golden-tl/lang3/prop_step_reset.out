@@ -1,3 +1,0 @@
-tests/lang3/prop_step_reset.tl:14: error[invariant]: op `reset` may break invariant `nonce_mono` (old(nonces[a]) <= nonces[a])
-    aliasing: sender != a
-tests/lang3/prop_step_reset.tl: rejected (1 error(s))

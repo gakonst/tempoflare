@@ -1,2 +1,0 @@
-fuzz_checker: seed 0x5eedc4ec, 300 programs (0 unparsable), 33 accepted whole, 147 accepted ops fuzzed with 51396 interpreter calls, 0 wrong oks; 454 semantic rejections, 415 with a counterexample found, 39 without (8.6% over-rejection upper bound); 0 other rejections (require after write, limits)
-counts programs=300 unparsable=0 accepted_whole=33 accepted_ops=147 calls=51396 wrong=0 semantic=454 justified=415 over=39 other=0 crashes=0 genesis=0

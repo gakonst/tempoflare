@@ -1,6 +1,0 @@
-ctx86 tests/crypto/ctlint/x86bad.files: ct_if+40: conditional jump that is neither the trap nor a loop exit
-ctx86 tests/crypto/ctlint/x86bad.files: ct_andand+36: conditional jump that is neither the trap nor a loop exit
-ctx86 tests/crypto/ctlint/x86bad.files: ct_call_plain+25: call to a function that is not ct_
-ctx86 tests/crypto/ctlint/x86bad.files: ct_while_break+43: conditional jump that is neither the trap nor a loop exit
-ctx86 tests/crypto/ctlint/x86bad.files: 6 ct_ 497 B 2 trap 2 loop 1 call 4 v
-cttaint tests/crypto/ctlint/x86bad.files: 0 fn handle secrets (0 ct_), 0 sources, 0 proven at source, 0 proven at x86 (0 more scanned, 0 if/loop jumps, 0 unattributed), 0 declassify, 0 trusted, 0 v (3 rounds, 0 harness, 0 public-fn, 0 public region, 0 public fields), 2 scratch ( 0 kills, 0 reset, 2 demoted, 0 over, 5 rounds, 0 slots, 0 twins, 1 unrolled)

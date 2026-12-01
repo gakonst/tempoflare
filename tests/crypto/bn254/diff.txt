@@ -1,4 +1,0 @@
-# Differential: d ROUNDS SEED (src-tl/crypto/drivers/bn254.tl); every case
-# runs on crypto/bn254_jit.tl and on crypto/bn254.tl and must agree.
-d 40 1
-d 40 2

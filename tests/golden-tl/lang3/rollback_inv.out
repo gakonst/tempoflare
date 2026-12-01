@@ -1,2 +1,0 @@
-tests/lang3/rollback_inv.tl:8: error[invariant]: op `bump` may break invariant `cnt_bound` (cnt <= 10)
-tests/lang3/rollback_inv.tl: rejected (1 error(s))

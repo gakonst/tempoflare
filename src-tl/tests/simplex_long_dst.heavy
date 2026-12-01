@@ -1,4 +1,0 @@
-# 1000 seeds x 300 views on a fresh range (~3 min).
-1000 300 7400000000 2 31 1
-# Fetch mode 1 with the lagging leader: 400 seeds x 400 views (the voter without older anchors failed 2).
-400 400 1592590336 1 33 1 2000000 0 0 0 1

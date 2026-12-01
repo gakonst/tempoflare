@@ -1,7 +1,0 @@
-fn report line 9 cost 2097156 traps 3 unproven 1 raw 0 @trusted
-fn step line 18 cost 4194321 traps 2 unproven 0 raw 0 @total
-fn main line 28 cost 4194324 traps 1 unproven 0 raw 0 @total
-site 11 kind 14
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 6 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
-insns step line 18 ins 20 budget 60 cycles 8
-insns budgets 1 over 0 unbounded 0 cost_assumed 0 events 2

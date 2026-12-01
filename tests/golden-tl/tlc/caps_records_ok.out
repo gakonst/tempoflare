@@ -1,6 +1,0 @@
-tests/tlc/caps_records.tl:4: error[underflow]: op `f0`: cannot prove `s0 -= a;` does not underflow (no require implies the amount is at most the current value)
-tests/tlc/caps_records.tl:7: error[underflow]: op `f1`: cannot prove `s0 -= a;` does not underflow (no require implies the amount is at most the current value)
-tests/tlc/caps_records.tl:10: error[underflow]: op `f2`: cannot prove `s0 -= a;` does not underflow (no require implies the amount is at most the current value)
-tests/tlc/caps_records.tl:13: error[underflow]: op `f3`: cannot prove `s0 -= a;` does not underflow (no require implies the amount is at most the current value)
-tests/tlc/caps_records.tl:16: error[underflow]: op `f4`: cannot prove `s0 -= a;` does not underflow (no require implies the amount is at most the current value)
-tests/tlc/caps_records.tl: rejected (5 error(s))

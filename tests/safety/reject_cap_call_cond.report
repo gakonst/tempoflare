@@ -1,9 +1,0 @@
-fn take line 8 cost 5 traps 3 unproven 0 raw 0
-fn put line 15 cost 11 traps 3 unproven 1 raw 0
-fn main line 22 cost 14 traps 1 unproven 0 raw 0
-site 17 kind 8
-violation 73 line 18
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 7 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 1 dropped 0
-capacity vars 1 inserts 10 fatal 0 trusted 0
-infer take line 8
-infer: 1 functions, 7 lines

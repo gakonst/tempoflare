@@ -1,4 +1,0 @@
-tests/lang3/for_loop.tl: op `add_all`: 3 storage operations on the worst path (2 reads, 1 writes)
-tests/lang3/for_loop.tl: op `add_all`: sload 2 + 2 * len(accounts), sstore 1 + 2 * len(accounts), keccak 0 + 3 * len(accounts), log 0 (worst path)
-tests/lang3/for_loop.tl: op `bump_all`: 6 storage operations on the worst path (4 reads, 2 writes)
-tests/lang3/for_loop.tl: op `bump_all`: sload 0 + 4 * len(accounts), sstore 0 + 2 * len(accounts), keccak 0 + 3 * len(accounts), log 0 (worst path)

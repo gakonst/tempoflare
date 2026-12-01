@@ -1,7 +1,0 @@
-# rlp.tl: raw and span writers write the same bytes; a span writer one
-# byte short halts (rlp_bad traps: SIGILL, 132).
-=> tests/golden-tl/rlp_enc.out
-!132 over1
-!132 over2
-!132 over3
-!132 over4

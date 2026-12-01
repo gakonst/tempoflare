@@ -1,4 +1,0 @@
-fn leaf line 9 cost inf traps 2 unproven 1 raw 0 recursive @total
-fn main line 20 cost inf traps 3 unproven 0 raw 0 unbounded
-violation 67 line 9
-summary fns 2 bounded 0 recursive 1 unbounded 1 bound_attr 0 total_attr 1 traps 5 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0

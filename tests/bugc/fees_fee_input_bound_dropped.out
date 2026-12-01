@@ -1,2 +1,0 @@
-diag overflow 345 collect_fee_pre_tx||fee_payer != user_token != validator_token != quote_token[user_token] (pairwise)|if skip == 0 && user_token != validator_token -> then
-stats 8 221 259 4574

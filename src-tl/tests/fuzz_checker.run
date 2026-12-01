@@ -1,8 +1,0 @@
-# tests/fuzz_checker.rs, frozen: the tl0 checker fuzzer (check.tl against interp.tl). Counts equal the Rust implementation's
-# (RUST_COUNTS) up to its scalar-slot bug: random states now set s0 s1 s2 in states 2 3 4 (fuzz_checker.tl's fc_random_state).
-run - examples/tip20_core.tl 0x5eedc4ec 300 => tests/golden-tl/fuzz_checker-300.out
-# The same with the checker as a separate process (drivers/check.tl's build).
-run $B/check examples/tip20_core.tl 0x5eedc4ec 300 => tests/golden-tl/fuzz_checker-300.out
-# fc_gen.tl's programs, byte-identical to tests/common/fuzzgen.rs's gen_program for seeds base..base+999 (tl0_generator_matches_fuzzgen).
-gen 0 1000 => sha256 10d878b364710253866b915669a09e4a9d975a752cef79786ef7e6add62d0e23
-gen 0x5eedc4ec 1000 => sha256 d40b0803efbcc5eb4765114478820605c649a1bdf215a4594bdeb5d35fb995dc

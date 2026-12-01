@@ -1,3 +1,0 @@
-# Builds the voting validator; it needs a live Tempo network (docs/ARCHITECTURE.md,
-# Validator), so the test run only checks its usage exit.
-!2

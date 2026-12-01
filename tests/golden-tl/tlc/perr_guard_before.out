@@ -1,1 +1,0 @@
-tests/tlc/perr_guard_before.tl:3: error[syntax]: guard 'g': expected 'before' and the states it guards

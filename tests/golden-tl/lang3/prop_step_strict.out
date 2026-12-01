@@ -1,2 +1,0 @@
-tests/lang3/prop_step_strict.tl:9: error[invariant]: op `bump` may break invariant `nonce_up` (old(nonces[a]) < nonces[a])
-tests/lang3/prop_step_strict.tl: rejected (1 error(s))

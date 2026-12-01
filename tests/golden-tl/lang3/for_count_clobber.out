@@ -1,3 +1,0 @@
-tests/lang3/for_count_clobber.tl:6: error[invariant]: op `over` may break invariant `count_bound` (n <= 4)
-    path: if x == 1 -> else
-tests/lang3/for_count_clobber.tl: rejected (1 error(s))

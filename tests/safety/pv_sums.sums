@@ -1,9 +1,0 @@
-sum sum8 proven 2 trap 0
-sum under proven 1 trap 0
-sum bump proven 1 trap 0
-sum bump_open proven 1 trap 0
-sum add2 proven 0 trap 1
-sum main proven 3 trap 0
-sums proven 8 trap 1 region 0 entry 1
-loops proven 2 counter 0
-depth-free 7 of 7, r10 free 7

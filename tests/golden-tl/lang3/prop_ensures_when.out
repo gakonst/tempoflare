@@ -1,3 +1,0 @@
-tests/lang3/prop_ensures_when.tl:11: error[ensures]: op `transfer` may break `ensures balance[to] == old(balance[to]) + amount`
-    aliasing: from == to
-tests/lang3/prop_ensures_when.tl: rejected (1 error(s))

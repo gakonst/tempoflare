@@ -1,3 +1,0 @@
-invariant lp: sum(shares) <= supply;
-@@@@
-@@@@

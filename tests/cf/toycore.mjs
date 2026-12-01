@@ -1,5 +1,5 @@
 // The toy core: a hand-written wasm module that implements the host ABI
-// (TEMPOFLARE.md, "The host ABI") so host/worker.js runs end to end before
+// (README.md, "The host ABI") so host/worker.js runs end to end before
 // tl0c's wasm backend lands. It is the same toy follower as
 // src-tl/cf/toy.tl (the DST's reference core): it fetches numbered blocks
 // from an upstream, applies block n only when it is exactly height + 1,

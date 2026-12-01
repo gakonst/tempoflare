@@ -1,4 +1,0 @@
-tests/lang3/walk_noinv.tl:36: error[overflow]: op `tally`: cannot prove `total += amt[v];` does not overflow u256
-    aliasing: list != v != v (pairwise)
-    path: if total <= 999000 -> then
-tests/lang3/walk_noinv.tl: rejected (1 error(s))

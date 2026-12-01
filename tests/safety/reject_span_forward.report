@@ -1,7 +1,0 @@
-fn hex_s line 8 cost 6 traps 2 unproven 0 raw 0 @total
-fn hex line 17 cost 9 traps 2 unproven 0 raw 0 @total
-fn main line 19 cost 19 traps 4 unproven 1 raw 0 @total
-site 19 kind 17
-violation 65 line 19
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 8 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-region: 1 raw sites and 0 additions proven, 3 call sites checked, 1 functions with requirements, 2 of 2 span arguments proven

@@ -1,2 +1,0 @@
-# consensus/epoch.tl ep_save under ptrace: the temp file fsynced before the rename over the state file, the directory fsynced after it, the state read back, a missing directory refused (<1 s).
-$B/ep_sync.d

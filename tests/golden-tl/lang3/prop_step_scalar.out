@@ -1,2 +1,0 @@
-tests/lang3/prop_step_scalar.tl:13: error[invariant]: op `rewind` may break invariant `seq_mono` (old(seq) <= seq)
-tests/lang3/prop_step_scalar.tl: rejected (1 error(s))

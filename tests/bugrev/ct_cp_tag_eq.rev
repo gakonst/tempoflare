@@ -1,9 +1,0 @@
-# the Poly1305 tag compare in ct_cp_tag_eq returns at the first differing byte instead of OR-ing every byte (cp_open's verdict then depends on how many tag bytes match). cttaint (crypto/cttaint.tl) finds every function a declared
-# secret reaches and rejects the reintroduced form on its line.
-class=constant-time
-fix=82384f3e
-file=crypto/chacha20poly1305.tl
-edit='s/(        acc = acc \| \(load8\(a \+ i\) \^ cp_tag\[i\]\);)/        if load8(a + i) != cp_tag[i] {\n            return 0;\n        }\n$1/'
-ct=files:crypto_chacha20poly1305
-diag=': branch'
-at='if load8\(a \+ i\) != cp_tag\[i\]'

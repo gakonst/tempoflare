@@ -1,5 +1,0 @@
-seed 0x5eed0001 ops 2000 ok 524 reverts 1476 trace 0x1cef04d3b99f903b
-seed 0x5eed0002 ops 2000 ok 546 reverts 1454 trace 0x46c60d9834dda64
- ops 4000 ok 1070 reverts 2930 0 689 0
-charge 572 1409
-refund 498 1521

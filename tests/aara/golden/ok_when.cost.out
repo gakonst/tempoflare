@@ -1,2 +1,0 @@
-tests/aara/ok_when.tl: op `set_kinds`: 1 storage operations on the worst path (0 reads, 1 writes)
-tests/aara/ok_when.tl: op `set_kinds`: sload 0, sstore 0 + 1 * len(xs), keccak 0 + 1 * len(xs), log 1 + 1 * len(xs) (worst path)

@@ -1,1 +1,0 @@
-tl0c: error 130 line 9: @ensures(owed == 0 when result == 0) not proven at this return

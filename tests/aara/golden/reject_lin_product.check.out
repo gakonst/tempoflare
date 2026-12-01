@@ -1,2 +1,0 @@
-tests/aara/reject_lin_product.tl:6: error[cost]: E170: op `mark`: a malformed cost clause: expected 'RESOURCE N [+ K * len(X)] ..' at 'len'
-tests/aara/reject_lin_product.tl: rejected (1 error(s))

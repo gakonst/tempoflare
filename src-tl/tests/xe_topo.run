@@ -1,6 +1,0 @@
-# The process topology end to end (src-tl/tests/xe_topo.tl): F x2 -> A ->
-# L -> S x2 (barrier, credit deltas) -> Z on this machine's CPUs (folded
-# when fewer than the table names), 2 x 500,000 records with per-front
-# ordering and checksums; then shard 1 killed at block 3 must stop every
-# role (XN_DEAD naming it); role steps minted in the wrong process halt.
-500000 3

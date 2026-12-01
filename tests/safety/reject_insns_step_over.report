@@ -1,7 +1,0 @@
-fn w64 line 8 cost 6291461 traps 9 unproven 1 raw 0 @trusted
-fn main line 19 cost 6291464 traps 1 unproven 0 raw 0 @total
-site 11 kind 14
-violation 136 line 8
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 1 traps 10 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-insns w64 line 8 ins 21 + 29 * n / 64 budget 30 + 7 * n / 16 cycles 8 + 5 * n / 32 top loop line 11 30408704
-insns budgets 1 over 1 unbounded 0 cost_assumed 0

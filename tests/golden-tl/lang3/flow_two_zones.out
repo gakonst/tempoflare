@@ -1,1 +1,0 @@
-tests/lang3/flow_two_zones.tl:6: error[type]: zone 'zb': an op belongs to at most one zone

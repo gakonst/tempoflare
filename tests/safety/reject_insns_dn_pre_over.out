@@ -1,2 +1,0 @@
-tl0c: error 136 line 9
-insns dtail line 9 ins 59 + 13 * n / 8 budget 60 + 3 * n / 2 cycles 19 + 5 * n / 8 top loop line 12 1703936, loop line 16 42

@@ -1,7 +1,0 @@
-fn bump line 27 cost 18 traps 2 unproven 0 raw 0 @total
-fn rf line 47 cost 2 traps 1 unproven 0 raw 0 @total
-fn h line 51 cost 2 traps 2 unproven 1 raw 0 @total
-fn main line 55 cost 890 traps 3 unproven 0 raw 0 @total
-site 52 kind 8
-violation 65 line 52
-summary fns 4 bounded 4 recursive 0 unbounded 0 bound_attr 0 total_attr 4 traps 8 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0

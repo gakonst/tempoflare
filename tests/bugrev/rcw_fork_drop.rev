@@ -1,9 +1,0 @@
-# Planted (#518's class): rcw_start forks a recovery worker and keeps no
-# record of it. rcw_fork's RcLive must be parked in rcw_pid or ended (124).
-class=resource-lifecycle
-fix="this commit (session RcWorker)"
-file=node/propose.tl
-edit='s/        rcw_park\(i, c\);\n//'
-build=validator
-expect=124
-at='let c = rcw_fork'

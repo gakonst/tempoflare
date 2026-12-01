@@ -1,4 +1,0 @@
-fn spin line 17 ins 6015 cyc 2086 top loop line 19 6000
-fn two line 25 ins 17 cyc 7
-fn gtwo line 33 ins 622 cyc 216 top loop line 39 600
-fn main line 45 ins 6650 cyc 2306 top loop line 19 6000, loop line 39 600

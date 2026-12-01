@@ -1,3 +1,0 @@
-fn body_last line 7 cost 5 traps 3 unproven 0 raw 0 @total
-fn main line 15 cost 8 traps 1 unproven 0 raw 0 @total
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 4 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0

@@ -1,7 +1,0 @@
-fn clamp line 5 cost 4 traps 1 unproven 0 raw 0
-fn main line 12 cost 10 traps 2 unproven 0 raw 0
-violation 95 line 15
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 3 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-infer clamp line 5
-infer main line 12
-infer: 2 functions, 12 lines

@@ -1,9 +1,0 @@
-rt.tl
-sys.tl
-tests/lib/tl0_gen.tl
-tests/lib/ledger_gen.tl
-tests/fuzz_tlc.tl
-tests/fuzz_mut.tl
-tests/fuzz_sound.tl
-tests/fuzz_caps.tl
-tests/fuzz_rec.tl

@@ -1,3 +1,0 @@
-# 3000 programs, counts since the scalar-slot fix (accepted_whole accepted_ops calls semantic justified other):
-# 364 1601 516292 4349 4042 0 (fuzz_checker.rs's RUST_COUNTS, with scalars in the wrong states: 400 1609 337371 4321 2566 0)
-run $B/check examples/tip20_core.tl 0x5eedc4ec 3000 => sha256 f913a7b3e85988daec190a557bd429848fdc9207205f411b4e5f8ebd5f252b88

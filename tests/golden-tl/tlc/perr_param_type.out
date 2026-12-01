@@ -1,1 +1,0 @@
-tests/tlc/perr_param_type.tl:2: error[syntax]: expected 'address' or 'u256', found 'u8'

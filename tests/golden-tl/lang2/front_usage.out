@@ -1,1 +1,0 @@
-usage: tlc check <file.tl> | tlc run <file.tl> | tlc cost <file.tl> | tlc facts <file.tl> | tlc build0

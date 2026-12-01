@@ -1,2 +1,0 @@
-tests/lang3/flow_zone_ok_m4.tl:38: error[flow]: op `ztransfer`: `zfees += zfee;` writes a secret(za) value to public `zfees`
-tests/lang3/flow_zone_ok_m4.tl: rejected (1 error(s))

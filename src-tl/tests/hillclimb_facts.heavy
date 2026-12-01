@@ -1,3 +1,0 @@
-# hillclimb facts over the two programs whose check takes minutes (TL_HEAVY=1).
-facts examples/precompiles/account_keychain.tl => tests/hillclimb/facts/account_keychain.out
-facts examples/precompiles/tip403_registry.tl => tests/hillclimb/facts/tip403_registry.out

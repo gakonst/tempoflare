@@ -1,5 +1,0 @@
-op charge(payer: address, gas_limit: u256, gas_price: u256) {
-    require gas_limit <= MAX_GAS else GasLimitTooHigh;
-@@@@
-op charge(payer: address, gas_limit: u256, gas_price: u256) {
-@@@@

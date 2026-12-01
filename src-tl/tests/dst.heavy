@@ -1,9 +1,0 @@
-0 8 40000 4 < tests/cover.tl
-0x5eed0001 4 20000 1 < examples/tip20_core.tl
-0x5eed0001 4 20000 1 < tests/cover.tl
-0x5eed0001 4 20000 2 < examples/tip20_core.tl
-0x5eed0001 4 20000 2 < tests/cover.tl
-0x5eed0001 4 20000 3 < examples/tip20_core.tl
-0x5eed0001 4 20000 3 < tests/cover.tl
-0x5eed0001 32 40000 < examples/tip20_core.tl
-0x5eed0001 32 40000 < examples/tip20.tl

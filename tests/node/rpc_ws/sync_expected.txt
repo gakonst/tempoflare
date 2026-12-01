@@ -1,2 +1,0 @@
-M {"jsonrpc":"2.0","id":1,"result":"0xeeb040b45a830201230cadc99d6c2874"}
-M {"jsonrpc":"2.0","method":"eth_subscription","params":{"subscription":"0xeeb040b45a830201230cadc99d6c2874","result":false}}

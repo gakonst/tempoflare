@@ -1,4 +1,4 @@
-// cf/store.tl: tempoflare's state store (STATE_FILES=cf; TEMPOFLARE.md,
+// cf/store.tl: tempoflare's state store (STATE_FILES=cf; README.md,
 // "The state store"). The node's state as rows of the Durable Object's
 // SQLite, through the host ABI's pg_get / pg_put / pg_del / pg_sync (the
 // world cf: cf/pg_sim.tl on x86, the host's imports on wasm), behind
@@ -2414,7 +2414,7 @@ fn cs_has_storage(addr: u64) -> u64 {
 
 // ---- the per-block state diff (TLDIFF01) ----
 // What the Chain DO writes to R2 after each commit for the replicas
-// (TEMPOFLARE.md, "The state diff"): little-endian u64 words,
+// (README.md, "The state diff"): little-endian u64 words,
 //   header (CS_DH bytes): "TLDIFF01", number, parent root (32), root (32),
 //     accounts, slots, codes
 //   per account the block wrote: address (32, zero padded), flags (bit 0

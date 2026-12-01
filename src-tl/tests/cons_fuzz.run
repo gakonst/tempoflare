@@ -1,2 +1,0 @@
-# Consensus input fuzz (drivers/cons_fuzz.tl): BLS-checked certificate, vote and batch mutants, catch-up over faulty in-process peers with gap heights and changed transactions, and a live DKG round's dealings, logs and acks with mutants, duplicates, wrong keys and wrong rounds; 0 wrong commits, 0 stalls, no forged DKG message taken (~3 s).
-40 $B < src-tl/consensus/fixtures/epoch_dkg.txt

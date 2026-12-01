@@ -1,2 +1,0 @@
-tests/lang2/pc_nonce_noguard.tl:63: error[guard]: op `increment_nonce` writes `nonces` in `nonces[account][nonce_key] += 1;` on a path that does not establish guard `key_set` (nonce_key != 0)
-tests/lang2/pc_nonce_noguard.tl: rejected (1 error(s))

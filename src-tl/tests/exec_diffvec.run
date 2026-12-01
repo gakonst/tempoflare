@@ -1,6 +1,0 @@
-# Differential regression vectors (tests/evm/diffvec.txt, statedump's line
-# protocol): the tl0 EVM's dump must equal Tempo's EVM's (oracle/evm-ref),
-# recorded in the golden. Covers CREATE over an account with storage but no
-# code or nonce on Tempo forks (storage reads empty during the creating tx,
-# untouched and re-zeroed slots keep their prior values).
-run < tests/evm/diffvec.txt => tests/golden-tl/exec/diffvec.out

@@ -1,7 +1,0 @@
-# The startup allocator over the kernel's hot loop (src-tl/tests/xe_mem.tl):
-# 0 page faults in every steady-state block, in the process that mapped the
-# plan and in a forked child that attached; a child that skips the attach
-# faults. Then the planted bug: no prefault at open must fail the check.
-8 4096
-4 256 1
-!1 8 4096 0 1

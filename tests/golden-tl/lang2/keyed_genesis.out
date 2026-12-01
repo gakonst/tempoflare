@@ -1,2 +1,0 @@
-tests/lang2/keyed_genesis.tl:10: error[genesis]: invariant `some` (supply[a] >= 1) does not hold in the all-zero genesis state
-tests/lang2/keyed_genesis.tl: rejected (1 error(s))

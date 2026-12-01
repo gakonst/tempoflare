@@ -1,0 +1,3 @@
+[submodule "tempolang"]
+	path = tempolang
+	url = https://github.com/tempoxyz/tempolang

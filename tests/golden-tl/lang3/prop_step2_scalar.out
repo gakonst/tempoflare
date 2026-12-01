@@ -1,1 +1,0 @@
-tests/lang3/prop_step2_scalar.tl:6: error[type]: invariant 'burned_once': with two bound variables every state it reads is a cell m[a][b] of them, in that order

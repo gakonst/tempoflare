@@ -1,2 +1,0 @@
-tests/hillclimb/facts_reject_ring.tl:14: error[facts]: op `mark`: `ring_ptr` is order (used as a key at line 18), stated delta
-tests/hillclimb/facts_reject_ring.tl: rejected (1 error(s))

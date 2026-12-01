@@ -1,2 +1,0 @@
-tests/lang3/flow_zone_ok_m1.tl:45: error[flow]: op `withdraw`: `balance[who] += amount;` writes public `balance`, but the op can revert on a secret(za) condition at line 43 (`require amount <= zbalance[who] else Insufficient;`); the revert leaks one bit (declassify the condition in a declassifier op)
-tests/lang3/flow_zone_ok_m1.tl: rejected (1 error(s))

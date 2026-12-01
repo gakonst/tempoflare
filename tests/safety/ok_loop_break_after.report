@@ -1,3 +1,0 @@
-fn w1 line 9 cost 404 traps 5 unproven 0 raw 0 @total
-fn main line 19 cost 407 traps 1 unproven 0 raw 0 @total
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 6 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0

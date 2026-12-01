@@ -1,2 +1,0 @@
-examples/precompiles/dex_price_kernel.tl: op `convert`: 12 storage operations on the worst path (7 reads, 5 writes)
-examples/precompiles/dex_price_kernel.tl: op `convert`: sload 7, sstore 5, keccak 0, log 0 (worst path)

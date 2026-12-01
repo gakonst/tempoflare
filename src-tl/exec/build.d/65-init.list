@@ -1,2 +1,0 @@
-# exec_init (owner: tl-exec2 init lane): one-time setup of every tl-exec module
-src-tl/exec/init.tl

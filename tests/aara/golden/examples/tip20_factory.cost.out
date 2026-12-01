@@ -1,6 +1,0 @@
-examples/precompiles/tip20_factory.tl: op `create_token`: 3 storage operations on the worst path (2 reads, 1 writes)
-examples/precompiles/tip20_factory.tl: op `create_token`: sload 2, sstore 1, keccak 3, log 0 (worst path)
-examples/precompiles/tip20_factory.tl: op `create_token_with_logo`: 3 storage operations on the worst path (2 reads, 1 writes)
-examples/precompiles/tip20_factory.tl: op `create_token_with_logo`: sload 2, sstore 1, keccak 3, log 0 (worst path)
-examples/precompiles/tip20_factory.tl: op `create_token_reserved_address`: 3 storage operations on the worst path (2 reads, 1 writes)
-examples/precompiles/tip20_factory.tl: op `create_token_reserved_address`: sload 2, sstore 1, keccak 3, log 0 (worst path)

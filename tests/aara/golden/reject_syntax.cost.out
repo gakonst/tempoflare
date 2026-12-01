@@ -1,3 +1,0 @@
-tests/aara/reject_syntax.tl: op `f`: 1 storage operations on the worst path (0 reads, 1 writes)
-tests/aara/reject_syntax.tl: op `f`: sload 0, sstore 1, keccak 0, log 0 (worst path)
-tests/aara/reject_syntax.tl:6: error[cost]: E170: op `f`: a malformed cost clause: expected 'RESOURCE N [+ K * len(X)] ..' at 'x'

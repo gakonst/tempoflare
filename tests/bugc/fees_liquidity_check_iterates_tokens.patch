@@ -1,9 +1,0 @@
-        if reserve_validator[user_token][validator_token] > 0 && reserve_validator[user_token][validator_token] >= price_out {
-@@@@
-        let i = 0;
-        while i < validator_token_count {
-            require reserve_validator[user_token][validator_token_at[i]] >= price_out else InsufficientLiquidity;
-            i += 1;
-        }
-        if reserve_validator[user_token][validator_token] > 0 && reserve_validator[user_token][validator_token] >= price_out {
-@@@@

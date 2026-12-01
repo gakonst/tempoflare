@@ -1,2 +1,0 @@
-tests/tlc/caps_stack.tl:6: error[limit]: op `f`: the depth of its expressions exceeds the tl checker's bounds
-tests/tlc/caps_stack.tl: rejected (1 error(s))

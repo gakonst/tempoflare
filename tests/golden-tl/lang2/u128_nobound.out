@@ -1,2 +1,0 @@
-tests/lang2/u128_nobound.tl:8: error[overflow]: op `deposit`: cannot prove `reserve[who]` does not overflow u128 in `reserve[who] += amount;`
-tests/lang2/u128_nobound.tl: rejected (1 error(s))

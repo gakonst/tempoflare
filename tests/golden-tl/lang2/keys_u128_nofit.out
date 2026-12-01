@@ -1,2 +1,0 @@
-tests/lang2/keys_u128_nofit.tl:31: error[overflow]: op `mark`: cannot prove key `head` fits in u128 in `amt[head]`
-tests/lang2/keys_u128_nofit.tl: rejected (1 error(s))

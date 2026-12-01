@@ -1,3 +1,0 @@
-# rt.tl read_all and flush loop on EAGAIN and short counts (non-blocking pipes).
-read
-write

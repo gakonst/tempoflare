@@ -1,2 +1,0 @@
-tests/aara/ok_list.tl: op `add_all`: 5 storage operations on the worst path (2 reads, 3 writes)
-tests/aara/ok_list.tl: op `add_all`: sload 2 + 2 * len(xs), sstore 1 + 3 * len(xs), keccak 2 + 6 * len(xs), log 1 + 1 * len(xs) (worst path)

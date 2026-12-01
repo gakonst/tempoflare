@@ -1,2 +1,0 @@
-# replay gate: a live p2p capture of the Tempo devnet (tests/net/devnet_p2p.txt)
-replay tests/net/devnet_p2p.txt tests/net/devnet_p2p.expected

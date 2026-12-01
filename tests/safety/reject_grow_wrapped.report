@@ -1,9 +1,0 @@
-fn mm line 7 cost 3 traps 2 unproven 0 raw 0 alloc run @trusted
-fn grow line 11 cost 6 traps 2 unproven 0 raw 0 run @total
-fn on_msg line 15 cost 13 traps 2 unproven 0 raw 2 run @run
-fn main line 21 cost 16 traps 1 unproven 0 raw 0
-site 17 kind 15
-site 18 kind 15
-violation 61 line 8
-summary fns 4 bounded 4 recursive 0 unbounded 0 bound_attr 0 total_attr 1 traps 7 unproven 0 raw 2 alloc_fns 1 run_reach 3 alloc_in_run 1 violations 1 inferred 0 dropped 0
-static run_report 0 alloc_in_run_report 0 run_lazy 0 run_alloc_fns 1 warm 0

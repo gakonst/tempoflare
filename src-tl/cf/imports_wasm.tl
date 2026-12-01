@@ -1,5 +1,5 @@
 // The wasm build's imports and exports (tlc build0 wasm-tf): the host ABI's
-// functions of module "tf" (TEMPOFLARE.md) in place of tests/cf/core_stub.tl,
+// functions of module "tf" (README.md) in place of tests/cf/core_stub.tl,
 // and the four exports the host calls. Bodies of imports are not emitted.
 
 @import("tf", "now") @total fn tf_now() -> u64 {

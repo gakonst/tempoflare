@@ -1,1 +1,0 @@
-tests/tlc/perr_key_scalar_inv.tl:4: error[type]: map key 'a': a state key is only allowed in an op

@@ -1,4 +1,4 @@
-// The tempoflare host ABI (TEMPOFLARE.md, "The host ABI" and "The ABI in
+// The tempoflare host ABI (README.md, "The host ABI" and "The ABI in
 // detail (host branch)") as tl0: the limits, the event and action kinds,
 // little-endian helpers, the action record encoder and decoder, the event
 // payload decoders and encoders, the config lines, and the host's

@@ -1,5 +1,0 @@
-src-tl/exec/aot_prof.tl
-src-tl/exec/evm.tl
-src-tl/exec/alist.tl
-src-tl/exec/trace.tl
-src-tl/exec/tx.tl

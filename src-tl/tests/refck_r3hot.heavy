@@ -1,6 +1,0 @@
-# refck_r3hot, longer runs of the tested modes (TL_HEAVY=1): 1M random
-# blocks of up to 12 writes (9 s), 300,000 with nohot (3 s), the wrap
-# family to gap 1500 (1.1M closes, 3 s)
-1 7 1000000 12 0
-1 8 300000 12 1
-2 1500 0

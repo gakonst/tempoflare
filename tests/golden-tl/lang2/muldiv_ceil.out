@@ -1,2 +1,0 @@
-tests/lang2/muldiv_ceil.tl:16: error[underflow]: op `swap`: cannot prove `out * 10000 - amount_in * 9970` does not underflow in `dust[who] = out * 10000 - amount_in * 9970;`
-tests/lang2/muldiv_ceil.tl: rejected (1 error(s))

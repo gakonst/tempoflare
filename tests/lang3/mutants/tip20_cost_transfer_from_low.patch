@@ -1,4 +1,0 @@
-op transfer_from(sender: address, from: address, to: address, amount: u256) cost 10 {
-@@@@
-op transfer_from(sender: address, from: address, to: address, amount: u256) cost 9 {
-@@@@

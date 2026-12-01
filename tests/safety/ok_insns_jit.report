@@ -1,8 +1,0 @@
-fn run_page line 8 cost 7 traps 1 unproven 0 raw 2 @trusted
-fn answer line 16 cost 10 traps 1 unproven 0 raw 0 @total
-fn main line 20 cost 15 traps 1 unproven 0 raw 0 @total
-site 12 kind 15
-site 12 kind 15
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 3 unproven 0 raw 2 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
-insns answer line 16 ins 208 budget 400 cycles 96 top run_page 128
-insns budgets 1 over 0 unbounded 0 cost_assumed 0 jit_verified 1

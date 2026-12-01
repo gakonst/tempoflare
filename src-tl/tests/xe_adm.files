@@ -1,8 +1,0 @@
-rt.tl
-sys.tl
-xe/xe_rec.tl
-xe/xe_sys.tl
-xe/xe_mem.tl
-xe/xe_aix.tl
-xe/xe_adm.tl
-drivers/xe_adm_test.tl

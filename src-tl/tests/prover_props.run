@@ -1,2 +1,0 @@
-# tests/prover_props.rs, frozen. At 20000 cases the stats equal the Rust implementation's (11300 8700 8687; 6791 6780), and limbs i_minus_one is I512::from_i64(-1).
-2000 => tests/golden-tl/prover_props-2000.out

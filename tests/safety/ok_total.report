@@ -1,7 +1,0 @@
-fn body_last line 10 cost 5 traps 3 unproven 0 raw 0 run @run @total
-fn fee_refund line 18 cost 4 traps 2 unproven 0 raw 0 run @run @total
-fn avg_fee line 25 cost 4 traps 2 unproven 0 raw 0 run @run @total
-fn main line 32 cost 39 traps 9 unproven 2 raw 0
-site 39 kind 1
-site 39 kind 1
-summary fns 4 bounded 4 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 16 unproven 2 raw 0 alloc_fns 0 run_reach 3 alloc_in_run 0 violations 0 inferred 0 dropped 0

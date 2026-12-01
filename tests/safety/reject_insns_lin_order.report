@@ -1,9 +1,0 @@
-fn pair line 9 cost 4194313 traps 1 unproven 0 raw 0 @trusted
-fn count line 15 cost 4194309 traps 3 unproven 1 raw 0 @trusted
-fn main line 25 cost 4194316 traps 1 unproven 0 raw 0 @total
-site 18 kind 14
-violation 137 line 9
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 1 traps 5 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-insns pair line 9 ins 34 + 8 * n budget 60 unbounded size n of count line 10
-insns count line 15 ins 17 + 8 * n budget 40 + 12 * n cycles 6 + 3 * n
-insns budgets 2 over 0 unbounded 1 cost_assumed 0

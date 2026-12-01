@@ -1,2 +1,0 @@
-tests/tlc/conj_bad.tl:3: error[overflow]: op `f`: cannot prove `s + x` does not overflow u256 in `require s + x > x && x <= m[p] else E;`
-tests/tlc/conj_bad.tl: rejected (1 error(s))

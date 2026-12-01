@@ -1,1 +1,0 @@
-tests/lang3/prop_old_nested.tl:6: error[syntax]: 'old': old() inside old()

@@ -1,1 +1,0 @@
-jit bound: jit_poly1305 page decodes to 25 + 41 * trips, over its declared 25 + 40 * trips

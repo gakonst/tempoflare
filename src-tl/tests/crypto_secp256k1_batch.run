@@ -1,5 +1,0 @@
-# ec_recover_batch against ec_recover on every bench signature and a
-# spoiled copy, in batches of 1..256, 7 and 100 (exit 3 on a mismatch), on
-# the tl0 code and on the generated code; then a short timing.
-64 < tests/crypto/secp256k1/frozen/bench.txt
-256 jit < tests/crypto/secp256k1/frozen/bench.txt

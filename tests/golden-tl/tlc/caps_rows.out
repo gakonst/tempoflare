@@ -1,4 +1,0 @@
-tests/tlc/caps_rows.tl:10: error[limit]: op `transfer_from`: the number of prover rows exceeds the tl checker's bounds
-    aliasing: spender != from != to (pairwise)
-    path: if allowance[from][spender] != max_u256 -> then
-tests/tlc/caps_rows.tl: rejected (1 error(s))

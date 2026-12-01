@@ -1,8 +1,0 @@
-# dk_scalar_ok checked a dealer's share scalar against r with ep_cmp (which stops at the first byte that differs) and scanned for a nonzero byte with an early return, so the time it took depended on the share. With the share declared secret (dk_take's // ct-secret: s), cttaint (crypto/cttaint.tl) rejects the reintroduced form on its line.
-class=constant-time
-fix=e9e3eaa7
-file=consensus/dkg.tl
-edit='s/(\@span\(s, 32\) fn dk_scalar_ok\(s: u64\) -> u64 \{\n).*?\n\}\n/$1    if ep_cmp(s, dk_r_m(), 32) != 0 {\n        return 0;\n    }\n    let i = 0;\n    while i < 32 fuel 32 {\n        if mem_ld8(s, 32, i) != 0 {\n            return 1;\n        }\n        i = i + 1;\n    }\n    return 0;\n}\n/s'
-ct=files:sx_validator
-diag=': pubfn'
-at='if ep_cmp\(s, dk_r_m\(\), 32\) != 0|if mem_ld8\(s, 32, i\) != 0'

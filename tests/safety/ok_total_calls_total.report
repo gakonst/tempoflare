@@ -1,5 +1,0 @@
-fn credit line 8 cost 10 traps 4 unproven 0 raw 0 run @total
-fn transfer line 23 cost 21 traps 4 unproven 0 raw 0 run @run @total
-fn main line 38 cost 72 traps 5 unproven 1 raw 0
-site 43 kind 1
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 13 unproven 1 raw 0 alloc_fns 0 run_reach 2 alloc_in_run 0 violations 0 inferred 0 dropped 0

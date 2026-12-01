@@ -1,5 +1,5 @@
 # The host DST (src-tl/cf/dst.tl: the toy follower on the simulated
-# Cloudflare host src-tl/cf/sim.tl; TEMPOFLARE.md "The ABI in detail").
+# Cloudflare host src-tl/cf/sim.tl; README.md "The ABI in detail").
 # 1000 seeds under crashes, rollbacks, lost / duplicate / reordered fetches,
 # upstream errors, R2 lag and late alarms: no check fails (about 1 s).
 swarm 1 1000

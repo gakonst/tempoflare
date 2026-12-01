@@ -1,2 +1,0 @@
-tests/lang3/prop_step_once.tl:7: error[invariant]: op `set` may break invariant `kind_once` (kind[id] == old(kind[id]) when old(kind[id]) >= 1)
-tests/lang3/prop_step_once.tl: rejected (1 error(s))

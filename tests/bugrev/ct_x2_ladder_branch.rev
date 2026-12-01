@@ -1,9 +1,0 @@
-# the X25519 ladder swaps only when the scalar bit says so (an if on the bit) instead of a masked swap. cttaint (crypto/cttaint.tl) finds every function a declared
-# secret reaches and rejects the reintroduced form on its line.
-class=constant-time
-fix=f34f67fd
-file=crypto/x25519.tl
-edit='s/swap = swap \^ kt;\n        ct_x2_cswap\(swap, 1, 3\);\n        ct_x2_cswap\(swap, 2, 4\);/swap = swap ^ kt;\n        if swap == 1 {\n            ct_x2_cswap(1, 1, 3);\n            ct_x2_cswap(1, 2, 4);\n        }/'
-ct=files:crypto_x25519
-diag=': branch'
-at='if swap == 1 \{'

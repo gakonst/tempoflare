@@ -1,6 +1,0 @@
-tests/lang3/flow_zone_ok_m3.tl:32: error[flow]: op `ztransfer`: parameter `to` is secret(za), but the op is public; an op reads only its own zone's secrets
-tests/lang3/flow_zone_ok_m3.tl:32: error[flow]: op `ztransfer`: parameter `amount` is secret(za), but the op is public; an op reads only its own zone's secrets
-tests/lang3/flow_zone_ok_m3.tl:33: error[flow]: op `ztransfer`: reads secret(za) `zfee`, but the op is public; an op reads only its own zone's secrets
-tests/lang3/flow_zone_ok_m3.tl:33: error[flow]: op `ztransfer`: reads secret(za) `zbalance`, but the op is public; an op reads only its own zone's secrets
-tests/lang3/flow_zone_ok_m3.tl:38: error[flow]: op `ztransfer`: reads secret(za) `zfees`, but the op is public; an op reads only its own zone's secrets
-tests/lang3/flow_zone_ok_m3.tl: rejected (5 error(s))

@@ -1,3 +1,0 @@
-# Recomputes the DKG outcome of live boundary blocks (tempo v1.18.3 devnets, epoch length 50) byte for byte from their epochs' dealer logs and the validator config storage: 23 boundaries of a devnet with the stub tl validator (two failed rounds carrying the Output forward), then 24 of one with the full-state tl validator (its dealing selected in 5 outcomes, two boundary blocks it proposed); parse-back of our outcome and of a log the tl dealer signs; 5 canaries (~10 s each).
-replay < src-tl/consensus/fixtures/dkg_outcome.txt => tests/golden-tl/dkg_outcome.out
-replay < src-tl/consensus/fixtures/dkg_outcome_live.txt => tests/golden-tl/dkg_outcome_live.out

@@ -1,7 +1,0 @@
-# The account index against a model (src-tl/tests/xe_aix.tl): order of
-# assignment, finds, batches, a full index, ground addresses, a forked
-# reader; at the hot cap nothing reaches the overflow stash, with a cap of 4
-# the stash is used and every lookup still answers.
-1
-2
-3 4

@@ -1,3 +1,0 @@
-tests/lang2/keyed_nosupply.tl:35: error[invariant]: op `mint` may break invariant `cons` (sum(balance[t]) + pool[t] == supply[t])
-    aliasing: t != to
-tests/lang2/keyed_nosupply.tl: rejected (1 error(s))

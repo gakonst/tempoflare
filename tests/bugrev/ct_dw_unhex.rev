@@ -1,9 +1,0 @@
-# net/dpeers.tl dw_unhex decoded the devp2p node key file with hex_val (an if per digit range) and returned at the first non-digit, so its timing followed the key's digits; the fix decodes every digit with masks (na_hexd) and ORs the verdict once. cttaint (crypto/cttaint.tl) finds every function a declared
-# secret reaches and rejects the reintroduced form on its line.
-class=constant-time
-fix=59347380
-file=net/dpeers.tl
-edit='s/        let h = na_hexd\(mem_ld8\(s, sl, j\)\);\n        let l = na_hexd\(mem_ld8\(s, sl, j1\)\);\n/        let h = hex_val(mem_ld8(s, sl, j));\n        let l = hex_val(mem_ld8(s, sl, j1));\n        if h > 15 || l > 15 {\n            return 0;\n        }\n/'
-ct=files:net_dpeers
-diag=': branch'
-at='if h > 15 \|\| l > 15'

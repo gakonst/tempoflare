@@ -1,8 +1,0 @@
-seed 0x5eed0001 ops 10000 ok 8177 reverts 1823 trace 0x2844af64207d8d47
-seed 0x5eed0002 ops 10000 ok 8145 reverts 1855 trace 0x3ec3fc00739585c7
- ops 20000 ok 16322 reverts 3678 0 2869 0
-create 4733 320
-claim 1997 2995
-set_admin 4819 216
-push 4773 147
-exit 0

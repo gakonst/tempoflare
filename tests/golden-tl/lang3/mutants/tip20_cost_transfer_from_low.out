@@ -1,2 +1,0 @@
-diag cost 144 transfer_from||sender != from != to (pairwise)|if allowance[from][sender] != max_u256 -> then
-stats 26 52 59 398

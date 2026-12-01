@@ -1,4 +1,0 @@
-# Simplex's own resolver (channel 2): wire bytes, validate() and produce() over the certificates of a live capture, BLS-checked
-codec tests/net/devnet_p2p.txt => tests/net/sxres.expected
-# fetching and serving over loopback TCP between tl peers (forked)
-loop tests/net/devnet_p2p.txt

@@ -1,9 +1,0 @@
-fn z8 line 5 cost 4194312 traps 1 unproven 0 raw 0 @total @pre
-fn main line 9 cost 4194318 traps 1 unproven 0 raw 0 @total
-fn s10 line 14 cost 4194315 traps 2 unproven 0 raw 0 @total
-fn w8 line 19 cost 4194309 traps 5 unproven 1 raw 0 @trusted
-site 22 kind 14
-violation 136 line 14
-summary fns 4 bounded 4 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 9 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-insns s10 line 14 ins 56 budget 52 cycles 20 top w8 47
-insns budgets 1 over 1 unbounded 0 cost_assumed 0

@@ -1,9 +1,0 @@
-fn take line 6 cost 5 traps 3 unproven 0 raw 0
-fn put line 13 cost 11 traps 3 unproven 0 raw 0
-fn main line 20 cost 14 traps 1 unproven 0 raw 0
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 7 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 1 dropped 0
-capacity vars 1 inserts 10 fatal 0 trusted 0
-infer take line 6
-infer put line 13
-infer main line 20
-infer: 3 functions, 15 lines

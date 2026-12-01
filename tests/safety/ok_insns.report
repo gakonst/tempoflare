@@ -1,9 +1,0 @@
-fn step line 6 cost 4 traps 2 unproven 0 raw 0 @total
-fn sum8 line 14 cost 85 traps 3 unproven 0 raw 0 @total
-fn probe line 29 cost 8 traps 3 unproven 0 raw 0 @total
-fn both line 38 cost 98 traps 1 unproven 0 raw 0 @total
-fn main line 42 cost 104 traps 1 unproven 0 raw 0 @total
-summary fns 5 bounded 5 recursive 0 unbounded 0 bound_attr 0 total_attr 5 traps 10 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
-insns sum8 line 14 ins 156 budget 400 cycles 53 top loop line 17 144
-insns both line 38 ins 203 budget 1000 cycles 76 top loop line 17 144, probe 40
-insns budgets 2 over 0 unbounded 0 cost_assumed 1

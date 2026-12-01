@@ -1,8 +1,0 @@
-fn nop line 8 cost 2 traps 1 unproven 0 raw 0 @total
-fn run line 12 cost 14 traps 2 unproven 1 raw 0 @total
-fn main line 22 cost 17 traps 1 unproven 0 raw 0 @total
-site 18 kind 8
-violation 65 line 18
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 4 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-modifies fns 1 reached 1
-region: 3 raw sites and 0 additions proven, 0 call sites checked, 0 functions with requirements

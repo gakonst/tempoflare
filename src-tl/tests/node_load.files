@@ -1,8 +1,0 @@
-rt.tl
-node/hex.tl
-crypto/keccak.tl
-crypto/keccak_f.tl
-crypto/sha256.tl
-crypto/secp256k1.tl
-crypto/secp256k1_sign.tl
-drivers/node_load.tl

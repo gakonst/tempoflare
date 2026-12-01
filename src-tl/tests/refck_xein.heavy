@@ -1,7 +1,0 @@
-# TL_HEAVY=1 (tests/xe/refck_xein.sh), wall times on the shared 4-core Hand,
-# 2026-11-30: exhaustive to depth 8 (2,515,625 sequences of 8 steps, ~48 s),
-# the blocks family long enough for worker 0's 16 MiB arena to wrap (7,000
-# blocks, 70,000 records, ~49 s), and 100,000 random runs of 40 steps (~35 s)
-x 8
-b 7000
-r 2 100000 40

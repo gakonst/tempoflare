@@ -1,9 +1,0 @@
-fn add line 11 cost 8 traps 5 unproven 0 raw 0 @total
-fn sum line 22 cost 70 traps 6 unproven 2 raw 0 @total
-fn main line 34 cost 93 traps 1 unproven 0 raw 0 @total
-site 27 kind 8
-site 28 kind 8
-violation 65 line 27
-violation 65 line 28
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 12 unproven 2 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 2 inferred 1 dropped 0
-capacity vars 1 inserts 5 fatal 0 trusted 0

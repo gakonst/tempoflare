@@ -1,7 +1,0 @@
-# the reader taking the entry's address again for every word it copies (v2l_acct takes it once): a flip between two words mixes the old entry and the new
-rt.tl
-store/lines.tl
-!tests/mc_model_attach.tl
-tests/mc.tl
-tests/mc_attach.tl
-edit tests/mc_model_attach.tl s/(store64\(r[^;\n]*load64\()e\b/$1v2l_ae(0, p)/g

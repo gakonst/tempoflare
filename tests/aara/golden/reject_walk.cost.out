@@ -1,3 +1,0 @@
-tests/aara/reject_walk.tl: op `total`: 2 storage operations on the worst path (1 reads, 1 writes)
-tests/aara/reject_walk.tl: op `total`: sload 1 + 2 * len(v), sstore 0 + 1 * len(v), keccak 0 + 2 * len(v), log 0 (worst path)
-tests/aara/reject_walk.tl:10: error[cost]: E173: op `total`: states sload 100 + 1 * len(v), below the inferred sload 1 + 2 * len(v) at len(v) large

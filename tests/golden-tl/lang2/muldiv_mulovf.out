@@ -1,2 +1,0 @@
-tests/lang2/muldiv_mulovf.tl:11: error[overflow]: op `swap`: cannot prove `amount_in * 9970` does not overflow u256 in `let out = amount_in * 9970 / FEE_DEN;`
-tests/lang2/muldiv_mulovf.tl: rejected (1 error(s))

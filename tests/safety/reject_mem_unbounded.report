@@ -1,5 +1,0 @@
-fn main line 9 cost inf traps 4 unproven 0 raw 0 alloc
-violation 213 line 13
-summary fns 1 bounded 0 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 4 unproven 0 raw 0 alloc_fns 1 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-infer main line 9
-infer: 1 functions, 9 lines

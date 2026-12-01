@@ -1,2 +1,0 @@
-tests/lang3/prop_ensures_wrong.tl:7: error[ensures]: op `increment_nonce` may break `ensures nonces[account] == old(nonces[account]) + 2`
-tests/lang3/prop_ensures_wrong.tl: rejected (1 error(s))

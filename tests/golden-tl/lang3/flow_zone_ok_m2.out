@@ -1,2 +1,0 @@
-tests/lang3/flow_zone_ok_m2.tl:51: error[flow]: op `settle_fees`: declassify outside a declassifier; only an op marked declassifier(ZONE) lowers a label
-tests/lang3/flow_zone_ok_m2.tl: rejected (1 error(s))

@@ -1,2 +1,0 @@
-tests/bugc/zone_fee_estimate_leak.tl:14: error[flow]: op `update_base_fee`: reads secret(za) `zgas_used`, but the op is public; an op reads only its own zone's secrets
-tests/bugc/zone_fee_estimate_leak.tl: rejected (1 error(s))

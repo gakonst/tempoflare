@@ -1,1 +1,0 @@
-tests/tlc/perr_opaque_rhs.tl:4: error[type]: 'h' does not have the left side's type (or is not 0)

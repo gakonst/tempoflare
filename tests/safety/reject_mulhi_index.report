@@ -1,5 +1,0 @@
-fn pick line 5 cost 3 traps 2 unproven 1 raw 0 @total @pre
-fn main line 8 cost 6 traps 2 unproven 0 raw 0
-site 6 kind 8
-violation 65 line 6
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 1 traps 4 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0

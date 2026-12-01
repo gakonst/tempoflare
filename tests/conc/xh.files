@@ -1,8 +1,0 @@
-# xe_pool's control page under the model checker (src-tl/tests/mc_xh.tl)
-rt.tl
-store/lines.tl
-xe/xe_sys.tl
-!xe/xe_pool.tl
-tests/mc.tl
-tests/mc_xh.tl
-edit xe/xe_pool.tl s/pid != 0 && xo_wait4\(pid, 1\) == pid/mch_reaped(sv - 1) == 1/

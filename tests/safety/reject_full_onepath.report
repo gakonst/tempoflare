@@ -1,7 +1,0 @@
-fn q_push line 11 cost 6 traps 4 unproven 1 raw 0 run @must
-fn on_two line 21 cost 13 traps 1 unproven 0 raw 0 run @run
-fn main line 31 cost 17 traps 1 unproven 0 raw 0
-site 15 kind 1
-violation 64 line 22
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 6 unproven 1 raw 0 alloc_fns 0 run_reach 2 alloc_in_run 0 violations 1 inferred 0 dropped 0
-capacity vars 1 inserts 5 fatal 0 trusted 0

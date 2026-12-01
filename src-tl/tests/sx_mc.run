@@ -1,8 +1,0 @@
-# Explicit-state model checker over the real Simplex voter, refined against
-# proto/simplex.tl (drivers/sx_mc.tl): the default suite (byzantine node 3:
-# views <= 1 with the base, one drop, one crash, hooks pending and two
-# byzantine votes; views <= 2 with a certificate; GST liveness K <= 3),
-# every coverage row refined, the five SXM_* voter mutants each rejected
-# with a trace, the lint (every voter global classified, every @run handler
-# driven) and the meter line (about 80 s on 12 workers; one worker per CPU).
-1

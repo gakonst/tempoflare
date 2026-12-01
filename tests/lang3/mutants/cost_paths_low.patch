@@ -1,4 +1,0 @@
-op pick(who: address, x: u256) cost 6 {
-@@@@
-op pick(who: address, x: u256) cost 5 {
-@@@@

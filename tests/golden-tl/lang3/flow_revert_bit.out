@@ -1,2 +1,0 @@
-tests/lang3/flow_revert_bit.tl:15: error[flow]: op `ztransfer`: `transfers += 1;` writes public `transfers`, but the op can revert on a secret(za) condition at line 14 (`require amount <= zbalance[from] else Insufficient;`); the revert leaks one bit (declassify the condition in a declassifier op)
-tests/lang3/flow_revert_bit.tl: rejected (1 error(s))

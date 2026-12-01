@@ -1,3 +1,0 @@
-# Gas schedule totality (src-tl/exec/drivers/gascheck.tl): every fork row
-# defines every opcode with a static cost and names each dynamic rule.
-=> tests/golden-tl/exec/gascheck.out

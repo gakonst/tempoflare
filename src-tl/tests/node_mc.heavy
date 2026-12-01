@@ -1,2 +1,0 @@
-# Every sequence of 7 hook calls (58,851 sequences, ~2.5 min CPU, ~50 s on 5 CPUs).
-7 0 15 $B/t_cons_fuzz.out < tests/node_mc/chain3.txt

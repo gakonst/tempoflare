@@ -1,2 +1,0 @@
-# tests/dst.rs fuzz_native_in_tl0, frozen: 200 programs, 22872 calls, native code against interp.tl, miscompiles 0. The native side is gen0's module of each program since gen.tl retired (dst/native_g0.tl): the same lines.
-=> sha256 b2b1744613b1e5d69cbcca9c6bfe3def544a2eb4d600eecb0ca593c4fa4bae1e

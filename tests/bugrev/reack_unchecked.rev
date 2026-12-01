@@ -1,8 +1,0 @@
-# A held dealer's message got our DKG ack again without the match check.
-class=out-of-order-state
-fix="#269 (9ea38154)"
-file=consensus/dkg.tl
-edit='s/        return dk_reack\(d, m, n\);/        dk_n_ack = dk_n_ack + 1;\n        return dk_put_ack(d);/'
-build=validator
-expect=90
-at='dk_put_ack'

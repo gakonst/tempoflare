@@ -1,2 +1,0 @@
-tests/tlc/caps_tables.tl:25: error[limit]: op `f`: the prover's row count exceeds the tl checker's bounds
-tests/tlc/caps_tables.tl: rejected (1 error(s))

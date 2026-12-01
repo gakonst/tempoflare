@@ -1,7 +1,0 @@
-rt.tl
-sys.tl
-crypto/x25519.tl
-crypto/drivers/vecfile.tl
-crypto/drivers/x25519.tl
-crypto/drivers/ci_lib.tl
-tests/crypto_x25519.tl

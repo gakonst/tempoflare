@@ -1,8 +1,0 @@
-fn scan line 6 cost 2097156 traps 3 unproven 1 raw 0 @trusted
-fn walk line 15 cost 2097159 traps 1 unproven 0 raw 0 @total
-fn main line 19 cost 2097163 traps 1 unproven 0 raw 0 @total
-site 8 kind 14
-violation 137 line 15
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 5 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-insns walk line 15 ins 14 + 5 * n budget 100000 unbounded size n of scan line 16
-insns budgets 1 over 0 unbounded 1 cost_assumed 0

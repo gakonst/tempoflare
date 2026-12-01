@@ -1,7 +1,0 @@
-fn mix line 5 cost 4 traps 3 unproven 0 raw 0 @total
-fn many line 13 cost 149 traps 3 unproven 0 raw 0 @total
-fn main line 23 cost 152 traps 1 unproven 0 raw 0 @total
-violation 136 line 13
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 7 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-insns many line 13 ins 254 budget 30 cycles 91 top loop line 16 240
-insns budgets 1 over 1 unbounded 0 cost_assumed 0

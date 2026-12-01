@@ -1,7 +1,0 @@
-# the marshal resolver over loopback TCP between tl peers (forked)
-loop
-# golden bytes: a live capture of channel 4 against Tempo v1.18.3 validators
-codec tests/net/resolver_p2p.txt => tests/net/resolver_p2p.expected
-# real Moderato block 2,780,000 (530 transactions: index keys of 1, 2 and 3
-# bytes) passes the body check; six mutants keeping its header are refused
-body tests/net/moderato_body.txt => tests/net/moderato_body.expected

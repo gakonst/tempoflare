@@ -1,8 +1,0 @@
-prop i_minus_one_is_from_i64_minus_one: 5/5
-limbs i_minus_one: 18446744073709551615 18446744073709551615 18446744073709551615 18446744073709551615 18446744073709551615 18446744073709551615 18446744073709551615 18446744073709551615
-prop u256_edges_are_neither_overclaimed_nor_off_by_one: 7/7
-prop overflow_during_elimination_never_proves: 1/1
-prop infeasible_never_claims_a_feasible_system_is_infeasible: 20000/20000
-stats infeasible_never_claims_a_feasible_system_is_infeasible: 11300 8700 8687
-prop prove_nonneg_never_proves_a_false_goal: 20000/20000
-stats prove_nonneg_never_proves_a_false_goal: 6791 6780

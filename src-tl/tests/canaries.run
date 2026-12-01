@@ -1,2 +1,0 @@
-# tests/canaries.rs and canaries_more.rs, frozen: tip20_core accepted (6 ops, 12 alias cases, 17 paths, 68 obligations; now 283 with the ops' ensures, modifies and completes clauses), 11/11 canaries (now 12/12), 16/16 more (two narrowed requires are rejected by their op's completes clause first), 3/3 blind spots (now caught by the op specs), 6/6 ill-formed.
-examples/tip20_core.tl => tests/golden-tl/canaries.out

@@ -1,9 +1,0 @@
-# #119's other side (node_mc P1): a held arm that certifies without
-# verifying compiles under the exhaustive match; node_mc's P1 finds a
-# certify answering 1 for a block this incarnation never verified.
-class=out-of-order-state
-fix="#119 (da8bc711)"
-file=node/voter.tl
-edit='s/(        VtSt\.Have => \{\n)(?:.*\n)*?(        \}\n        VtSt\.Valid)/$1            return 1;\n$2/'
-test='sh tests/node_mc/run.sh "$TL0C" 1'
-want='nodemc: P1 violated: certified (a block this node never verified|an invalid block)'

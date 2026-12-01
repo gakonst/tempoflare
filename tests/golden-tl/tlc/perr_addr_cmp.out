@@ -1,1 +1,0 @@
-tests/tlc/perr_addr_cmp.tl:2: error[type]: addresses compare only with == or !=

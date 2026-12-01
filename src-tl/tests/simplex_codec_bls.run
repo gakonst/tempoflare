@@ -1,2 +1,0 @@
-# commonware 2026.10.0 golden codec with BLS verification (consensus/verify.tl on src-tl/crypto): quick = 1 vote + 3 certificates verified, tampered ones rejected, codec 60/60 (~11 s on a loaded Hand).
-quick

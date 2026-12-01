@@ -1,7 +1,0 @@
-tests/lang2/pc_validator_config_nobound.tl:109: error[overflow]: op `update_validator`: cannot prove key `index_of[sender]` fits in u64 in `v_pubkey[index_of[sender]]`
-    aliasing: sender != new_validator; public_key != addrs
-    path: if new_validator != sender -> then
-tests/lang2/pc_validator_config_nobound.tl:127: error[overflow]: op `change_validator_status`: cannot prove key `index_of[validator]` fits in u64 in `v_active[index_of[validator]]`
-    aliasing: sender != validator
-    path: if active == 0 -> then
-tests/lang2/pc_validator_config_nobound.tl: rejected (2 error(s))

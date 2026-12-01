@@ -1,3 +1,0 @@
-tests/lang3/big_const.tl:16: error[overflow]: op `scale_bad`: cannot prove `x * 340282366920938463463374607431768211456` does not overflow u256 in `s = x * BIG;`
-    counterexample: `x` = 340282366920938463463374607431768211456
-tests/lang3/big_const.tl: rejected (1 error(s))

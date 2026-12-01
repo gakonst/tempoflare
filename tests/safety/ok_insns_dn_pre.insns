@@ -1,7 +1,0 @@
-fn dpre line 22 ins 851982 cyc 272635 top loop line 25 851968
-fn dtail line 34 ins 1703994 cyc 545278 top loop line 37 1703936, loop line 41 42
-fn dhalf line 50 ins 10485779 cyc 3753909 top loop line 53 10485760
-fn upm line 62 ins 12582920 cyc 3837792 top loop line 69 12582900
-fn mv line 77 ins 8781801 cyc 3207323 top loop line 107 7339976, loop line 90 5242880, loop line 97 1441792
-fn m20 line 118 ins 945 cyc 351 top mv 918
-fn main line 124 ins 4982 cyc 1784 top mv 1629, loop line 144 1280, m20 945

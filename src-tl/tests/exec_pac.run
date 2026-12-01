@@ -1,4 +1,0 @@
-# evm.tl's analysis cache for code kept by code hash (src-tl/exec/drivers/evm_pac.tl):
-# cached copies equal fresh analyses, hits and misses by hash and length, and
-# a JUMP through a cached copy.
-

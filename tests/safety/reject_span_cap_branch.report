@@ -1,9 +1,0 @@
-fn t_mmap line 9 cost 3 traps 2 unproven 0 raw 0 alloc @trusted
-fn init line 13 cost 12 traps 2 unproven 1 raw 0 @total
-fn get line 25 cost 5 traps 3 unproven 0 raw 1 @total
-fn main line 30 cost 22 traps 1 unproven 0 raw 0 @total
-site 21 kind 3
-site 27 kind 15
-violation 65 line 21
-violation 65 line 27
-summary fns 4 bounded 4 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 8 unproven 1 raw 1 alloc_fns 1 run_reach 0 alloc_in_run 0 violations 2 inferred 0 dropped 0

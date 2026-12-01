@@ -1,7 +1,0 @@
-fn insert line 7 cost 9 traps 3 unproven 0 raw 0 halts 1 @total
-fn main line 19 cost 12 traps 1 unproven 0 raw 0 @total
-violation 130 line 14
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 4 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-halt 9
-halts 1 fns 1
-ensures fns 1 returns 2 calls 1

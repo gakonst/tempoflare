@@ -1,4 +1,0 @@
-# Tempo semantics vectors (src-tl/exec/drivers/tempotest.tl): fee token,
-# AA intrinsic gas, nonces, storage credits; each vector cites the Tempo
-# source it was derived from.
-

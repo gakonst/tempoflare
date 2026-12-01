@@ -1,4 +1,4 @@
-// The host DST (TEMPOFLARE.md, "The ABI in detail (host branch)"): the toy
+// The host DST (README.md, "The ABI in detail (host branch)"): the toy
 // follower (src-tl/cf/toy.tl) on the simulated Cloudflare host
 // (src-tl/cf/sim.tl), TigerBeetle's VOPR in shape (drivers/vopr.tl): a seed
 // picks the follower's config and the host's fault options (swarm

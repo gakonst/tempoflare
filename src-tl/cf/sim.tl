@@ -1,4 +1,4 @@
-// The simulated Cloudflare host (TEMPOFLARE.md, "The ABI in detail (host
+// The simulated Cloudflare host (README.md, "The ABI in detail (host
 // branch)"): the tf world (src-tl/cf/abi.tl) for one Durable Object, its
 // SQLite pages, R2, the upstream and the alarm, in world/sim.tl's style.
 // Everything is a function of the seed: one splitmix64 PRNG, one virtual

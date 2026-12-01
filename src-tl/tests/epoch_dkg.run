@@ -1,2 +1,0 @@
-# A DKG round of a live devnet (5 validators, tempo v1.18.3, epoch length 50) replayed as its tl player: 4 dealings verified and acknowledged, 4 dealer logs verified against the round summary, each carrying our ack byte for byte, the share Lagrange-combined and checked against the next epoch's polynomial; dealing with the share it got (its own player accepts it, every evaluation matches the commitment, its signed log verifies, the same polynomial after a restart); 6 canaries (~3 s).
-replay < src-tl/consensus/fixtures/epoch_dkg.txt => tests/golden-tl/epoch_dkg.out

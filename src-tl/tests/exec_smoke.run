@@ -1,3 +1,0 @@
-# Hand-built states through tx_run (src-tl/exec/drivers/evmsmoke.tl):
-# storage and gas used.
-=> tests/golden-tl/exec/evmsmoke.out

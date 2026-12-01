@@ -1,8 +1,0 @@
-examples/precompiles/tip20_channel_reserve_node.tl: op `close_grace_period`: 1 storage operations on the worst path (0 reads, 1 writes)
-examples/precompiles/tip20_channel_reserve_node.tl: op `close_grace_period`: sload 0, sstore 1, keccak 0, log 0 (worst path)
-examples/precompiles/tip20_channel_reserve_node.tl: op `voucher_typehash`: 1 storage operations on the worst path (0 reads, 1 writes)
-examples/precompiles/tip20_channel_reserve_node.tl: op `voucher_typehash`: sload 0, sstore 1, keccak 0, log 0 (worst path)
-examples/precompiles/tip20_channel_reserve_node.tl: op `get_channel_state`: 6 storage operations on the worst path (3 reads, 3 writes)
-examples/precompiles/tip20_channel_reserve_node.tl: op `get_channel_state`: sload 3, sstore 3, keccak 3, log 0 (worst path)
-examples/precompiles/tip20_channel_reserve_node.tl: op `storage_credits_of`: 2 storage operations on the worst path (1 reads, 1 writes)
-examples/precompiles/tip20_channel_reserve_node.tl: op `storage_credits_of`: sload 1, sstore 1, keccak 1, log 0 (worst path)

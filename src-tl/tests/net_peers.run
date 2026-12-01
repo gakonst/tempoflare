@@ -1,2 +1,0 @@
-# net/peers.tl never blocks its loop on a peer: silent handshakes, a trickled record, growing records, a member that never reads, an oversized header, a connection flood (loopback, one process; ~5 s).
-=> tests/net/peers.expected

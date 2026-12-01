@@ -1,8 +1,0 @@
-examples/precompiles/configurable_account.tl: op `update_config`: 5 storage operations on the worst path (4 reads, 1 writes)
-examples/precompiles/configurable_account.tl: op `update_config`: sload 4, sstore 1, keccak 4, log 0 (worst path)
-examples/precompiles/configurable_account.tl: op `set_authority`: 3 storage operations on the worst path (0 reads, 3 writes)
-examples/precompiles/configurable_account.tl: op `set_authority`: sload 0, sstore 3, keccak 0, log 0 (worst path)
-examples/precompiles/configurable_account.tl: op `upgrade_account`: 6 storage operations on the worst path (4 reads, 2 writes)
-examples/precompiles/configurable_account.tl: op `upgrade_account`: sload 4, sstore 2, keccak 3, log 0 (worst path)
-examples/precompiles/configurable_account.tl: op `register`: 3 storage operations on the worst path (1 reads, 2 writes)
-examples/precompiles/configurable_account.tl: op `register`: sload 1, sstore 2, keccak 3, log 0 (worst path)

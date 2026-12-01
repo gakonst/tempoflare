@@ -1,6 +1,0 @@
-# refck_state_disk3's longer bounds (TL_HEAVY=1)
-env=TL_D3_R3_W=1 x 2 2 1 1 2 63 13 0 3
-env=TL_D3_R3_W=1 x 3 1 1 1 2 63 13 0 3
-env=TL_D3_R3=0 x 2 1 2 2 3 63 30 0 3
-env=TL_D3_R3_W=1 r 4 20000 2 2 2 3 63 64 6
-env=TL_D3_R3_W=1,TL_V3_RT_MIB=1 r 5 5000 1 2 2 3 1 128 0

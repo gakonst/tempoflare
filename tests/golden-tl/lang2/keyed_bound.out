@@ -1,2 +1,0 @@
-tests/lang2/keyed_bound.tl:12: error[invariant]: op `register` may break invariant `one` (registered[a] <= 1)
-tests/lang2/keyed_bound.tl: rejected (1 error(s))

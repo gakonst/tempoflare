@@ -1,2 +1,0 @@
-tests/lang2/keys_scalar_nofit.tl:17: error[overflow]: op `create`: cannot prove key `counter` fits in u64 in `owner_of[counter]`
-tests/lang2/keys_scalar_nofit.tl: rejected (1 error(s))

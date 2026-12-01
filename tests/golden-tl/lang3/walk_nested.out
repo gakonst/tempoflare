@@ -1,1 +1,0 @@
-tests/lang3/walk_nested.tl:35: error[type]: for loops are only allowed at an op's top level, not nested

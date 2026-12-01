@@ -1,2 +1,0 @@
-tests/hillclimb/facts_reject_width.tl:18: error[facts]: op `transfer`: width balance is not u64: the write at line 23 in op `transfer` is not proven to fit
-tests/hillclimb/facts_reject_width.tl: rejected (1 error(s))

@@ -1,2 +1,0 @@
-tests/lang3/for_loop_noinv.tl:17: error[invariant]: op `over` may break invariant `total_bound` (total <= 1000)
-tests/lang3/for_loop_noinv.tl: rejected (1 error(s))

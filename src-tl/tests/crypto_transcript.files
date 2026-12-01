@@ -1,8 +1,0 @@
-rt.tl
-sys.tl
-crypto/blake3.tl
-crypto/transcript.tl
-crypto/drivers/vecfile.tl
-crypto/drivers/transcript.tl
-crypto/drivers/ci_lib.tl
-tests/crypto_transcript.tl

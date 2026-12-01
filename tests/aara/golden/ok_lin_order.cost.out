@@ -1,2 +1,0 @@
-tests/aara/ok_lin_order.tl: op `tally`: 2 storage operations on the worst path (1 reads, 1 writes)
-tests/aara/ok_lin_order.tl: op `tally`: sload 1 + 1 * len(xs), sstore 1 + 1 * len(xs), keccak 1 + 2 * len(xs), log 0 + 1 * len(xs) (worst path)

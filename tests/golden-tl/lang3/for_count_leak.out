@@ -1,2 +1,0 @@
-tests/lang3/for_count_leak.tl:11: error[invariant]: op `over` may break invariant `count_bound` (n <= 4)
-tests/lang3/for_count_leak.tl: rejected (1 error(s))

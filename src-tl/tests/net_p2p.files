@@ -1,7 +1,0 @@
-rt.tl
-world/os.tl
-lib/mem.tl
-lib/layout.tl
-net/p2p.tl
-consensus/vote.tl consensus/codec.tl
-tests/net_p2p.tl

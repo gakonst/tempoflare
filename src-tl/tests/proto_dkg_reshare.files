@@ -1,1 +1,0 @@
-rt.tl world/os.tl lib/mem.tl sys.tl proto/dkg_reshare.tl proto/mc.tl proto/mc_hooks.tl drivers/proto_dkg_reshare_mc.tl

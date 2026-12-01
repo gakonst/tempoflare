@@ -2,7 +2,7 @@
 // STATE_FILES=cf), fixed at build time (TigerStyle: static allocation).
 // Every cache and buffer of the store is a global array of one of these
 // sizes; nothing grows. The default fits the store's 64 MiB budget of the
-// isolate's 128 MiB (TEMPOFLARE.md, "The state store"):
+// isolate's 128 MiB (README.md, "The state store"):
 //
 //   accounts   CS_AN 32,768 x 240 B          7.5 MiB  (+ tags 0.25 MiB)
 //   slots      CS_SN 131,072 x 128 B        16.0 MiB  (+ tags 1 MiB)

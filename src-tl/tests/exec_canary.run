@@ -1,5 +1,0 @@
-# tl-exec behaviour canaries (src-tl/exec/drivers/canary.tl): top-level frames
-# start with empty memory, a destroyed then re-funded account keeps no storage,
-# the warm set reverts with its frame and resets per tx, modexp with huge
-# header lengths fails with all gas, upfront cost overflow is an invalid tx.
-

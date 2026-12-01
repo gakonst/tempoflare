@@ -1,5 +1,0 @@
-fn put_tag line 6 cost 2 traps 1 unproven 0 raw 0 @total
-fn main line 10 cost 6 traps 1 unproven 0 raw 0 @total
-violation 134 line 5
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 2 traps 2 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-ensures fns 1 returns 0 calls 1

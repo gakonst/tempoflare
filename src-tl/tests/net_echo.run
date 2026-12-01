@@ -1,7 +1,0 @@
-# drivers/net_echo.tl, the tl side of tests/net/interop.sh (its other modes
-# need a commonware peer): pk decodes the ed25519 seed through na_hex_key
-# (branch-free, net/args.tl) and prints RFC 8032 test 1's public key, from
-# lower and upper case digits; a digit below '0' halts (70).
-pk 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60 => sha256 40d359139cfd8af4ff3ebfbf9c8845468ca7876582189c11d3293b832f660632
-pk 9D61B19DEFFD5A60BA844AF492EC2CC44449C5697B326919703BAC031CAE7F60 => sha256 40d359139cfd8af4ff3ebfbf9c8845468ca7876582189c11d3293b832f660632
-!70 pk 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f6+

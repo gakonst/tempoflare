@@ -1,1 +1,0 @@
-tests/tlc/perr_guard_extern.tl:3: error[type]: guard on extern 'e': no op writes an extern

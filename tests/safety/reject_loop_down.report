@@ -1,6 +1,0 @@
-fn reset line 7 cost 4 traps 1 unproven 0 raw 0 @total
-fn count line 13 cost 49 traps 3 unproven 1 raw 0 @total
-fn main line 24 cost 52 traps 1 unproven 0 raw 0 @total
-site 15 kind 14
-violation 65 line 15
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 5 unproven 1 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0

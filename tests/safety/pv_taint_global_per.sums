@@ -1,5 +1,0 @@
-sum gload proven 0 trap 1
-sum hload proven 1 trap 0
-sums proven 1 trap 1 region 3 entry 0
-loops proven 0 counter 0
-depth-free 7 of 7, r10 free 7

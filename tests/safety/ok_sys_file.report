@@ -1,9 +1,0 @@
-fn files line 16 cost 19 traps 1 unproven 0 raw 0 @total
-fn pread_rest line 27 cost 5 traps 3 unproven 0 raw 0 @total
-fn events line 34 cost 25 traps 1 unproven 0 raw 0 @total
-fn spawn line 47 cost 9 traps 1 unproven 0 raw 0 halts 1 @total
-fn main line 55 cost 69 traps 2 unproven 0 raw 0 @total
-summary fns 5 bounded 5 recursive 0 unbounded 0 bound_attr 0 total_attr 5 traps 8 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
-halt 50
-halts 1 fns 1
-region: 0 raw sites and 1 additions proven, 1 call sites checked, 0 functions with requirements, 1 of 1 span arguments proven

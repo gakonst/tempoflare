@@ -1,4 +1,0 @@
-    require liquidity <= max_u256 / reserve else Overflow;
-@@@@
-    require liquidity <= max_u256 / reserve + 1 else Overflow;
-@@@@

@@ -1,4 +1,0 @@
-tests/lang2/opaque_facts_cell.tl:38: error[underflow]: op `claim`: cannot prove `total -= 1;` does not underflow (no require implies the amount is at most the current value)
-    aliasing: t != who
-    path: if who == owner[t] -> then
-tests/lang2/opaque_facts_cell.tl: rejected (1 error(s))

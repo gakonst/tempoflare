@@ -1,9 +1,0 @@
-fn tb_init line 14 cost 6 traps 2 unproven 0 raw 0
-fn use_buf line 21 cost 5 traps 2 unproven 0 raw 0
-fn main line 27 cost 356 traps 9 unproven 0 raw 0 alloc
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 13 unproven 0 raw 0 alloc_fns 1 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
-region: 3 raw sites and 0 additions proven, 0 call sites checked, 0 functions with requirements
-infer tb_init line 14
-infer use_buf line 21
-infer main line 27
-infer: 3 functions, 29 lines

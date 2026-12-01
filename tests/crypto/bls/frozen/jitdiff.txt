@@ -1,7 +1,0 @@
-# bls12381_jit.tl kernels against their tl0 bodies: a0 seed count
-a0 1 3e8
-a0 2a 3e8
-# ct_fp_inv against its tl0 body and the p - 2 power chain on edge and random inputs: a1 seed count
-a1 7 3e8
-# the Jacobian cofactor clearing against the complete-formula chain: a2 seed count
-a2 7 40

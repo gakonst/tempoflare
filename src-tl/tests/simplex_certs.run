@@ -1,2 +1,0 @@
-# Certificate assembly against commonware's recorded run (cw_simplex fixture, n = 4, t = 3): 14/14 certificates byte for byte from the votes, every t-subset of each group gives the same bytes, a bad partial is caught by cwv_cert and dropped, every seed verifies alone, a far-ahead vote takes no slot (~4 s).
-

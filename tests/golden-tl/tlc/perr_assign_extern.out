@@ -1,1 +1,0 @@
-tests/tlc/perr_assign_extern.tl:3: error[type]: cannot assign to 'e': an extern is read-only

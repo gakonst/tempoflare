@@ -1,7 +1,0 @@
-fn heavy line 6 cost 261 traps 4 unproven 0 raw 0 @total
-fn cont line 17 cost 4326 traps 4 unproven 0 raw 0 @total
-fn main line 32 cost 4329 traps 1 unproven 0 raw 0 @total
-violation 136 line 17
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 9 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-insns cont line 17 ins 8547 budget 8000 cycles 3190 top loop line 21 8528, loop line 9 8192
-insns budgets 1 over 1 unbounded 0 cost_assumed 0

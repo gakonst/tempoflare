@@ -1,1 +1,0 @@
-tests/lang3/walk_next.tl:30: error[type]: walk: expected 'walk V from CELL next MAP { .. }' (lang2), CELL a u128 state cell and MAP a map[u128] u128 or u128 scalar state, at 'amt'

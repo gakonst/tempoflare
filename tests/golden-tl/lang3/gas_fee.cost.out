@@ -1,4 +1,0 @@
-tests/lang3/gas_fee.tl: op `charge`: 6 storage operations on the worst path (4 reads, 2 writes)
-tests/lang3/gas_fee.tl: op `charge`: sload 4, sstore 2, keccak 3, log 0 (worst path)
-tests/lang3/gas_fee.tl: op `refund`: 6 storage operations on the worst path (4 reads, 2 writes)
-tests/lang3/gas_fee.tl: op `refund`: sload 4, sstore 2, keccak 3, log 0 (worst path)

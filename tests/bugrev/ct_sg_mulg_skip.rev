@@ -1,9 +1,0 @@
-# ct_sg_mulg skips the nonce's leading zero windows before its 64-window loop (a loop bound on the secret nonce's length). cttaint (crypto/cttaint.tl) finds every function a declared
-# secret reaches and rejects the reintroduced form on its line.
-class=constant-time
-fix=b0c8106b
-file=crypto/secp256k1_sign.tl
-edit='s/(    ct_sk_copy\(SG_ACC \+ 2, SK_ZERO\);\n    let i = 0;\n)(    while i < 64 fuel 64 \{)/$1    while i < 63 && ((skf[k * 8 + ((63 - i) >> 3)] >> (4 * ((63 - i) & 7))) & 15) == 0 fuel 63 {\n        i = i + 1;\n    }\n$2/'
-ct=files:crypto_sign
-diag=': loop'
-at='while i < 63 && \(\(skf\[k \* 8'

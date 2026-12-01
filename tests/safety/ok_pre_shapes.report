@@ -1,7 +1,0 @@
-fn g_ge line 3 cost 2 traps 2 unproven 0 raw 0 @total @pre
-fn g_eq line 7 cost 2 traps 2 unproven 0 raw 0 @total @pre
-fn g_ne line 11 cost 2 traps 1 unproven 0 raw 0 @total @pre
-fn g_gt line 15 cost 2 traps 2 unproven 0 raw 0 @total @pre
-fn f line 19 cost 23 traps 5 unproven 0 raw 0 @total
-fn main line 36 cost 50 traps 1 unproven 0 raw 0 @total
-summary fns 6 bounded 6 recursive 0 unbounded 0 bound_attr 0 total_attr 6 traps 13 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0

@@ -1,8 +1,0 @@
-mem bound 75503442 data 72 text 1803 stack 8388608 arena 0 maps 67112959 files 0 sites 1 trusted_sys 0 call2 0 forks 0 trusted_once 0 trusted_grow 0 budget 16777216
-mem init 75503442 arena 0 maps 67112959 files 0
-mem total 75503442
-mem resident 8460114 maps 69631
-mem resident form maps 4095 + 64 * maxn
-mem fill tab line 12 mapped 67112959 resident 69631 by hw form 4095 + 64 * maxn
-mem tree 8460114 parent 8460114 children 0 causes 0
-mem tree form 8394578 + 64 * maxn

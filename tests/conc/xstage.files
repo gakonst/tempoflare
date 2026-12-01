@@ -1,9 +1,0 @@
-# xe_stage's stage framework under the model checker (src-tl/tests/mc_xstage.tl)
-rt.tl
-store/lines.tl
-lib/mem.tl
-xe/xe_sys.tl
-!xe/xe_stage.tl
-tests/mc.tl
-tests/mc_xstage.tl
-edit xe/xe_stage.tl s/const XSG_NB = 8; /const XSG_NB = 2; /

@@ -1,1 +1,0 @@
-tests/lang3/for_loop_late.tl:8: error[type]: a for loop that writes state must be the op's last statement and cannot require

@@ -1,2 +1,0 @@
-tests/bugc/zone_logs_unscoped_in_zone.tl:16: error[flow]: op `query`: `result[caller] = zlog_count[owner];` writes a secret(za) value to public `result`
-tests/bugc/zone_logs_unscoped_in_zone.tl: rejected (1 error(s))

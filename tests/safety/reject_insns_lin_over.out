@@ -1,2 +1,0 @@
-tl0c: error 136 line 9
-insns copy line 9 ins 16 + 10 * n budget 40 + 9 * n cycles 6 + 4 * n top loop line 12 640

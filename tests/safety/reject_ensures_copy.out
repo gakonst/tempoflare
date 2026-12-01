@@ -1,1 +1,0 @@
-tl0c: error 130 line 16: @ensures(n == old(n) + 1) not proven at this return

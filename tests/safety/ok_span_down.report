@@ -1,6 +1,0 @@
-fn pop2 line 10 cost 11 traps 5 unproven 0 raw 0 @total
-fn pop2c line 21 cost 11 traps 5 unproven 0 raw 0 @total
-fn back line 32 cost 7 traps 4 unproven 0 raw 0 @total
-fn main line 41 cost 34 traps 4 unproven 0 raw 0 @total
-summary fns 4 bounded 4 recursive 0 unbounded 0 bound_attr 0 total_attr 4 traps 18 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
-region: 7 raw sites and 3 additions proven, 3 call sites checked, 0 functions with requirements, 3 of 3 span arguments proven

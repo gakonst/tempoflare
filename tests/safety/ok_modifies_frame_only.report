@@ -1,9 +1,0 @@
-fn cp line 11 cost 5 traps 1 unproven 0 raw 0 @total
-fn put line 18 cost 8 traps 3 unproven 0 raw 0 @total
-fn peek line 23 cost 3 traps 1 unproven 0 raw 0 @total
-fn keep line 29 cost 8 traps 2 unproven 0 raw 0 @total
-fn main line 34 cost 27 traps 9 unproven 0 raw 0 @total
-summary fns 5 bounded 5 recursive 0 unbounded 0 bound_attr 0 total_attr 5 traps 16 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 0 inferred 0 dropped 0
-modifies fns 2 reached 4
-modifies spans 1 read-only 1 calls kept 0
-region: 6 raw sites and 4 additions proven, 7 call sites checked, 0 functions with requirements, 7 of 7 span arguments proven

@@ -1,2 +1,0 @@
-tests/lang2/opaque_facts_noguard.tl:15: error[guard]: op `set_admin` writes `admin` in `admin = who;` on a path that does not establish guard `nonzero_admin` (who != NONE)
-tests/lang2/opaque_facts_noguard.tl: rejected (1 error(s))

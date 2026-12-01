@@ -1,7 +1,0 @@
-# xe_sys.tl's machine-code leaves (src-tl/tests/xe_jit.tl): each decodes
-# (crypto/jit_bound.tl on x86dec.tl) to exactly the bound its @jit form is
-# written in, and on this CPU each one's instructions:u stays within it
-# (stderr).
-=> tests/xe/jit/expected.txt
-# A declared per-trip bound below the decoded one fails (exit 1).
-!1 over => tests/xe/jit/over.txt

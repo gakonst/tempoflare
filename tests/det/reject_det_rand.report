@@ -1,8 +1,0 @@
-fn pick line 4 cost 10 traps 3 unproven 1 raw 0 alloc
-fn main line 10 cost 13 traps 1 unproven 0 raw 0
-site 8 kind 2
-violation 202 line 7
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 0 total_attr 0 traps 4 unproven 1 raw 0 alloc_fns 1 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-determinism roots 1 reach 1 seams 0 seam_calls 0 trusted_call2 0 keyed_tables 0 keyed_fns 0 folds 0 escapes 0 escape_calls 0
-det violation 202 line 7 fn pick root pick
-region: 2 raw sites and 0 additions proven, 0 call sites checked, 0 functions with requirements

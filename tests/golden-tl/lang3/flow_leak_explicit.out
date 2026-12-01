@@ -1,4 +1,0 @@
-tests/lang3/flow_leak_explicit.tl:20: error[flow]: op `record`: `last_amount = amount;` writes a secret(za) value to public `last_amount`
-tests/lang3/flow_leak_explicit.tl:25: error[flow]: op `snapshot`: `last_amount = b;` writes a secret(za) value to public `last_amount`
-tests/lang3/flow_leak_explicit.tl:29: error[flow]: op `touch`: `seen[to] = true;` writes a secret(za) value to public `seen`
-tests/lang3/flow_leak_explicit.tl: rejected (3 error(s))

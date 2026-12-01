@@ -1,9 +1,0 @@
-# The W3 restart's durability half (node_mc P3): ppc_keep appends the
-# record but does not fdatasync it. A power loss after the voter journaled
-# its vote leaves the file without the record (or a torn one).
-class=out-of-order-state
-fix="w3/restart (fix(node): keep our proposals in JOURNAL.cand before the vote)"
-file=node/pipe_cand.tl
-edit='s/    if sk_bad\(dkx_fdatasync\(ppc_fd\)\) \{\n        ppc_stop\(8\);\n        return 0;\n    \}\n//'
-test='sh tests/node_mc/run.sh "$TL0C" 2'
-want='nodemc: P3 violated: path 0 .*the restarted node does not hold it verified'

@@ -1,2 +1,0 @@
-tests/aara/reject_lin_order.tl:8: error[cost]: E173: op `tally`: states keccak 1 + 1 * len(xs), below the inferred keccak 0 + 2 * len(xs) at len(xs) = 64
-tests/aara/reject_lin_order.tl: rejected (1 error(s))

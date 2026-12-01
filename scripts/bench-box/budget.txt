@@ -1,3 +1,0 @@
-# Per-transaction budgets checked on every bench-box scoreboard (scripts/bench-box/budget.py).
-# docs/ENGINE.md section 1: 100,000 tx/s on 8 cores is 80 us of CPU per transaction in total.
-node_cpu_us_per_tx 80

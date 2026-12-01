@@ -1,4 +1,0 @@
-# Real Simplex voter DST, differential vs proto/simplex.tl: 200 seeds x views<=4, 0 honest failures, >= 4 of 5 mutants caught (~16 s).
-200 4
-# bounded exhaustive: every prefix of the first 8 choices (2048 runs, 2 views), honest clean and all mutants caught
-1 2 1592590336 99 1 5 8 2

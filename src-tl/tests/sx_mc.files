@@ -1,1 +1,0 @@
-rt.tl world/os.tl lib/mem.tl sys.tl crypto/sha256.tl proto/simplex.tl proto/mc.tl proto/mc_hooks.tl consensus/vote.tl consensus/simplex.tl node/hex.tl drivers/sx_ref.tl drivers/sx_mc.tl

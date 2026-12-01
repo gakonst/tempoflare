@@ -1,1 +1,0 @@
-tests/tlc/perr_inv_var_type.tl:3: error[syntax]: expected 'address', 'bytes32' or 'u64', found 'u256'

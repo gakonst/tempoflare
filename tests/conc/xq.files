@@ -1,7 +1,0 @@
-# xe_ring under the model checker (src-tl/tests/mc_xq.tl)
-rt.tl
-store/lines.tl
-xe/xe_sys.tl
-!xe/xe_ring.tl
-tests/mc.tl
-tests/mc_xq.tl

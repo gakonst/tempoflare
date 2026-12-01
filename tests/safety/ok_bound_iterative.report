@@ -1,7 +1,0 @@
-fn ancestor line 12 cost 388 traps 7 unproven 4 raw 0 run @run @bound=2000
-fn main line 28 cost 401 traps 11 unproven 0 raw 0
-site 18 kind 8
-site 18 kind 8
-site 19 kind 8
-site 21 kind 8
-summary fns 2 bounded 2 recursive 0 unbounded 0 bound_attr 1 total_attr 0 traps 18 unproven 4 raw 0 alloc_fns 0 run_reach 1 alloc_in_run 0 violations 0 inferred 0 dropped 0

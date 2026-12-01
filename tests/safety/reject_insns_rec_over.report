@@ -1,6 +1,0 @@
-fn sum line 7 cost 264 traps 4 unproven 0 raw 0 recursive @total @rec=32
-fn main line 17 cost 267 traps 1 unproven 0 raw 0 @total
-violation 136 line 7
-summary fns 2 bounded 2 recursive 1 unbounded 0 bound_attr 0 total_attr 2 traps 5 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-insns sum line 7 ins 990 budget 945 cycles 379
-insns budgets 1 over 1 unbounded 0 cost_assumed 0

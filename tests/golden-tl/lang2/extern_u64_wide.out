@@ -1,2 +1,0 @@
-tests/lang2/extern_u64_wide.tl:9: error[overflow]: op `create`: cannot prove key `wide_id[sender][salt]` fits in u64 in `is_token[wide_id[sender][salt]]`
-tests/lang2/extern_u64_wide.tl: rejected (1 error(s))

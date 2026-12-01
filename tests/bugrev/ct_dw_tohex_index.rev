@@ -1,9 +1,0 @@
-# net/dpeers.tl dw_tohex wrote the node key file's digits through a 16-entry table indexed by the key's nibbles (dw_hx[(b >> 4) & 15]); the fix computes each digit (na_hexc). cttaint (crypto/cttaint.tl) finds every function a declared
-# secret reaches and rejects the reintroduced form on its line.
-class=constant-time
-fix=59347380
-file=net/dpeers.tl
-edit='s/na_hexc\(b >> 4\) & 255/dw_hx[(b >> 4) & 15]/; s/na_hexc\(b & 15\) & 255/dw_hx[b & 15]/; s/(\@span\(src, n, dst, 128\) \@pre\(n <= 64\) fn dw_tohex)/var dw_hx: [u8; 16] = "0123456789abcdef";\n$1/'
-ct=files:net_dpeers
-diag=': index'
-at='dw_hx\['

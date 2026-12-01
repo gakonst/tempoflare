@@ -1,7 +1,0 @@
-fn scan line 3 cost 4194309 traps 3 unproven 0 raw 0 @total
-fn top line 14 cost 4194313 traps 1 unproven 0 raw 0 @total
-fn main line 18 cost 4194316 traps 1 unproven 0 raw 0 @total
-violation 136 line 14
-summary fns 3 bounded 3 recursive 0 unbounded 0 bound_attr 0 total_attr 3 traps 5 unproven 0 raw 0 alloc_fns 0 run_reach 0 alloc_in_run 0 violations 1 inferred 0 dropped 0
-insns top line 14 ins 7340047 budget 1000 cycles 2097158 top loop line 6 7340032
-insns budgets 1 over 1 unbounded 0 cost_assumed 0

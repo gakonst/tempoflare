@@ -2,7 +2,7 @@
 // no binaryen). It exists so host/worker.js can be tested before tl0c's
 // wasm backend lands: tests/cf/toycore.mjs writes a toy core with it.
 //
-// Every value is i64, as in the host ABI (TEMPOFLARE.md). Expressions are
+// Every value is i64, as in the host ABI (README.md). Expressions are
 // nested byte arrays, so a body reads like a tree:
 //
 //   L.set('x', add(L.get('x'), i64(1)))

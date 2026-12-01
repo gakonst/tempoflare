@@ -1,4 +1,4 @@
-// tempoflare's host: the only JavaScript (TEMPOFLARE.md). It runs the tl0
+// tempoflare's host: the only JavaScript (README.md). It runs the tl0
 // core (a wasm module, the step machine) on Cloudflare: an Edge Worker
 // (JSON-RPC ingress, immutable reads from R2, routing), the Chain DO (the
 // single writer: an alarm-driven step loop over the DO's SQLite) and the
@@ -8,7 +8,7 @@
 // compile wasm from bytes at run time, so the module comes in as a
 // CompiledWasm import. Nothing else, no npm package.
 //
-// The contract (TEMPOFLARE.md, "The host ABI" and "The ABI in detail"):
+// The contract (README.md, "The host ABI" and "The ABI in detail"):
 //
 //   - one step at a time: an event goes in at tf_in(), tf_step runs inside
 //     ctx.storage.transactionSync, and its actions run only if that

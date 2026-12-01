@@ -1,6 +1,0 @@
-            require actual_spending <= MAX_FEE_IN else UnderOverflow;
-            require price_out <= reserve_validator[fee_token][validator_token] else InsufficientLiquidity;
-@@@@
-            let quote_out = actual_spending * 9970 / 10000;
-            require price_out <= reserve_validator[fee_token][validator_token] else InsufficientLiquidity;
-@@@@

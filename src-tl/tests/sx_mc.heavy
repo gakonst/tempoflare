@@ -1,6 +1,0 @@
-# sx_mc's heavy suite (mode 4, visited table 2^26): byzantine views <= 2
-# with a certificate and views <= 1 with two byzantine votes (GST from
-# every state), views <= 1 with hooks pending and a certificate, with a
-# crash and with a drop, views <= 2 with a drop (GST from every state);
-# the mutants and the lint (about 2 minutes on 12 workers).
-1 0 0 0 0 0 0 4 3 0 26

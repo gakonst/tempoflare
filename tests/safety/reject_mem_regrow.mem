@@ -1,8 +1,0 @@
-mem bound 17188259560 data 128 text 1640 stack 8388608 arena 17179869184 maps 0 files 0 sites 2 trusted_sys 0 call2 0 forks 0 trusted_once 0 trusted_grow 1
-mem init 8390376 arena 0 maps 0 files 0
-mem total 17188259560
-mem why line 32 fn keep arena x1 nalloc=7+1*p0<?
-mem site line 14 bytes unbounded kind arena
-mem tree 17188259560 parent 17188259560 children 0 causes 0
-mem tree form 17188259560
-violation 215 line 39

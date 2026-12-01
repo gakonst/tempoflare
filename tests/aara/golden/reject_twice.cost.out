@@ -1,3 +1,0 @@
-tests/aara/reject_twice.tl: op `f`: 1 storage operations on the worst path (0 reads, 1 writes)
-tests/aara/reject_twice.tl: op `f`: sload 0, sstore 1, keccak 0, log 0 (worst path)
-tests/aara/reject_twice.tl:6: error[cost]: E174: op `f`: states a resource twice: sstore
