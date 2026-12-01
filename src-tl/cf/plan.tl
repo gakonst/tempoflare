@@ -1956,10 +1956,14 @@ fn dq_blk(s: u64, e: u64) -> u64 {
                 }
             }
             if field == 1 {
-                dq_cnt[7] = wadd(dq_cnt[7], dq_odec(i + 1, e));
+                dq_cnt[10] = dq_odec(i + 1, e);
+                dq_cnt[7] = wadd(dq_cnt[7], dq_cnt[10]);
             }
             if field == 14 {
                 dq_cnt[9] = dq_odec(i + 1, e);
+            }
+            if field == 15 {
+                dq_cnt[11] = dq_odec(i + 1, e);
             }
         }
         i = i + 1;
@@ -2262,6 +2266,21 @@ var dq_up: u64;
     return v;
 }
 
+// A retried fetch to the log: "fetch_err <why> <status> <phase>" (why: 1
+// too big, 2 not 200, 3 a head answer short of a block, 4 a proof answer
+// short of a result; status mod 1000, 0 a network error).
+var dq_eb: [u8; 17] = "fetch_err w sss p";
+fn dq_ferr(why: u64, st: u64) -> u64 {
+    dq_cnt[3] = wadd(dq_cnt[3], 1);
+    dq_eb[10] = '0' + why % 10;
+    dq_eb[12] = '0' + (st / 100) % 10;
+    dq_eb[13] = '0' + (st / 10) % 10;
+    dq_eb[14] = '0' + st % 10;
+    dq_eb[16] = '0' + dq_phase % 10;
+    tf_log(bufaddr(dq_eb), 17);
+    return 0;
+}
+
 // A FETCHED event of len bytes.
 fn dq_fetched(len: u64, now: u64) -> u64 {
     if tf_ev_fetched_ok(len) == 0 {
@@ -2288,7 +2307,7 @@ fn dq_fetched(len: u64, now: u64) -> u64 {
     }
     if st == TF_ST_TOOBIG {
         // a smaller window or batch, the phase from the start
-        dq_cnt[3] = wadd(dq_cnt[3], 1);
+        dq_ferr(1, st);
         if dq_phase == 1 {
             dq_wcap = (dq_wcap + 1) / 2;
             if dq_wcap == 0 {
@@ -2302,7 +2321,7 @@ fn dq_fetched(len: u64, now: u64) -> u64 {
         return dq_begin_proofs(dq_phase, now);
     }
     if st != 200 {
-        dq_cnt[3] = wadd(dq_cnt[3], 1);
+        dq_ferr(2, st);
         dq_ft[i] = 0;
         tf_emit_alarm(wadd(now, 1000000000));
         return 0;
@@ -2315,14 +2334,14 @@ fn dq_fetched(len: u64, now: u64) -> u64 {
         dq_fdone[i] = 1;
         bad = dq_on_head(root, now);
         if bad != 0 {
-            dq_cnt[3] = wadd(dq_cnt[3], 1);
+            dq_ferr(3, st);
             dq_wend();
             return dq_idle(now);
         }
         return 0;
     }
     if dq_on_proofs(root) != 0 {
-        dq_cnt[3] = wadd(dq_cnt[3], 1);
+        dq_ferr(4, st);
         dq_ft[i] = 0;
         tf_emit_alarm(wadd(now, 1000000000));
         return 0;
@@ -2345,19 +2364,19 @@ var dq_m_bn: [u8; 15] = "eth_blockNumber";
 var dq_r_head: [u8; 22] = "{\"jsonrpc\":\"2.0\",\"id\":";
 var dq_r_res: [u8; 10] = ",\"result\":";
 var dq_r_err: [u8; 54] = ",\"error\":{\"code\":-32601,\"message\":\"method not found\"}}";
-var dq_s_names: [u8; 96] = "height,ok,bad,err,fin_ok,fin_desc,blocks,txs,import_us,next,finalized,wcap,";
+var dq_s_names: [u8; 91] = "height,ok,bad,err,fin_ok,fin_desc,blocks,txs,import_us,next,finalized,wcap,last_txs,lag_ms,";
 
 @total fn dq_name(k: u64) -> u64 {
     let i = 0;
     let n = 0;
-    while i < 96 && n < k fuel 96 {
+    while i < 91 && n < k fuel 91 {
         if dq_s_names[i] == ',' {
             n = n + 1;
         }
         i = i + 1;
     }
     tf_rec_u8(34);
-    while i < 96 && dq_s_names[i] != ',' fuel 96 {
+    while i < 91 && dq_s_names[i] != ',' fuel 91 {
         tf_rec_u8(dq_s_names[i]);
         i = i + 1;
     }
@@ -2404,7 +2423,7 @@ fn dq_rpc(len: u64) -> u64 {
         dq_rec_hex(bufaddr(dq_last_hash), 32);
         tf_rec_u8(34);
         let k = 1;
-        while k < 12 fuel 12 {
+        while k < 14 fuel 14 {
             tf_rec_u8(',');
             dq_name(k);
             let v = 0;
@@ -2416,8 +2435,12 @@ fn dq_rpc(len: u64) -> u64 {
                 v = dq_next;
             } else if k == 10 {
                 v = dq_fin;
-            } else {
+            } else if k == 11 {
                 v = dq_wcap;
+            } else if k == 12 {
+                v = dq_cnt[10];
+            } else {
+                v = dq_cnt[11];
             }
             tf_rec_dec(v);
             k = k + 1;

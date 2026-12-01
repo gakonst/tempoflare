@@ -14,6 +14,7 @@
 //       blocks were imported, then print the core's tf_status
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 
 const TF_IN_CAP = 4194304;
 const TF_EV_TICK = 1, TF_EV_FETCHED = 2, TF_EV_BLOB = 3, TF_EV_RPC = 4;
@@ -146,11 +147,12 @@ export async function follow(path, opts) {
   let inflight = 0;
   let nextAlarm = 0;
   const ready = [];
-  const rec = opts.record ? fs.openSync(opts.record, 'w') : null;
+  const recBufs = opts.record ? [] : null;
   // replay: the recorded answers per url fragment (boot.gen.i differs per run: keyed by the request body)
   const replay = new Map();
   if (opts.replay) {
-    const b = fs.readFileSync(opts.replay);
+    let b = fs.readFileSync(opts.replay);
+    if (opts.replay.endsWith('.gz')) b = zlib.gunzipSync(b);
     for (let o = 0; o < b.length;) {
       const kn = b.readUInt32LE(o); const k = b.subarray(o + 4, o + 4 + kn).toString(); o += 4 + kn;
       const n = b.readUInt32LE(o); const ev = b.subarray(o + 4, o + 4 + n); o += 4 + n;
@@ -173,7 +175,7 @@ export async function follow(path, opts) {
     return reply || true;
   };
   const deliver = (ev, key) => {
-    if (rec) { const kb = Buffer.from(key); const h = Buffer.alloc(4); h.writeUInt32LE(kb.length); fs.writeSync(rec, h); fs.writeSync(rec, kb); h.writeUInt32LE(ev.length); fs.writeSync(rec, h); fs.writeSync(rec, ev); }
+    if (recBufs) { const kb = Buffer.from(key); const h1 = Buffer.alloc(4); h1.writeUInt32LE(kb.length); const h2 = Buffer.alloc(4); h2.writeUInt32LE(ev.length); recBufs.push(h1, kb, h2, ev); }
     ready.push(ev);
     if (opts.dup) { ready.push(ev); m.dups++; }
   };
@@ -255,7 +257,7 @@ export async function follow(path, opts) {
     s = s2;
     if (s.height >= target) break;
   }
-  if (rec) fs.closeSync(rec);
+  if (recBufs) { const all = Buffer.concat(recBufs); fs.writeFileSync(opts.record, opts.record.endsWith('.gz') ? zlib.gzipSync(all, { level: 9 }) : all); }
   let mem = null;
   { const r = c.step(TF_EV_RPC, Buffer.from('#mem')); if (r.acts && r.acts.length) mem = r.acts[0].bytes.toString(); }
   const wall = (Date.now() - t0) / 1000;
@@ -277,7 +279,8 @@ async function liveMain() {
   const r = await follow(core, { rpc, start: Number(start), blocks, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), record: opt('--record'), replay: opt('--replay'), verbose: has('--verbose'), progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
   console.log(JSON.stringify({ start: Number(start), status: r.status, summary: r.summary }, null, 1));
   const st = r.status || {};
-  const ok = st.bad === 0 && st.err === 0 && r.summary.rollbacks === 0 && st.height >= Number(start) + blocks - 1;
+  // every block imported with every check ok (fetch errors the core retried, err, are allowed)
+  const ok = st.bad === 0 && st.ok >= blocks && st.fin_ok + st.fin_desc >= blocks && r.summary.rollbacks === 0 && st.height >= Number(start) + blocks - 1;
   process.exit(ok ? 0 : 1);
 }
 
