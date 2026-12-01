@@ -11,7 +11,8 @@ R=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$R/target/cf/follow.wasm}
 case $out in /*) ;; *) out=$PWD/$out ;; esac
 mkdir -p "$(dirname "$out")"
-T=$(sh "$R/scripts/tree.sh")
+# from the checkout, lay the tree; from inside it (scripts/test.sh), use it
+if [ -f "$R/scripts/tree.sh" ]; then T=$(sh "$R/scripts/tree.sh"); else T=$R; fi
 cd "$T"
 sh scripts/node-follow/build.sh "$T/scripts/cf-tlc.sh" "$out" > /dev/null
 echo "cf-follow-core: $out $(wc -c < "$out") bytes, memory ${CF_MEM_MIB:-96} MiB" >&2
