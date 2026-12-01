@@ -11,7 +11,7 @@
 #   - after the driver, src-tl/cf/abi.tl, json.tl, follow.tl, plan.tl,
 #     step.tl and follow_wasm.tl
 # TL0C (default seed/tlc) compiles; CF_MEM_MIB (default 96) is the memory,
-# CF_ARENA_MIB (default 24) the arena (tl0c/wasm.tl TL_WASM_MEM, TL_WASM_ARENA).
+# CF_ARENA_MIB (default 38) the arena (tl0c/wasm.tl TL_WASM_MEM, TL_WASM_ARENA).
 set -eu
 [ "${1:-}" = build0 ] || { echo "usage: cf-tlc.sh build0 FILES... -o OUT" >&2; exit 2; }
 shift
@@ -34,5 +34,5 @@ tl0c=${TL0C:-seed/tlc}
 tmp="$out.tmp.$$"
 # shellcheck disable=SC2086
 for f in $files; do cat "$f"; printf '\n\034'; done |
-  TL_WASM_MEM=${CF_MEM_MIB:-96} TL_WASM_ARENA=${CF_ARENA_MIB:-24} "$tl0c" build0 wasm-tf > "$tmp" || { rm -f "$tmp"; echo "cf-tlc.sh: $tl0c rejected the core" >&2; exit 1; }
+  TL_WASM_MEM=${CF_MEM_MIB:-96} TL_WASM_ARENA=${CF_ARENA_MIB:-38} "$tl0c" build0 wasm-tf > "$tmp" || { rm -f "$tmp"; echo "cf-tlc.sh: $tl0c rejected the core" >&2; exit 1; }
 mv "$tmp" "$out"

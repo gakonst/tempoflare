@@ -4,7 +4,7 @@
 # STATE_FILES: node/witness.tl + node/state_store.tl) as the host ABI's step
 # machine (src-tl/cf/follow.tl), built by tlc build0 wasm-tf through
 # scripts/cf-tlc.sh in the tree (scripts/tree.sh). Default OUT:
-# target/cf/follow.wasm. CF_MEM_MIB (96) and CF_ARENA_MIB (24) size its
+# target/cf/follow.wasm. CF_MEM_MIB (96) and CF_ARENA_MIB (38) size its
 # memory; TL0C picks the compiler (default the submodule's seed/tlc).
 set -eu
 R=$(cd "$(dirname "$0")/.." && pwd)
