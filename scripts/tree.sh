@@ -12,11 +12,22 @@ TL=$R/tempolang
 T=$R/target/tree
 rm -rf "$T"
 mkdir -p "$T"
-# tempolang's files, without its .git
-for f in "$TL"/* "$TL"/.github; do
-  [ -e "$f" ] || continue
-  cp -as "$f" "$T/"
-done
+# tempolang's files, without its .git or target: real directories and a
+# symlink per file (cp -as is not used: some cp builds link a directory as one
+# symlink, and then the overlay below would write into the submodule)
+node -e '
+const fs = require("fs"), path = require("path");
+const [src, dst] = process.argv.slice(1);
+const walk = (rel) => {
+  for (const e of fs.readdirSync(path.join(src, rel), { withFileTypes: true })) {
+    const r = path.join(rel, e.name);
+    if (rel === "" && (e.name === ".git" || e.name === "target")) continue;
+    if (e.isDirectory()) { fs.mkdirSync(path.join(dst, r), { recursive: true }); walk(r); }
+    else fs.symlinkSync(path.join(src, r), path.join(dst, r));
+  }
+};
+walk("");
+' "$TL" "$T"
 # tempoflare's own, on top
 for f in host scripts/cf-core.sh scripts/cf-dev.sh scripts/cf-follow-build.sh scripts/cf-tlc.sh scripts/cf-follow-core.sh scripts/deploy.sh scripts/wasm-mem.mjs scripts/watch.mjs src-tl/cf \
          src-tl/drivers/cf_replica.tl src-tl/drivers/cf_store_dst.tl \
