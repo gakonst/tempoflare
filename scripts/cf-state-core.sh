@@ -13,7 +13,8 @@ R=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$R/target/cf/state.wasm}
 case $out in /*) ;; *) out=$PWD/$out ;; esac
 mkdir -p "$(dirname "$out")"
-T=$(sh "$R/scripts/tree.sh")
+# from the checkout, lay the tree; from inside it (scripts/test.sh), use it
+if [ -f "$R/scripts/tree.sh" ]; then T=$(sh "$R/scripts/tree.sh"); else T=$R; fi
 cd "$T"
 # the witness table's backing store: nodes.tl in place of none
 W=$(mktemp -d)
