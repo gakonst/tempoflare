@@ -88,11 +88,17 @@ export function loadFixture(dir) {
   return { dir, calls, exact, proofs, blk, first, last, lastHdr, out };
 }
 
-// One call answered from the recording, with the call's id, or null.
-function answerCall(fx, q) {
+// One call answered from the recording, with the call's id, or null; how in
+// how.kind (exact, finalized, subset), the recorded call in how.key.
+function answerCall(fx, q, how = {}) {
   const m = q.method, p = q.params || [];
-  let r = fx.exact.get(m + canon(p));
-  if (!r && m === 'eth_getBlockByNumber' && p[0] === 'finalized') r = fx.exact.get(m + canon([qty(fx.last), !!p[1]])) || null;
+  how.key = m + canon(p);
+  how.kind = 'exact';
+  // the finalized head is the window's last block (the recording's own was later)
+  const fin = m === 'eth_getBlockByNumber' && p[0] === 'finalized';
+  let r = fin ? null : fx.exact.get(how.key);
+  if (!r) how.kind = m === 'eth_getProof' ? 'subset' : 'finalized';
+  if (fin) r = fx.exact.get(m + canon([qty(fx.last), !!p[1]])) || null;
   if (!r && m === 'eth_blockNumber') r = { jsonrpc: '2.0', id: 1, result: qty(fx.last) };
   if (!r && m === 'eth_getProof' && p.length === 3) {
     const e = fx.proofs.get(String(p[0]).toLowerCase() + '|' + qty(p[2]));
@@ -284,7 +290,8 @@ export function chainGate(corePath, fx, a = {}, seed = 1) {
   const tables = new Map();
   let clock = T0;
   let syncs = 0, heads = 0;
-  const m = { toobig: 0,  steps: 0, ticks: 0, fetches: 0, calls: 0, maxBatch: 0, drops: 0, lost: 0, dups: 0, errs: 0, e413: 0, rollbacks: 0, injected: 0, reboots: 0, evictions: 0, misses: [], errors: [], maxInflight: 0, commits: 0, beyond: 0 };
+  const used = new Set();
+  const m = { exact: 0, subset: 0, finalized: 0, toobig: 0,  steps: 0, ticks: 0, fetches: 0, calls: 0, maxBatch: 0, drops: 0, lost: 0, dups: 0, errs: 0, e413: 0, rollbacks: 0, injected: 0, reboots: 0, evictions: 0, misses: [], errors: [], maxInflight: 0, commits: 0, beyond: 0 };
   const host = {
     now: () => (clock += 1000n),
     rand: rnd,
@@ -310,8 +317,9 @@ export function chainGate(corePath, fx, a = {}, seed = 1) {
     m.calls += list.length; if (list.length > m.maxBatch) m.maxBatch = list.length;
     if (list.length > BATCH_MAX) { m.e413++; return { status: 413, body: '{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"request too large"}}' }; }
     const res = list.map((x) => {
-      const r = answerCall(fx, x);
-      if (r) return r;
+      const how = {};
+      const r = answerCall(fx, x, how);
+      if (r) { m[how.kind]++; if (how.kind === 'exact') used.add(how.key); return r; }
       // a block past the pinned finalized head: what upstream answers for one it has not seen yet
       const b = beyond(fx, x);
       if (b) { m.beyond++; return b; }
@@ -412,12 +420,13 @@ export function chainGate(corePath, fx, a = {}, seed = 1) {
   if (m.errors.length) bad.push(m.errors.length + ' steps trapped on their own, first: ' + m.errors[0]);
   if (m.maxBatch > BATCH_MAX) bad.push('a batch of ' + m.maxBatch + ' calls (rpc.tempo.xyz answers 413 over ' + BATCH_MAX + ')');
   if (m.steps >= maxSteps) bad.push('did not reach ' + fx.last + ' in ' + maxSteps + ' steps');
+  m.unused = fx.exact.size - used.size;
   return { ok: bad.length === 0, bad, status: s, m, virtual_s: Number((clock - T0) / 1000000n) / 1000 };
 }
 
 // ---- main ----
 
-const fmt = (m) => 'steps ' + m.steps + ' commits ' + m.commits + ' fetches ' + m.fetches + ' calls ' + m.calls + ' (past the window ' + m.beyond + ') max_batch ' + m.maxBatch + ' max_inflight ' + m.maxInflight + ' dups ' + m.dups + ' lost ' + m.lost + ' upstream_err ' + m.errs + ' toobig ' + m.toobig + ' drops ' + m.drops + ' rollbacks ' + m.rollbacks + ' (injected ' + m.injected + ') reboots ' + m.reboots + ' evictions ' + m.evictions;
+const fmt = (m) => 'steps ' + m.steps + ' commits ' + m.commits + ' fetches ' + m.fetches + ' calls ' + m.calls + ' (recorded ' + m.exact + ', proof subsets ' + m.subset + ', finalized pinned ' + m.finalized + ', past the window ' + m.beyond + '; recorded calls never asked ' + m.unused + ') max_batch ' + m.maxBatch + ' max_inflight ' + m.maxInflight + ' dups ' + m.dups + ' lost ' + m.lost + ' upstream_err ' + m.errs + ' toobig ' + m.toobig + ' drops ' + m.drops + ' rollbacks ' + m.rollbacks + ' (injected ' + m.injected + ') reboots ' + m.reboots + ' evictions ' + m.evictions;
 
 if (process.argv[1] && process.argv[1].endsWith('replay.mjs')) {
   const args = process.argv.slice(2);
