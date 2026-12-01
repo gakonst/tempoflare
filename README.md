@@ -570,3 +570,130 @@ keccak, so it should link over the host's world unchanged), a batched
 pg_get (the block's keys are known only as it executes; 4,655 gets a
 synthetic block, 0 on early mainnet), mainnet's big TLSNAP02, and trie rows
 written per block (10,013 for 4,040 txs) cut further.
+
+## The node store (state branch)
+
+The Chain DO core with state: `scripts/cf-state-core.sh` builds the
+stateless witness follower of `scripts/cf-follow-core.sh` with a store
+of trie nodes in the Durable Object's SQLite (`src-tl/cf/nodes.tl`,
+prefix `pn_`), so it asks `eth_getProof` only for keys whose trie paths
+the store lacks. Everything lives in the one Chain DO: the nodes in its
+SQLite, node/witness.tl's table as the cache in wasm memory, one write
+per window.
+
+| table | key | value |
+|---|---|---|
+| 6 | trie (32 B: zeros for the account trie, keccak(address) for a storage trie), path length (1 B), path (packed nibbles) | the RLP of the node at that path |
+
+- **Rows by path, trusted by hash.** A row is overwritten when its path's
+  node changes, so SQLite holds about one row per node of the state the
+  follower touched, not every version (a hash-keyed first cut grew 14,802
+  rows / 5.2 MB in 320 blocks against 8,053 / 2.6 MB by path). A node is
+  read for the hash its parent names and `wt_add` keys it by its own
+  keccak, so a stale row (path rewritten, account recreated) is a miss,
+  never a wrong node.
+- **Proofs only for misses.** Before phase 2 (plan.tl's hook `pn_proofs`)
+  every proof request at a block's parent is walked from the window's
+  parent state root: an account, and slots, whose paths end at a leaf or
+  an absence are dropped from the request; a request left with nothing is
+  not sent. The walk leaves the nodes in the table for the dry runs and
+  the import, and at a two-child branch also reads the other child (the
+  node a deletion collapses onto). Later blocks of the window read the
+  nodes earlier blocks' dry runs hashed (`wt_fresh`).
+- **One write per window.** `pn_flush` (before `dq_save`'s pg_sync, in
+  the same transaction as the planner's counters) walks the window's last
+  state root through the table and writes, at its path, every node it
+  reaches that did not come from SQLite: the post-state's new nodes and
+  the proof nodes still in use.
+- **Losing a write costs a proof, never a root.** A node the store lacks
+  is fetched as before (the stateless path), so a full table, an eviction
+  before the flush or a stale row degrade to fetches; every block's state
+  root is still the follower's own check.
+- **Seams.** tempolang node/witness.tl asks `wt_fault(h)` on a table miss
+  and calls `wt_fresh(rlp, cap, n, h)` for every node it hashes
+  (node/witness_store_none.tl is the default, no-ops); the planner calls
+  `pn_proofs` and `pn_flush` (src-tl/cf/nodes_none.tl in the stateless
+  core, `CF_NODES` in scripts/cf-tlc.sh). Path-keyed rows can't answer
+  `wt_fault` (it has only a hash), so the walk reads ahead instead.
+
+### How the state gets there
+
+- **Lazy (built).** The store starts empty and fills with what the
+  follower touches; eth_getProof only for misses, the proof nodes written
+  back. Incremental, no bootstrap, and a restart keeps the rows. It
+  never reaches zero proofs: brand-new keys (Tempo 2D nonce slots, new
+  accounts, new balances) are absences under subtrees nobody touched, and
+  the EIP-2935 history slot of each block is a different one of 8,191
+  until the ring has gone round once (about 73 min at 0.54 s a block).
+  Measured, below: 3.6 proof calls a block after 320 blocks, against
+  5.66 stateless.
+- **Bootstrap (next).** A TLSNAP02 of mainnet (733 MB at block 48,874,499,
+  docs/STORAGE.md) streamed from R2 into table 6 by path (the import
+  writes the trie it rebuilds), then the follower from the snapshot's
+  block: zero proofs from the first block, the store at roughly the
+  state's size (est. 1 to 2 GB of rows, within a DO's 10 GB). It needs
+  the snapshot in R2 (not reachable from this box) and a streamed import
+  across many alarms (each step is one transaction). A middle way that
+  needs neither: pre-warm the few hot contracts (the history contract's
+  8,191 slots in 82 batches of 100, the fee and nonce precompiles' top
+  levels) once at start, which removes the per-block history miss (28% of
+  the proofs left).
+
+### What is real (state branch)
+
+On the shared 5-core box under `node tests/cf/state_host.mjs` (node 24,
+tests/cf/follow_host.mjs's host: pg_* in Maps, so SQLite costs are counts,
+not workerd timings), live against https://rpc.tempo.xyz:
+
+- **320 live mainnet blocks** 51,780,160..51,780,479 (`node
+  tests/cf/state_host.mjs target/cf/state.wasm --blocks 320 --behind 340`):
+  ok 320, bad 0, fin_ok 320, 0 rollbacks, every state root matched.
+  Module 1,696,052 B, memory 96 MiB (arena next 99,422,704 of
+  100,663,296), witness table at most 2,350 entries / 802 KB of
+  8,192 / 4 MiB.
+- **Fetches fall as the store warms**, per quarter of the run (80 blocks
+  each): eth_getProof calls a block 4.28, 2.90, 3.67, 3.69; proof bytes a
+  block 63, 43, 54, 52 KB; all upstream bytes a block 108, 84, 111, 116 KB;
+  in the last quarter 550 of 613 requested accounts and 1,783 of 2,310
+  slots came from the store and 274 of 613 requests were sent. The
+  stateless core over 320 blocks of the same harness (51,778,594..913):
+  7.1 proof calls a block, 132 KB of proofs and 194 KB in all (inflated by
+  its 3 arena rollbacks, see below); the x86 reference measured 5.66 calls,
+  89 KB of proofs and 135.5 KiB in all. The misses left are new keys: of
+  1,163 calls, 324 the EIP-2935 history contract (one a block), 251 the
+  NONCE precompile, 95 0x403c..., the rest TIP-20 balances and the fee
+  manager.
+- **SQLite**: 8,053 rows / 2,575,464 B (keys and values) after 320 blocks,
+  growing about 22 rows / 7 KB a block at the end; written 52.8 rows
+  (18.5 KB) a block in the last half, all in one transaction a window of 8
+  blocks; read 75.7 rows a block (61.2 found, 0.37 stale).
+- **CPU** per block in the core, median 32.7 ms, p99 51.5 ms (the
+  stateless core 43.6 / 68.6 ms on the same harness), max step 359 ms (a
+  window's import).
+- **Offline gate** (`sh tests/cf/state_replay.sh`, the cf_state gate in
+  scripts/test.sh, 13 s): a recorded 24-block window
+  (tests/cf/fixtures/state_51780614_24.bin.gz, 755 KB) replays with
+  every check ok, the second and third windows send 66 of 81 proof
+  requests and take 172 accounts and slots from the store, and the same
+  holds with every answer twice, shuffled, and a restart after each of
+  the first 6 FETCHED steps.
+- **Found on the way** (both cores): tempolang node/state_store.tl copied
+  every code of every block into the bump arena, so the 38 MiB wasm arena
+  ran out after 100 to 150 blocks (a trap in prestate_account, rolled
+  back; the stateless core's live gate restarts every 60 blocks, which
+  hid it); a block's codes now share one buffer (2 MiB in wasm-tf). And a
+  branch that collapses onto a sibling which is itself a branch deeper
+  than the grinder's 5 nibbles leaves the block `state=na` in both cores
+  (51,778,914 and 51,779,020); the store answers it once the sibling was
+  ever touched.
+
+Not yet: the bootstrap; keeping the witness table across windows (plan.tl's
+dq_wend clears it, so every window reads its rows again); fewer rows
+written (52.8 a block is about 8.5 M rows a day at 160,000 blocks a day,
+about $7 a day at $1 per million past the included 50 M a month: a
+window's nodes packed into pages of subtrees, or flushing every few
+windows, which is safe since a lost write only costs proofs); the
+prestate trace is still fetched for execution's values and code (a code
+table and reads from the trie would drop it); not run in workerd or on
+Cloudflare.
+
