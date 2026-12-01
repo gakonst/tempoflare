@@ -51,7 +51,10 @@ const TF_DIFF_CAP = 67108864; // one step's diff
 const TF_TAIL_MAX = 256; // diffs applied per replica tail
 const TF_SNAP_PART = 8388608; // snapshot object part
 const TF_SNAP_MAX = 67108864; // a snapshot is built in memory: refuse above this
-const TF_ALARM_BUDGET_MS = 20000; // an alarm waits this long at most for its actions' events
+const TF_ALARM_BUDGET_MS = 20000; // one alarm drives the core this long (wall), then re-arms
+const TF_ALARM_FETCHES = 1000; // FETCHes one alarm may start (each is a subrequest), then it re-arms
+const TF_ALARM_TICKS = 10000; // TICKs one alarm runs at most
+const TF_DRAIN_MS = TF_FETCH_TIMEOUT_MS + 5000; // an alarm waits this long for its last fetches
 const TF_LOOP_MAX = 1000000; // /_tf/loop steps
 
 // events and actions
@@ -94,6 +97,22 @@ function hex16(n) {
 function nowNs() {
   return BigInt(Date.now()) * 1000000n;
 }
+// A non-negative integer from a wrangler var, or d when unset.
+function num(v, d) {
+  if (v === undefined || v === null || v === '') return d;
+  const n = Number(v);
+  assert(Number.isSafeInteger(n) && n >= 0, 'not a count: ' + v);
+  return n;
+}
+// tf_init's config: key=value lines from the friendly vars (TF_RPC, the
+// upstream JSON-RPC; TF_START, the first height), then TF_CONFIG's own
+// lines, then role= (the host's).
+function coreConfig(env, role) {
+  let c = '';
+  if (env.TF_RPC) c += 'rpc=' + env.TF_RPC + '\n';
+  if (env.TF_START) c += 'start=' + env.TF_START + '\n';
+  return c + (env.TF_CONFIG || '') + '\nrole=' + role + '\n';
+}
 function concat(parts, total) {
   const out = new Uint8Array(total);
   let o = 0;
@@ -133,6 +152,9 @@ class Core {
     this.sql = ctx.storage.sql;
     this.env = env;
     this.role = role; // 'chain' or 'replica'
+    // the diff log needs R2 (BLOBS): without the binding a chain commits
+    // its steps but keeps no outbox (no replicas can follow it)
+    this.difflog = role === 'chain' && !!env.BLOBS;
     this.ex = null;
     this.mem = null; // the host's memory when the core imports tf.memory
     this.st = null; // the running step: {wrote, synced, diff, dlen}
@@ -227,7 +249,7 @@ class Core {
     this.outPtr = Number(this.ex.tf_out());
     assert(this.inPtr + TF_IN_CAP <= this.u8.length, 'tf_in buffer out of memory');
     assert(this.outPtr + TF_OUT_CAP <= this.u8.length, 'tf_out buffer out of memory');
-    const cfg = enc.encode((this.env.TF_CONFIG || '') + '\nrole=' + this.role + '\n');
+    const cfg = enc.encode(coreConfig(this.env, this.role));
     assert(cfg.length <= TF_IN_CAP, 'config over TF_IN_CAP');
     this.u8.set(cfg, this.inPtr);
     const rc = this.ex.tf_init(BigInt(this.inPtr), BigInt(cfg.length));
@@ -300,7 +322,10 @@ class Core {
         assert(n >= 0 && n <= TF_OUT_CAP, 'action length ' + n);
         assert(!this.st.wrote || this.st.synced, 'wrote without pg_sync');
         acts = decodeActions(this.u8.slice(this.outPtr, this.outPtr + n));
-        if (this.st.diff.length) this.outbox();
+        if (this.st.diff.length) {
+          if (this.difflog) this.outbox();
+          else this.setMeta('seq', (this.meta('seq') || 0) + 1);
+        }
         wrote = this.st.wrote;
       });
     } catch (e) {
@@ -333,9 +358,12 @@ export class Chain extends DurableObject {
     this.fetching = 0;
     this.shipping = false;
     this.nextAlarm = 0;
-    this.hstats = { fetches: 0, fetch_drops: 0, blob_puts: 0, blob_gets: 0, alarms: 0, shipped: 0, batches: 0, ship_errors: 0 };
+    this.inAlarm = false; // an alarm is driving the core: ALARM actions only move nextAlarm
+    this.budget = null; // the running alarm's {fetches, max, closed}
+    this.kick = null; // wakes settle() when a step moves the core's ALARM
+    this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null };
     ctx.blockConcurrencyWhile(async () => {
-      if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
+      if (this.core.meta('paused') !== 1 && (await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
     });
     this.track(this.ship());
   }
@@ -358,6 +386,7 @@ export class Chain extends DurableObject {
       } else if (a.kind === A_BLOB_PUT) {
         const z = a.bytes.indexOf(0);
         const key = dec.decode(a.bytes.subarray(0, z));
+        if (!this.env.BLOBS) { this.hstats.blob_drops++; continue; } // no R2: at most once allows it
         this.hstats.blob_puts++;
         this.track(this.env.BLOBS.put(key, a.bytes.slice(z + 1)).catch((e) => console.log('tf: BLOB_PUT ' + key + ': ' + e)));
       } else if (a.kind === A_BLOB_GET) {
@@ -368,7 +397,8 @@ export class Chain extends DurableObject {
         const ms = Number(rd64(a.bytes, 0) / 1000000n);
         alarm = true;
         this.nextAlarm = ms;
-        this.track(this.ctx.storage.setAlarm(ms));
+        if (!this.inAlarm) this.track(this.ctx.storage.setAlarm(ms)); // a running alarm re-arms when it ends
+        else if (this.kick) this.kick();
       }
     }
     if (res.wrote) this.track(this.ship());
@@ -381,6 +411,14 @@ export class Chain extends DurableObject {
       this.hstats.fetch_drops++;
       return;
     }
+    const b = this.budget;
+    if (b && (b.closed || b.fetches >= b.max)) {
+      // the alarm's subrequest budget is spent: the core re-issues on a TICK
+      b.closed = true;
+      this.hstats.budget_drops++;
+      return;
+    }
+    if (b) b.fetches++;
     this.fetching++;
     this.hstats.fetches++;
     const url = dec.decode(urlb);
@@ -415,7 +453,7 @@ export class Chain extends DurableObject {
     let found = 0;
     let b = new Uint8Array(0);
     try {
-      const o = await this.env.BLOBS.get(key);
+      const o = this.env.BLOBS ? await this.env.BLOBS.get(key) : null; // no R2: every key is absent
       if (o) {
         const got = new Uint8Array(await o.arrayBuffer());
         if (8 + keyb.length + got.length > TF_IN_CAP) found = 2;
@@ -439,7 +477,7 @@ export class Chain extends DurableObject {
   // same batch is put again byte for byte: a replica that read it looks for
   // diff/<end + 1>, which is where the next batch starts.
   async ship() {
-    if (this.shipping) return;
+    if (this.shipping || !this.core.difflog) return;
     this.shipping = true;
     try {
       await new Promise((r) => setTimeout(r, TF_SHIP_DELAY_MS));
@@ -477,23 +515,70 @@ export class Chain extends DurableObject {
     }
   }
 
-  async alarm() {
-    this.hstats.alarms++;
-    const ev = new Uint8Array(8);
-    u64le(ev, 0, nowNs());
-    const res = this.core.step(EV_TICK, ev);
-    this.run(res);
-    if (!res.ok || !res.alarm) {
-      this.nextAlarm = Date.now() + TF_ALARM_FLOOR_MS;
-      await this.ctx.storage.setAlarm(this.nextAlarm);
+  // Waits while work is in flight, until until() (ms, read again whenever
+  // a step moved the core's ALARM) at the latest.
+  async settle(until) {
+    for (let fuel = 0; fuel < 100000 && this.inflight.size; fuel++) {
+      const u = until();
+      if (Date.now() >= u) break;
+      const kick = new Promise((r) => (this.kick = r));
+      await Promise.race([Promise.allSettled([...this.inflight]), kick, new Promise((r) => setTimeout(r, Math.max(1, u - Date.now())))]);
+      this.kick = null;
     }
-    this.track(this.ship());
-    // keep the object alive while its actions' events come back, but only
-    // until the next alarm is due: a later alarm can't run while this one
-    // does, and a slow upstream must not hold the tick loop
-    const end = Math.min(Date.now() + TF_ALARM_BUDGET_MS, this.nextAlarm || 0);
-    for (let fuel = 0; fuel < 10000 && this.inflight.size && Date.now() < end; fuel++) {
-      await Promise.race([Promise.allSettled([...this.inflight]), new Promise((r) => setTimeout(r, Math.max(1, end - Date.now())))]);
+  }
+
+  // One alarm drives the core for a budget, then re-arms. It TICKs, lets
+  // the answers to that TICK's fetches run as FETCHED steps, and TICKs
+  // again when the core's ALARM is due, sleeping until then if that is
+  // inside the budget: one invocation follows many blocks. The budget is
+  // wall time (TF_ALARM_BUDGET_MS, which bounds CPU time too: Workers bill
+  // CPU only while the isolate runs) and fetches started
+  // (TF_ALARM_FETCHES, each a subrequest of this invocation). When it is
+  // spent, new FETCHes are dropped (at most once: the core re-issues on its
+  // next TICK), the last answers get TF_DRAIN_MS, and the alarm is set to
+  // the core's ALARM (or TF_ALARM_FLOOR_MS ahead when it set none or a
+  // step rolled back). maxTicks = 1 is /_tf/tick: one TICK and its events (the runtime
+  // passes an alarm-info object instead, which means no limit).
+  async alarm(maxTicks) {
+    if (this.core.meta('paused') === 1) return; // /_tf/pause: no re-arm
+    this.hstats.alarms++;
+    const t0 = Date.now();
+    const end = t0 + num(this.env.TF_ALARM_BUDGET_MS, TF_ALARM_BUDGET_MS);
+    const ticks = typeof maxTicks === 'number' ? Math.min(maxTicks, TF_ALARM_TICKS) : TF_ALARM_TICKS;
+    const b = { fetches: 0, max: num(this.env.TF_ALARM_FETCHES, TF_ALARM_FETCHES), closed: false };
+    this.budget = b;
+    this.inAlarm = true;
+    const steps0 = this.core.stats.steps, rb0 = this.core.stats.rollbacks;
+    let n = 0, ok = true;
+    try {
+      while (n < ticks) {
+        this.nextAlarm = 0;
+        const ev = new Uint8Array(8);
+        u64le(ev, 0, nowNs());
+        const res = this.core.step(EV_TICK, ev);
+        n++;
+        this.hstats.ticks++;
+        this.run(res);
+        if (!res.ok) { ok = false; break; }
+        if (!res.alarm) this.nextAlarm = Date.now() + TF_ALARM_FLOOR_MS;
+        // this TICK's events, until the core's next TICK is due
+        await this.settle(() => Math.min(end, this.nextAlarm));
+        if (b.closed || Date.now() >= end || n >= ticks) break;
+        if (this.nextAlarm >= end) break;
+        // always a timer, even when the TICK is due now: Workers advance
+        // Date.now() only across I/O, and the budget reads it
+        await new Promise((r) => setTimeout(r, Math.max(0, this.nextAlarm - Date.now())));
+      }
+      b.closed = true;
+      const drain = Date.now() + TF_DRAIN_MS;
+      await this.settle(() => drain);
+    } finally {
+      this.inAlarm = false;
+      this.budget = null;
+      if (!ok || !this.nextAlarm) this.nextAlarm = Date.now() + TF_ALARM_FLOOR_MS;
+      if (this.core.meta('paused') !== 1) await this.ctx.storage.setAlarm(Math.max(this.nextAlarm, Date.now()));
+      this.track(this.ship());
+      this.hstats.last_alarm = { at: new Date(t0).toISOString(), ms: Date.now() - t0, ticks: n, steps: this.core.stats.steps - steps0, rollbacks: this.core.stats.rollbacks - rb0, fetches: b.fetches, closed_by_budget: b.fetches >= b.max };
     }
   }
 
@@ -507,14 +592,32 @@ export class Chain extends DurableObject {
 
   stats() {
     const ob = this.ctx.storage.sql.exec('SELECT COUNT(*) AS n FROM tf_outbox').toArray()[0].n;
-    return { ...this.core.stats, ...this.hstats, seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size };
+    return { ...this.core.stats, ...this.hstats, seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size, paused: this.core.meta('paused') === 1, next_alarm: this.nextAlarm ? new Date(this.nextAlarm).toISOString() : null };
+  }
+
+  // GET /status: the core's tf_status (one RPC step) and the host's stats.
+  async status() {
+    const r = await this.rpc('{"jsonrpc":"2.0","id":1,"method":"tf_status","params":[]}');
+    let core = null;
+    try { const j = JSON.parse(r.body); core = j.result ?? { error: j.error }; } catch { core = { error: r.body.slice(0, 200) }; }
+    return { core, host: this.stats() };
   }
 
   // Admin (TF_ADMIN=1 only; the edge refuses otherwise).
   async admin(path, q, body) {
     if (path === '/_tf/stats') return this.stats();
     if (path === '/_tf/rpc') return this.rpc(body);
-    if (path === '/_tf/tick') { await this.alarm(); return this.stats(); }
+    if (path === '/_tf/tick') { await this.alarm(1); return this.stats(); }
+    if (path === '/_tf/pause') { this.core.setMeta('paused', 1); await this.ctx.storage.deleteAlarm(); return this.stats(); }
+    if (path === '/_tf/resume') { this.core.setMeta('paused', 0); await this.ctx.storage.setAlarm(Date.now()); return this.stats(); }
+    if (path === '/_tf/reset') {
+      // every page, the meta and the outbox: the core starts again from its config
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      this.core = new Core(this.ctx, this.env, 'chain');
+      await this.ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
+      return this.stats();
+    }
     if (path === '/_tf/loop') {
       // n steps of the same RPC body back to back (the per-step host cost)
       const n = Math.min(Number(q.n || 1), TF_LOOP_MAX);
@@ -701,45 +804,106 @@ function list(s) {
   return new Set((s || '').split(',').map((x) => x.trim()).filter(Boolean));
 }
 
+// The Chain DO (TF_CHAIN names it, so a new name starts a fresh chain).
+function chain(env, name) {
+  return env.CHAIN.get(env.CHAIN.idFromName(name || env.TF_CHAIN || 'chain'));
+}
+
+// A height from a core's or upstream's JSON: a number, "0x..." or decimal.
+function height(v) {
+  if (typeof v === 'number' && Number.isSafeInteger(v)) return v;
+  if (typeof v === 'string' && /^(0x[0-9a-fA-F]{1,15}|[0-9]{1,15})$/.test(v)) return Number(v);
+  return null;
+}
+
+// Upstream's latest and finalized heights (one batch, one subrequest).
+async function upstreamHeads(env) {
+  if (!env.TF_RPC) return null;
+  try {
+    const r = await fetch(env.TF_RPC, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '[{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]},{"jsonrpc":"2.0","id":2,"method":"eth_getBlockByNumber","params":["finalized",false]}]',
+      signal: AbortSignal.timeout(5000),
+    });
+    const j = await r.json();
+    const by = Object.fromEntries((Array.isArray(j) ? j : []).map((x) => [x.id, x.result]));
+    return { latest: height(by[1]), finalized: height(by[2] && by[2].number) };
+  } catch (e) {
+    return { error: String(e && e.message ? e.message : e) };
+  }
+}
+
+// GET /status: where the follower is against upstream, and the host's stats.
+async function status(env) {
+  const t = Date.now();
+  const [s, up] = await Promise.all([chain(env).status(), upstreamHeads(env)]);
+  const h = s.core ? height(s.core.height) : null;
+  const out = { at: new Date(t).toISOString(), ...s.core, height: h, upstream: up };
+  if (h !== null && up && up.finalized != null) out.lag_finalized = up.finalized - h;
+  if (h !== null && up && up.latest != null) out.lag_latest = up.latest - h;
+  out.host = s.host;
+  return out;
+}
+
+// /_tf/* when TF_ADMIN is 1 (dev) or the request carries the
+// TF_ADMIN_TOKEN secret in x-tf-admin (a deployed worker).
+function admin(env, req) {
+  if (env.TF_ADMIN === '1') return true;
+  const t = env.TF_ADMIN_TOKEN, h = req.headers.get('x-tf-admin');
+  if (!t || !h || t.length < 16 || h.length !== t.length) return false;
+  let d = 0;
+  for (let i = 0; i < t.length; i++) d |= t.charCodeAt(i) ^ h.charCodeAt(i);
+  return d === 0;
+}
+
 async function route(env, req, obj, raw) {
   if (!obj || typeof obj !== 'object' || typeof obj.method !== 'string') {
     return { status: 200, body: JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request' } }), src: 'edge' };
   }
   const m = obj.method;
-  if (list(env.TF_IMMUTABLE_METHODS).has(m)) {
+  if (env.BLOBS && list(env.TF_IMMUTABLE_METHODS).has(m)) {
     const o = await env.BLOBS.get('rpc/' + m + '/' + JSON.stringify(obj.params ?? []));
     if (o) return { status: 200, body: '{"jsonrpc":"2.0","id":' + JSON.stringify(obj.id ?? null) + ',"result":' + (await o.text()) + '}', src: 'r2' };
   }
-  if (m === 'eth_sendRawTransaction' && env.TF_UPSTREAM_RPC) {
-    const r = await fetch(env.TF_UPSTREAM_RPC, { method: 'POST', body: raw, headers: { 'content-type': 'application/json' } });
+  const upstream = env.TF_UPSTREAM_RPC || env.TF_RPC;
+  if (m === 'eth_sendRawTransaction' && upstream) {
+    const r = await fetch(upstream, { method: 'POST', body: raw, headers: { 'content-type': 'application/json' } });
     return { status: r.status, body: await r.text(), src: 'upstream' };
   }
-  if (list(env.TF_REPLICA_METHODS).has(m)) {
+  if (env.BLOBS && list(env.TF_REPLICA_METHODS).has(m)) { // replicas follow the diff log in R2
     const region = (req.cf && req.cf.continent) || 'local';
     const name = (env.TF_ADMIN === '1' && req.headers.get('x-tf-replica')) || 'replica-' + region;
     const r = await env.REPLICA.get(env.REPLICA.idFromName(name)).rpc(raw);
     return { ...r, src: 'replica' };
   }
-  const r = await env.CHAIN.get(env.CHAIN.idFromName('chain')).rpc(raw);
+  const r = await chain(env).rpc(raw);
   return { ...r, src: 'chain' };
 }
 
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (req.method === 'GET' && url.pathname === '/status') {
+      return new Response(JSON.stringify(await status(env), null, 1), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
+    if (req.method === 'GET' && url.pathname === '/') {
+      return new Response('tempoflare: a Tempo node on Cloudflare. POST JSON-RPC here; GET /status.\n', { headers: { 'content-type': 'text/plain' } });
+    }
     if (req.method === 'GET' && url.pathname.startsWith('/blob/')) {
+      if (!env.BLOBS) return new Response('not found', { status: 404 });
       const o = await env.BLOBS.get(decodeURIComponent(url.pathname.slice(6)));
       if (!o) return new Response('not found', { status: 404 });
       return new Response(o.body, { headers: { 'cache-control': 'public, max-age=31536000, immutable', etag: o.httpEtag } });
     }
     if (url.pathname.startsWith('/_tf/')) {
-      if (env.TF_ADMIN !== '1') return new Response('not found', { status: 404 });
+      if (!admin(env, req)) return new Response('not found', { status: 404 });
       const body = req.method === 'POST' ? await req.text() : '';
       let out;
       if (url.pathname.startsWith('/_tf/replica/')) {
         out = await env.REPLICA.get(env.REPLICA.idFromName(url.searchParams.get('name') || 'replica-local')).admin(url.pathname);
       } else {
-        out = await env.CHAIN.get(env.CHAIN.idFromName('chain')).admin(url.pathname, Object.fromEntries(url.searchParams), body);
+        out = await chain(env, url.searchParams.get('chain')).admin(url.pathname, Object.fromEntries(url.searchParams), body);
       }
       if (out && typeof out.status === 'number' && typeof out.body === 'string') return new Response(out.body, { status: out.status, headers: { 'content-type': 'application/json' } });
       return Response.json(out);

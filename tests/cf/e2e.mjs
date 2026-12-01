@@ -190,15 +190,21 @@ try {
   ok('replica.snapshot', !!ss && st.snapshot === snap.seq, 'snapshot seq ' + snap.seq + ' (' + snap.bytes + ' bytes, ' + snap.parts + ' part), replica booted from it, applied to ' + st.applied);
 
   // alarm
-  const a1 = (await (await fetch(base + '/_tf/stats')).json()).alarms;
+  // GET /status: the core's tf_status as JSON, heights as numbers, and the host's stats
+  const gs = await (await fetch(base + '/status')).json();
+  const cs = await chainStatus();
+  ok('status', gs.height === Number(cs.height) && gs.hash === cs.hash && typeof gs.host?.ticks === 'number' && gs.host.rollbacks >= 0, 'GET /status height ' + gs.height + ', host ticks ' + gs.host?.ticks + ', last alarm ' + JSON.stringify(gs.host?.last_alarm));
+
+  // (one alarm TICKs many times within its budget: the host counts TICKs)
+  const a1 = (await (await fetch(base + '/_tf/stats')).json()).ticks;
   await sleep(1500);
-  const a2 = (await (await fetch(base + '/_tf/stats')).json()).alarms;
-  if (TL) ok('alarm', a2 > a1, 'alarms run ' + a1 + ' -> ' + a2 + ' in 1.5 s');
+  const a2 = (await (await fetch(base + '/_tf/stats')).json()).ticks;
+  if (TL) ok('alarm', a2 > a1, 'TICKs ' + a1 + ' -> ' + a2 + ' in 1.5 s');
   else {
     const t1 = BigInt((await chainStatus()).ticks);
     await sleep(1500);
     const t2 = BigInt((await chainStatus()).ticks);
-    ok('alarm', t2 > t1 && a2 > a1, 'ticks ' + t1 + ' -> ' + t2 + ' in 1.5 s, alarms ' + a1 + ' -> ' + a2);
+    ok('alarm', t2 > t1 && a2 > a1, 'ticks ' + t1 + ' -> ' + t2 + ' in 1.5 s, host TICKs ' + a1 + ' -> ' + a2);
   }
 
   // restart: SIGKILL every process of wrangler dev while the follower is
