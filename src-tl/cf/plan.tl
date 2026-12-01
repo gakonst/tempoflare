@@ -2020,22 +2020,35 @@ fn dq_drain() -> u64 {
     }
     let s = 0;
     let e = 0;
-    while e <= n && e <= FO_CAP fuel FO_CAP {
-        if e == n || e == FO_CAP || fo_out[e] == 10 {
-            if e > s && s < FO_CAP {
-                if dq_at(s, e, bufaddr(dq_w_blk), 4) == 1 {
-                    dq_blk(s, e);
-                }
-                let c = fo_out[s];
-                if c != 'x' && c != 'y' && c != 'T' {
-                    tf_log(mem_sl(bufaddr(fo_out), FO_CAP, s, e - s), e - s);
-                }
-            }
+    while e < n && e < FO_CAP fuel FO_CAP {
+        if fo_out[e] == 10 {
+            dq_one(s, e);
             s = e + 1;
         }
         e = e + 1;
     }
+    if s < n {
+        dq_one(s, n);
+    }
     fo_n = 0;
+    return 0;
+}
+
+// One output line fo_out[s..e): a blk line counted, then logged unless it
+// is an x, y or T line.
+fn dq_one(s: u64, e: u64) -> u64 {
+    if e > FO_CAP || s >= e {
+        return 0;
+    }
+    if dq_at(s, e, bufaddr(dq_w_blk), 4) == 1 {
+        dq_blk(s, e);
+    }
+    let c = fo_out[s];
+    if c != 'x' && c != 'y' && c != 'T' {
+        let k = e - s;
+        let p = mem_sl(bufaddr(fo_out), FO_CAP, s, k);
+        tf_log(p, k);
+    }
     return 0;
 }
 
