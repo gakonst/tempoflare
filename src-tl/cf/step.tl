@@ -38,6 +38,11 @@ fn cf_init(p: u64, n: u64) -> u64 {
         ri = ri + 1;
     }
     dq_init(fc_start, rv);
+    // poll_ms=: the head poll's period once caught up (a window per poll)
+    let pm = tf_cfg_num(n, bufaddr(fc_s_poll), 7, 0);
+    if pm >= 50 && pm <= 600000 {
+        dq_idle_ns = wmul(pm, 1000000);
+    }
     fol_start();
     fo_line(bufaddr(fc_l_c), 6);
     fo_line(bufaddr(fc_l_e), 7);
