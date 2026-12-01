@@ -252,7 +252,12 @@ class Core {
     const cfg = enc.encode(coreConfig(this.env, this.role));
     assert(cfg.length <= TF_IN_CAP, 'config over TF_IN_CAP');
     this.u8.set(cfg, this.inPtr);
-    const rc = this.ex.tf_init(BigInt(this.inPtr), BigInt(cfg.length));
+    // tf_init may read pages (a reboot starts from them) but not write
+    this.initing = true;
+    let rc;
+    try { rc = this.ex.tf_init(BigInt(this.inPtr), BigInt(cfg.length)); }
+    catch (e) { this.ex = null; throw e; }
+    finally { this.initing = false; }
     if (rc !== 0n) {
       this.ex = null;
       throw new TfError('tf: tf_init returned ' + rc);
@@ -261,7 +266,7 @@ class Core {
   }
 
   key(t, kp, kl) {
-    assert(this.st, 'page access outside a step');
+    assert(this.st || this.initing, 'page access outside a step');
     assert(t >= 0n && t < BigInt(TF_TABLES), 'table ' + t);
     const [a, len] = span(this.u8, kp, kl, 'key');
     assert(len <= TF_KEY_CAP, 'key over TF_KEY_CAP');
@@ -269,6 +274,7 @@ class Core {
   }
   write() {
     assert(this.role === 'chain', 'a replica does not write');
+    assert(this.st, 'write outside a step');
     assert(!this.st.synced, 'write after pg_sync');
     this.st.wrote = true;
   }
