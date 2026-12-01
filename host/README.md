@@ -84,13 +84,62 @@ Admin routes (`TF_ADMIN=1`, set only by cf-dev.sh): `/_tf/stats`,
 `/_tf/sqlbench?mode=one|each|auto&n=`, `/_tf/r2bench?n=&size=`,
 `/_tf/snapshot`, `/_tf/replica/stats?name=`.
 
+## The alarm loop
+
+One alarm drives the core for a budget, then re-arms: it TICKs, runs the
+answers to that TICK's fetches as FETCHED steps as they arrive, and TICKs
+again whenever the core's `ALARM` is due (sleeping until then when that
+is inside the budget), so one invocation follows many blocks. The budget is
+`TF_ALARM_BUDGET_MS` of wall time (default 20,000; it bounds CPU time too,
+under the 30 s a DO invocation gets by default) and `TF_ALARM_FETCHES`
+fetches started (default 1,000; each is a subrequest of the invocation).
+Once spent, new `FETCH`es are dropped (at most once: the core re-issues on
+its next TICK), the last answers get the fetch timeout plus 5 s, and the
+alarm is set to the core's `ALARM`, or `TF_ALARM_FLOOR_MS` ahead when it
+set none or a step rolled back. Steps stay one at a time inside
+`transactionSync`, with the rollback and at-most-once rules above.
+
+## Routes
+
+| Route | What |
+|---|---|
+| `POST /` | JSON-RPC (one or a batch of up to 100), routed as in the table above |
+| `GET /status` | the core's `tf_status` (one RPC step on the Chain DO) with `height` as a number, upstream's latest and finalized heights (one batched request to `TF_RPC`), `lag_finalized` and `lag_latest`, and the host's stats (steps, rollbacks, last error, TICKs, fetches, budget drops, the last alarm's ticks, steps, fetches and ms) |
+| `GET /blob/<key>` | an R2 object (only with R2) |
+| `/_tf/*` | admin: `TF_ADMIN=1` (dev) or header `x-tf-admin` equal to the secret `TF_ADMIN_TOKEN`; also `/_tf/pause` (no more alarms), `/_tf/resume`, `/_tf/reset` (deletes every page; the core starts again from its config); `?chain=<name>` picks another Chain DO |
+
+## Configuration (wrangler vars)
+
+| Var | What |
+|---|---|
+| `TF_RPC` | upstream JSON-RPC: becomes `rpc=` in tf_init's config, and /status reads upstream's heads from it |
+| `TF_START` | `start=`: the first height the core follows |
+| `TF_CONFIG` | more `key=value` lines for tf_init (`role=` is appended by the host) |
+| `TF_CHAIN` | the Chain DO's name (`chain`); a new name starts a fresh chain |
+| `TF_MEMORY_PAGES` | the core's `tf.memory` size in 64 KiB pages; deploy.sh reads it from the module |
+| `TF_ALARM_BUDGET_MS`, `TF_ALARM_FETCHES` | one alarm's budget |
+| `BLOBS` (R2 binding) | optional. Without it the chain keeps no diff log, `BLOB_PUT`s are dropped, `BLOB_GET`s answer absent, and immutable and replica reads go to the Chain DO. The stateless follower needs none. |
+
 ## Deploy
 
 ```sh
-cp path/to/core.wasm host/ && npx wrangler@4.169.1 deploy --config host/wrangler.toml
+# on the x86-64 Linux box (the seed compiler), in the tree:
+T=$(sh scripts/tree.sh) && cd "$T"
+TF_ACCOUNT=<account id> sh scripts/deploy.sh app path/to/core.wasm   # or no core: the tl0 toy
+# then, wherever `npx wrangler@4.169.1 login` is, in a copy of target/cf/deploy:
+sh deploy.sh push .
+# from anywhere:
+sh scripts/deploy.sh check https://tempoflare.<subdomain>.workers.dev
+node scripts/watch.mjs https://tempoflare.<subdomain>.workers.dev 30 10
 ```
 
-`wrangler.toml` declares both DOs with `new_sqlite_classes` (migration v1),
-the R2 binding `BLOBS` (bucket `tempoflare-blobs`) and the variables. `npx
-wrangler@4.169.1 deploy --dry-run` on it passes (31.36 KiB upload); nothing
-has been deployed (no credentials here).
+`deploy.sh app` writes target/cf/deploy: worker.js, core.wasm, a
+wrangler.toml (the worker `tempoflare` on workers.dev, account_id pinned so
+wrangler never uses an account it cached, both DOs as
+`new_sqlite_classes`, observability on, the vars above; R2 only with
+`TF_R2=<bucket>`, a CPU limit only with `TF_CPU_MS`) and a copy of
+itself. `push` deploys that directory, sets `TF_ADMIN_TOKEN` from
+`~/.tempoflare-admin-token` the first time (made there with mode 600,
+never printed), and checks `/status` and `eth_blockNumber`. With
+wrangler logged in on the build box, `sh scripts/deploy.sh [core.wasm]`
+does both. `host/wrangler.toml` stays the dev config (R2 bound, admin on).
