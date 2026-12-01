@@ -42,6 +42,7 @@ const TF_ALARM_FLOOR_MS = 1000;
 const TF_FETCH_MAX = 16; // FETCHes in flight per DO; more are dropped (at most once)
 const TF_FETCH_TIMEOUT_MS = 30000;
 const TF_ACTIONS_MAX = 4096; // action records per step
+const TF_LOG_RING = 64; // core log lines kept for /_tf/logs
 const TF_PART = 1048576; // outbox row part (DO SQLite rows are at most 2 MB)
 const TF_SHIP_MAX = 256; // batches shipped per ship() call
 const TF_SHIP_BATCH = 4194304; // bytes of diffs in one R2 object (at least one whole diff)
@@ -113,6 +114,16 @@ function coreConfig(env, role) {
   if (env.TF_START) c += 'start=' + env.TF_START + '\n';
   return c + (env.TF_CONFIG || '') + '\nrole=' + role + '\n';
 }
+// JSON-RPC calls in a FETCH body (upstream rate-limits calls, not POSTs):
+// the number of "method" keys, 1 for a GET.
+function countCalls(body) {
+  if (!body.length) return 1;
+  let n = 0;
+  for (let i = body.indexOf(0x22); i >= 0 && i + 8 < body.length; i = body.indexOf(0x22, i + 1)) {
+    if (body[i + 1] === 0x6d && body[i + 2] === 0x65 && body[i + 3] === 0x74 && body[i + 4] === 0x68 && body[i + 5] === 0x6f && body[i + 6] === 0x64 && body[i + 7] === 0x22) n++;
+  }
+  return n || 1;
+}
 function concat(parts, total) {
   const out = new Uint8Array(total);
   let o = 0;
@@ -159,9 +170,39 @@ class Core {
     this.mem = null; // the host's memory when the core imports tf.memory
     this.st = null; // the running step: {wrote, synced, diff, dlen}
     this.stats = { boots: 0, steps: 0, rollbacks: 0, last_error: '' };
+    this.logs = []; // the core's last TF_LOG_RING log lines, for /_tf/logs
     this.sql.exec('CREATE TABLE IF NOT EXISTS pg (t INTEGER NOT NULL, k BLOB NOT NULL, v BLOB NOT NULL, PRIMARY KEY (t, k)) WITHOUT ROWID');
     this.sql.exec('CREATE TABLE IF NOT EXISTS tf_meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS tf_outbox (seq INTEGER NOT NULL, part INTEGER NOT NULL, d BLOB NOT NULL, PRIMARY KEY (seq, part))');
+  }
+
+  // The last rolled-back event (kind, error, wasm stack and its bytes in
+  // parts), outside the step's transaction, so /_tf/fail can hand it to an
+  // offline repro.
+  keepFailure(kind, payload, e) {
+    try {
+      this.sql.exec('CREATE TABLE IF NOT EXISTS tf_fail (part INTEGER PRIMARY KEY, d BLOB NOT NULL)');
+      this.sql.exec('DELETE FROM tf_fail');
+      for (let p = 0; p * TF_PART < payload.length; p++) this.sql.exec('INSERT INTO tf_fail (part, d) VALUES (?, ?)', p + 1, payload.slice(p * TF_PART, (p + 1) * TF_PART).buffer);
+      const info = JSON.stringify({ at: new Date().toISOString(), kind, len: payload.length, err: String(e && e.message ? e.message : e), stack: String(e && e.stack || '').slice(0, 2000), logs: this.logs.slice(-8) });
+      this.sql.exec('INSERT INTO tf_fail (part, d) VALUES (0, ?)', enc.encode(info).buffer);
+    } catch (x) {
+      console.log('tf: keepFailure: ' + x);
+    }
+  }
+  failure() {
+    try {
+      const rows = this.sql.exec('SELECT part, d FROM tf_fail ORDER BY part').toArray();
+      if (!rows.length) return { none: true };
+      const info = JSON.parse(dec.decode(new Uint8Array(rows[0].d)));
+      const parts = rows.slice(1).map((r) => new Uint8Array(r.d));
+      const b = concat(parts, parts.reduce((s, x) => s + x.length, 0));
+      let bin = '';
+      for (let i = 0; i < b.length; i += 32768) bin += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+      return { ...info, payload_b64: btoa(bin) };
+    } catch {
+      return { none: true };
+    }
   }
 
   meta(k) {
@@ -181,7 +222,10 @@ class Core {
       tf: {
         log(p, n) {
           const [a, len] = span(self.u8, p, n, 'log');
-          console.log('core: ' + dec.decode(self.u8.subarray(a, a + Math.min(len, 4096))));
+          const s = dec.decode(self.u8.subarray(a, a + Math.min(len, 4096)));
+          console.log('core: ' + s);
+          self.logs.push(new Date().toISOString().slice(11, 23) + ' ' + s.slice(0, 300));
+          if (self.logs.length > TF_LOG_RING) self.logs.shift();
           return 0n;
         },
         now() {
@@ -340,6 +384,7 @@ class Core {
       this.stats.rollbacks++;
       this.stats.last_error = String(e && e.message ? e.message : e);
       console.log('tf: step kind ' + kind + ' rolled back: ' + this.stats.last_error);
+      this.keepFailure(kind, payload, e);
       return { ok: false, err: this.stats.last_error };
     }
     this.st = null;
@@ -367,7 +412,7 @@ export class Chain extends DurableObject {
     this.inAlarm = false; // an alarm is driving the core: ALARM actions only move nextAlarm
     this.budget = null; // the running alarm's {fetches, max, closed}
     this.kick = null; // wakes settle() when a step moves the core's ALARM
-    this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null };
+    this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null, fetch_status: {}, calls: 0, t0: Date.now() };
     ctx.blockConcurrencyWhile(async () => {
       if (this.core.meta('paused') !== 1 && (await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
     });
@@ -427,6 +472,7 @@ export class Chain extends DurableObject {
     if (b) b.fetches++;
     this.fetching++;
     this.hstats.fetches++;
+    this.hstats.calls += countCalls(body);
     const url = dec.decode(urlb);
     const p = (async () => {
       let status = 0;
@@ -442,6 +488,7 @@ export class Chain extends DurableObject {
         status = 0;
       } finally {
         this.fetching--;
+        this.hstats.fetch_status[status] = (this.hstats.fetch_status[status] || 0) + 1;
       }
       const ev = new Uint8Array(8 + urlb.length + b.length);
       u32le(ev, 0, status);
@@ -612,6 +659,12 @@ export class Chain extends DurableObject {
   // Admin (TF_ADMIN=1 only; the edge refuses otherwise).
   async admin(path, q, body) {
     if (path === '/_tf/stats') return this.stats();
+    if (path === '/_tf/logs') return { logs: this.core.logs, fetch_status: this.hstats.fetch_status };
+    if (path === '/_tf/fail') return this.core.failure();
+    // a deploy does not replace an object that is never idle (the alarm
+    // loop): this drops the instance, and the next request or alarm starts
+    // the new code (the alarm stays armed)
+    if (path === '/_tf/restart') { setTimeout(() => this.ctx.abort('tf: restart'), 100); return { restarting: true }; }
     if (path === '/_tf/rpc') return this.rpc(body);
     if (path === '/_tf/tick') { await this.alarm(1); return this.stats(); }
     if (path === '/_tf/pause') { this.core.setMeta('paused', 1); await this.ctx.storage.deleteAlarm(); return this.stats(); }
