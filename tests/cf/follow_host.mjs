@@ -50,7 +50,7 @@ export async function makeCore(path, opts = {}) {
   const { min, max } = memPages(bytes);
   if (max !== min) throw new Error('memory min ' + min + ' != max ' + max);
   const memory = new WebAssembly.Memory({ initial: min, maximum: max });
-  const tables = new Map();
+  const tables = opts.tables || new Map();
   const tab = (t) => { if (!tables.has(t)) tables.set(t, new Map()); return tables.get(t); };
   const u8 = () => new Uint8Array(memory.buffer);
   const st = { halted: null, logs: [], synced: 0, cpuNs: 0n, steps: 0, pending: [] };
@@ -120,6 +120,168 @@ async function lines(path) {
   console.error('lines: ' + c.st.steps + ' steps, ' + (Number(c.st.cpuNs) / 1e6).toFixed(1) + ' ms in the core, memory ' + (c.pages * 65536 / 1048576) + ' MiB');
 }
 
+
+// ---- --live / --replay: follow mainnet through the core ----
+const rpcCall = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return r.json(); };
+const qt = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : null; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The core under a host that behaves like host/worker.js's Chain DO: one
+// step at a time, actions only after a step that did not roll back, FETCH
+// at most TF_FETCH_MAX (16) in flight (more dropped), ALARM as the next
+// TICK. opts: dup (every FETCHED twice), shuffle (FETCHEDs held and
+// delivered in random order), restartEvery (a fresh instance over the same
+// pages every that many blocks), record (FILE: every FETCHED appended, for
+// the offline gate), replay (FILE: answers by url instead of the network).
+export async function follow(path, opts) {
+  const tables = new Map();
+  const mk = async () => {
+    const c = await makeCore(path, { tables, log: (s) => { const h = /^heap \w+ \d+ left (\d+)/.exec(s); if (h && +h[1] < m.heapLeftMin) m.heapLeftMin = +h[1]; if (opts.verbose) process.stderr.write('log: ' + s + '\n'); } });
+    if (c.init('rpc=' + opts.rpc + '\nstart=' + opts.start + '\nrole=chain\n') !== 0) throw new Error('tf_init failed');
+    return c;
+  };
+  const m = { heapLeftMin: Infinity, boots: 0, steps: 0, rollbacks: 0, errors: [], fetches: 0, fetchDrops: 0, upBytes: 0, downBytes: 0, restarts: 0, dups: 0, maxStepMs: 0 };
+  let c = await mk();
+  let reboot = false;
+  let inflight = 0;
+  let nextAlarm = 0;
+  const ready = [];
+  const rec = opts.record ? fs.openSync(opts.record, 'w') : null;
+  // replay: the recorded answers per url fragment (boot.gen.i differs per run: keyed by the request body)
+  const replay = new Map();
+  if (opts.replay) {
+    const b = fs.readFileSync(opts.replay);
+    for (let o = 0; o < b.length;) {
+      const kn = b.readUInt32LE(o); const k = b.subarray(o + 4, o + 4 + kn).toString(); o += 4 + kn;
+      const n = b.readUInt32LE(o); const ev = b.subarray(o + 4, o + 4 + n); o += 4 + n;
+      if (!replay.has(k)) replay.set(k, []);
+      replay.get(k).push(ev);
+    }
+  }
+  const step = (kind, buf) => {
+    const r = c.step(kind, buf);
+    m.steps++;
+    if (r.error) { m.rollbacks++; m.errors.push(r.error.slice(0, +(process.env.TF_ERRLEN || 300)) + (c.st.halted !== null ? ' (halt ' + c.st.halted + ')' : '')); if (opts.progress) process.stderr.write('rollback: ' + m.errors[m.errors.length - 1] + '\n'); reboot = true; return null; }
+    const ms = Number(r.ns) / 1e6;
+    if (ms > m.maxStepMs) m.maxStepMs = ms;
+    let reply = null;
+    for (const a of r.acts) {
+      if (a.kind === TF_ACT_FETCH) fetchOut(Buffer.from(a.bytes));
+      else if (a.kind === TF_ACT_ALARM) nextAlarm = Number(a.bytes.readBigUInt64LE(0) / 1000000n);
+      else if (a.kind === TF_ACT_REPLY) reply = Buffer.from(a.bytes);
+    }
+    return reply || true;
+  };
+  const deliver = (ev, key) => {
+    if (rec) { const kb = Buffer.from(key); const h = Buffer.alloc(4); h.writeUInt32LE(kb.length); fs.writeSync(rec, h); fs.writeSync(rec, kb); h.writeUInt32LE(ev.length); fs.writeSync(rec, h); fs.writeSync(rec, ev); }
+    ready.push(ev);
+    if (opts.dup) { ready.push(ev); m.dups++; }
+  };
+  const fetchOut = (bytes) => {
+    const z = bytes.indexOf(0);
+    const urlb = Buffer.from(bytes.subarray(0, z)), body = Buffer.from(bytes.subarray(z + 1));
+    if (inflight >= 16) { m.fetchDrops++; return; }
+    inflight++; m.fetches++; m.upBytes += body.length;
+    const url = urlb.toString();
+    const key = url.replace(/#.*/, '') + '\n' + body.toString();
+    (async () => {
+      let status = 0, b = Buffer.alloc(0);
+      if (opts.replay) {
+        await sleep(0);
+        const l = replay.get(key);
+        inflight--;
+        if (!l || !l.length) { m.errors.push('replay: no answer for ' + key.slice(0, 200)); return; }
+        const old = l.length > 1 ? l.shift() : l[0];
+        status = old.readUInt32LE(0); const ol = old.readUInt32LE(4); b = old.subarray(8 + ol);
+      } else {
+        for (let tries = 0; tries < 3; tries++) {
+          try {
+            const r = await fetch(url, body.length ? { method: 'POST', body, headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(30000) } : { signal: AbortSignal.timeout(30000) });
+            const got = Buffer.from(await r.arrayBuffer());
+            if (8 + urlb.length + got.length > TF_IN_CAP) { status = 1; b = Buffer.alloc(0); } else { status = r.status; b = got; }
+            if (status === 200) break;
+          } catch (e) { status = 0; }
+        }
+        inflight--;
+      }
+      m.downBytes += b.length;
+      if (process.env.TF_FETCH_TRACE) process.stderr.write('fetch ' + url + ' up ' + body.length + ' ' + body.toString().slice(0, +process.env.TF_FETCH_TRACE) + '\n  -> ' + status + ' ' + b.length + ' ' + b.toString().slice(0, +process.env.TF_FETCH_TRACE) + '\n');
+      const ev = Buffer.alloc(8 + urlb.length + b.length);
+      ev.writeUInt32LE(status, 0); ev.writeUInt32LE(urlb.length, 4); urlb.copy(ev, 8); b.copy(ev, 8 + urlb.length);
+      deliver(ev, key);
+    })();
+  };
+  const status = () => { const r = step(TF_EV_RPC, Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tf_status","params":[]}')); if (!r || r === true) return null; return JSON.parse(r.toString()).result; };
+  const tick = () => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(Date.now()) * 1000000n); nextAlarm = 0; step(TF_EV_TICK, b); if (!nextAlarm) nextAlarm = Date.now() + 1000; };
+  const t0 = Date.now();
+  const target = opts.start + opts.blocks - 1;
+  let s = status();
+  let lastRestartAt = s ? s.height : 0;
+  const perBlock = [];
+  let mark = { h: s ? s.height : 0, fetches: 0, bytes: 0 };
+  let cpu = 0;
+  const deadline = t0 + (opts.timeoutS || 3600) * 1000;
+  tick();
+  while (Date.now() < deadline) {
+    if (reboot) { reboot = false; m.boots++; if (m.boots > (opts.maxBoots || 20)) break; c = await mk(); nextAlarm = 0; }
+    if (ready.length) {
+      let i = 0;
+      if (opts.shuffle) { if (ready.length < 3 && inflight > 0 && Math.random() < 0.7) { await sleep(5); continue; } i = Math.floor(Math.random() * ready.length); }
+      const ev = ready.splice(i, 1)[0];
+      const a = Number(c.st.cpuNs);
+      step(TF_EV_FETCHED, ev);
+      cpu += Number(c.st.cpuNs) - a;
+    } else if (Date.now() >= nextAlarm) {
+      const a = Number(c.st.cpuNs);
+      tick();
+      cpu += Number(c.st.cpuNs) - a;
+    } else {
+      await sleep(Math.min(20, Math.max(1, nextAlarm - Date.now())));
+      continue;
+    }
+    const s2 = status();
+    if (!s2) continue;
+    if (s2.height !== mark.h) {
+      const n = s2.height - (mark.h || opts.start - 1);
+      for (let k = 0; k < n; k++) perBlock.push({ h: mark.h + k + 1, ms: cpu / 1e6 / n, fetches: (m.fetches - mark.fetches) / n, bytes: (m.downBytes + m.upBytes - mark.bytes) / n });
+      if (opts.progress) process.stderr.write('height ' + s2.height + ' ok ' + s2.ok + ' bad ' + s2.bad + ' err ' + s2.err + ' fin_ok ' + s2.fin_ok + ' txs ' + s2.txs + ' window ' + n + ' cpu ' + (cpu / 1e6).toFixed(0) + 'ms fetches ' + (m.fetches - mark.fetches) + ' last ' + s2.last + '\n');
+      mark = { h: s2.height, fetches: m.fetches, bytes: m.downBytes + m.upBytes };
+      cpu = 0;
+      if (opts.restartEvery && s2.height - lastRestartAt >= opts.restartEvery && s2.height < target) {
+        c = await mk(); m.restarts++; lastRestartAt = s2.height; nextAlarm = 0;
+        if (opts.progress) process.stderr.write('restart at ' + s2.height + '\n');
+      }
+    }
+    s = s2;
+    if (s.height >= target) break;
+  }
+  if (rec) fs.closeSync(rec);
+  let mem = null;
+  { const r = c.step(TF_EV_RPC, Buffer.from('#mem')); if (r.acts && r.acts.length) mem = r.acts[0].bytes.toString(); }
+  const wall = (Date.now() - t0) / 1000;
+  const ms = perBlock.map((b) => b.ms);
+  return { status: s, m, wall, perBlock, summary: {
+    blocks: perBlock.length, wall_s: +wall.toFixed(1), blocks_per_s: +(perBlock.length / wall).toFixed(3),
+    cpu_ms_per_block_median: +(qt(ms, 0.5) ?? 0).toFixed(1), cpu_ms_per_block_p99: +(qt(ms, 0.99) ?? 0).toFixed(1),
+    max_step_ms: +m.maxStepMs.toFixed(1),
+    fetches_per_block: +(m.fetches / Math.max(1, perBlock.length)).toFixed(2), bytes_per_block: Math.round((m.downBytes + m.upBytes) / Math.max(1, perBlock.length)),
+    steps: m.steps, rollbacks: m.rollbacks, fetch_drops: m.fetchDrops, restarts: m.restarts, dups: m.dups,
+    memory_mib: c.pages * 65536 / 1048576, wasm_bytes: fs.statSync(path).size, heap_left_min: m.heapLeftMin, mem_next: mem, reboots: m.boots, errors: m.errors.slice(0, 5) } };
+}
+
+async function liveMain() {
+  const rpc = opt('--rpc', 'https://rpc.tempo.xyz');
+  let start = opt('--start');
+  if (!start) { const j = await rpcCall(rpc, { jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: ['finalized', false] }); start = Number(j.result.number) - Number(opt('--behind', 50)); }
+  const blocks = Number(opt('--blocks', 10));
+  const r = await follow(core, { rpc, start: Number(start), blocks, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), record: opt('--record'), replay: opt('--replay'), verbose: has('--verbose'), progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
+  console.log(JSON.stringify({ start: Number(start), status: r.status, summary: r.summary }, null, 1));
+  const st = r.status || {};
+  const ok = st.bad === 0 && st.err === 0 && r.summary.rollbacks === 0 && st.height >= Number(start) + blocks - 1;
+  process.exit(ok ? 0 : 1);
+}
+
 if (process.argv[1] && process.argv[1].endsWith('follow_host.mjs')) {
   if (has('--lines')) await lines(opt('--lines'));
+  else if (has('--live') || has('--replay')) await liveMain();
 }
