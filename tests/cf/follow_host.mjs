@@ -144,7 +144,7 @@ export async function follow(path, opts) {
     if (c.init('rpc=' + opts.rpc + '\nstart=' + opts.start + '\n' + (opts.cfg ? opts.cfg.replace(/,/g, '\n') + '\n' : '') + 'role=chain\n') !== 0) throw new Error('tf_init failed');
     return c;
   };
-  const m = { heapLeftMin: Infinity, boots: 0, steps: 0, rollbacks: 0, errors: [], fetches: 0, fetchDrops: 0, upBytes: 0, downBytes: 0, restarts: 0, dups: 0, maxStepMs: 0 };
+  const m = { kinds: {}, heapLeftMin: Infinity, boots: 0, steps: 0, rollbacks: 0, errors: [], fetches: 0, fetchDrops: 0, upBytes: 0, downBytes: 0, restarts: 0, dups: 0, maxStepMs: 0 };
   let c = await mk();
   let reboot = false;
   let inflight = 0;
@@ -198,6 +198,7 @@ export async function follow(path, opts) {
     const urlb = Buffer.from(bytes.subarray(0, z)), body = Buffer.from(bytes.subarray(z + 1));
     if (inflight >= 16) { m.fetchDrops++; return; }
     inflight++; m.fetches++; m.upBytes += body.length;
+    { const bs = body.toString(); const kind = bs.includes('"finalized"') ? (bs.includes('debug_getRawBlock') ? 'head_window' : 'head_poll') : bs.includes('eth_getProof') ? 'proofs' : 'other'; m.kinds[kind] = (m.kinds[kind] || 0) + 1; }
     const url = urlb.toString();
     const key = url.replace(/#.*/, '') + '\n' + body.toString();
     (async () => {
@@ -290,7 +291,7 @@ export async function follow(path, opts) {
     max_step_ms: +m.maxStepMs.toFixed(1),
     fetches_per_block: +(m.fetches / Math.max(1, perBlock.length)).toFixed(2), bytes_per_block: Math.round((m.downBytes + m.upBytes) / Math.max(1, perBlock.length)),
     steps: m.steps, rollbacks: m.rollbacks, fetch_drops: m.fetchDrops, restarts: m.restarts, dups: m.dups,
-    memory_mib: c.pages * 65536 / 1048576, wasm_bytes: fs.statSync(path).size, heap_left_min: m.heapLeftMin, mem_next: mem, reboots: m.boots, errors: m.errors.slice(0, 5) } };
+    memory_mib: c.pages * 65536 / 1048576, wasm_bytes: fs.statSync(path).size, fetch_kinds: m.kinds, heap_left_min: m.heapLeftMin, mem_next: mem, reboots: m.boots, errors: m.errors.slice(0, 5) } };
 }
 
 async function liveMain() {

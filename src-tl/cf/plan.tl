@@ -577,7 +577,12 @@ fn dq_begin_proofs(phase: u64, now: u64) -> u64 {
     if dq_qn > dq_qlo {
         nq = dq_qn - dq_qlo;
     }
-    let b = (nq + DQ_PPAR - 1) / DQ_PPAR;
+    // catching up, latency rules (DQ_PPAR); at the head, subrequests (2)
+    let par = DQ_PPAR;
+    if wadd(dq_next, dq_wn) > dq_fin {
+        par = 2;
+    }
+    let b = (nq + par - 1) / par;
     if b < DQ_PMIN {
         b = DQ_PMIN;
     }
