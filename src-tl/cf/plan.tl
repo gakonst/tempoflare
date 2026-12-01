@@ -41,6 +41,8 @@ const DQ_SCAP = 2097152;               // the window's store: lines, raw blocks,
 const DQ_QMAX = 2048;                  // proof requests per window
 const DQ_QSMAX = 8192;                 // their slots
 const DQ_FMAX = 256;                   // fetches per phase
+const DQ_PPAR = 6;                     // proof fetches a phase spreads over (latency), at least DQ_PMIN calls each (subrequests)
+const DQ_PMIN = 8;
 const DQ_PB = 50;                      // eth_getProof calls per fetch: upstream meters 4 units a proof against a burst of 240 (and 100 calls a batch)
 const DQ_AMAX = 4096;                  // a block's prestate accounts, diff accounts
 const DQ_SMAX = 16384;                 // a block's prestate slots, diff slots
@@ -568,13 +570,27 @@ fn dq_begin(phase: u64, n: u64) -> u64 {
 
 // Fetches for the requests [qlo, qn), dq_pbatch each.
 fn dq_begin_proofs(phase: u64, now: u64) -> u64 {
-    let b = dq_pbatch;
-    if b == 0 || b > DQ_PB {
-        b = DQ_PB;
+    // upstream answers a POST's proofs one after another (about 90 ms
+    // each): the phase's requests over up to DQ_PPAR fetches in parallel,
+    // DQ_PMIN to dq_pbatch (DQ_PB) a fetch
+    let nq = 0;
+    if dq_qn > dq_qlo {
+        nq = dq_qn - dq_qlo;
+    }
+    let b = (nq + DQ_PPAR - 1) / DQ_PPAR;
+    if b < DQ_PMIN {
+        b = DQ_PMIN;
+    }
+    let cap = dq_pbatch;
+    if cap == 0 || cap > DQ_PB {
+        cap = DQ_PB;
+    }
+    if b > cap {
+        b = cap;
     }
     let n = 0;
-    if dq_qn > dq_qlo {
-        n = (dq_qn - dq_qlo + b - 1) / b;
+    if nq > 0 {
+        n = (nq + b - 1) / b;
     }
     dq_begin(phase, n);
     let i = 0;
