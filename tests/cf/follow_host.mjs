@@ -132,8 +132,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // at most TF_FETCH_MAX (16) in flight (more dropped), ALARM as the next
 // TICK. opts: dup (every FETCHED twice), shuffle (FETCHEDs held and
 // delivered in random order), restartEvery (a fresh instance over the same
-// pages every that many blocks), record (FILE: every FETCHED appended, for
-// the offline gate), replay (FILE: answers by url instead of the network).
+// pages every that many blocks), restartSteps (one fresh instance after
+// that many FETCHED steps: an eviction mid-window), record (FILE: every
+// FETCHED answer by request, gzipped for .gz, for the offline gate), replay
+// (FILE: those answers instead of the network).
 export async function follow(path, opts) {
   const tables = new Map();
   const mk = async () => {
@@ -222,6 +224,7 @@ export async function follow(path, opts) {
   const perBlock = [];
   let mark = { h: s ? s.height : 0, fetches: 0, bytes: 0 };
   let cpu = 0;
+  let fetchedSteps = 0;
   const deadline = t0 + (opts.timeoutS || 3600) * 1000;
   tick();
   while (Date.now() < deadline) {
@@ -233,6 +236,7 @@ export async function follow(path, opts) {
       const a = Number(c.st.cpuNs);
       step(TF_EV_FETCHED, ev);
       cpu += Number(c.st.cpuNs) - a;
+      if (opts.restartSteps && ++fetchedSteps === opts.restartSteps) { c = await mk(); m.restarts++; nextAlarm = 0; if (opts.progress) process.stderr.write('restart after ' + fetchedSteps + ' FETCHED steps\n'); }
     } else if (Date.now() >= nextAlarm) {
       const a = Number(c.st.cpuNs);
       tick();
@@ -276,11 +280,12 @@ async function liveMain() {
   let start = opt('--start');
   if (!start) { const j = await rpcCall(rpc, { jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: ['finalized', false] }); start = Number(j.result.number) - Number(opt('--behind', 50)); }
   const blocks = Number(opt('--blocks', 10));
-  const r = await follow(core, { rpc, start: Number(start), blocks, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), record: opt('--record'), replay: opt('--replay'), verbose: has('--verbose'), progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
+  const r = await follow(core, { rpc, start: Number(start), blocks, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), restartSteps: Number(opt('--restart-steps', 0)), record: opt('--record'), replay: opt('--replay'), verbose: has('--verbose'), progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
   console.log(JSON.stringify({ start: Number(start), status: r.status, summary: r.summary }, null, 1));
   const st = r.status || {};
   // every block imported with every check ok (fetch errors the core retried, err, are allowed)
   const ok = st.bad === 0 && st.ok >= blocks && st.fin_ok + st.fin_desc >= blocks && r.summary.rollbacks === 0 && st.height >= Number(start) + blocks - 1;
+  console.log('follow: ' + (ok ? 'ok' : 'FAILED') + ', blocks ' + Number(start) + '..' + st.height + ', ok ' + st.ok + ' bad ' + st.bad + ' fin_ok ' + st.fin_ok + ' err ' + st.err + ', ' + r.summary.blocks_per_s + ' blocks/s, cpu ms/block median ' + r.summary.cpu_ms_per_block_median + ' p99 ' + r.summary.cpu_ms_per_block_p99 + ', restarts ' + r.summary.restarts + ', dups ' + r.summary.dups + ', rollbacks ' + r.summary.rollbacks);
   process.exit(ok ? 0 : 1);
 }
 
