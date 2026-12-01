@@ -297,6 +297,55 @@ of at most 69 bytes, values up to 1 MiB (code) and rows up to 1,160 B. A
 store then reads it again into a larger buffer), whether or not it copied a
 prefix.
 
+## The follower core (core branch)
+
+`target/cf/follow.wasm` (`sh scripts/cf-follow-core.sh`) is the Chain
+DO's core: tempolang's stateless witness follower (drivers/node_follow.tl
+with node/witness.tl, the same files scripts/node-follow/build.sh links for
+x86, without the JSON-RPC) behind the host ABI's step machine. It keeps no
+state but a commit record, so it needs no state store, R2 or replicas.
+
+- **Files.** `src-tl/cf/follow.tl` (the follower's line feed and its
+  syscalls), `json.tl` (a zero-copy JSON scanner over `tf_inb`),
+  `plan.tl` (the fetch planner), `step.tl` (`tf_init` / `tf_step`),
+  `follow_wasm.tl` (the imports), `norpc.tl` (what the follower calls of
+  the RPC). `scripts/cf-tlc.sh` turns tempolang's own build list into the
+  core's.
+- **A window.** Up to 8 finalized blocks, in batched JSON-RPC POSTs to
+  `rpc=`, each FETCH's url tagged `#<boot>.<phase>.<i>` so a stale,
+  repeated or out-of-order FETCHED is dropped: (1) head: the finalized head,
+  the parent header, per block its header, raw block, prestate and diff
+  traces and `consensus_getFinalization` (the epoch's boundary block once
+  per boot for the identity); (2) proofs: `eth_getProof` at N - 1 of what
+  the traces read and write, 50 a POST; (3) fix: each block's state root
+  dry-run, and for a branch the block collapses, the deleted key's proof at
+  N (a leaf or extension sibling rebuilt from it; a branch sibling needs
+  only its hash, which an extension in that proof names: node/witness.tl
+  `wt_bh`), the grinder only past both. Then every block goes through the
+  follower (BLS certificate, execution, state root, receipts root, bloom,
+  gas), and one `pg_put` + `pg_sync` commits the window: next height,
+  counters, last hash and the follower's parent, so a boot links its first
+  block to the committed head. Caught up, the next head poll waits
+  `poll_ms=` (default 1000).
+- **Upstream limits** (rpc.tempo.xyz, measured): 100 calls a POST;
+  `eth_getProof`, `debug_getRawBlock` and `debug_traceBlockByNumber` cost
+  4 rate units each against a burst of 240, so a POST of more than 60 of
+  them is refused for good ("more than the limit's burst"): the core splits
+  such a fetch, as one over `TF_IN_CAP`, and backs off other 429s and 5xx
+  from 1 s doubling to 32 s.
+- **Memory.** 96 MiB declared (min = max), a 38 MiB arena; under 3 MiB of
+  heap and arena are left at peak. tempolang sizes its big buffers for
+  wasm-tf builds (`X - TL_WASM_TF * (X - Y)`).
+- **`tf_status`** (RPC): height, hash, ok, bad, err (fetches retried),
+  fin_ok, fin_desc, blocks, txs, import_us, next, finalized, wcap, last_txs,
+  lag_ms (the last block's timestamp to its import), last (its blk line).
+  `eth_blockNumber` answers the height.
+
+    sh scripts/cf-follow-core.sh                      # target/cf/follow.wasm
+    sh tests/cf/follow_replay.sh                      # offline: a recorded window, restarts, dups, reordering
+    node tests/cf/follow_host.mjs target/cf/follow.wasm --live --behind 250 --blocks 200 \
+        --restart-every 60 --dup --shuffle            # live mainnet under a node host like the Chain DO
+
 ## Status
 
 See "What is real" below, updated as each piece lands with the command that

@@ -214,6 +214,7 @@ var fc_ready: u64;
 var fc_r8: [u8; 8];
 var fc_s_rpc: [u8; 3] = "rpc";
 var fc_s_start: [u8; 5] = "start";
+var fc_s_poll: [u8; 7] = "poll_ms";
 var fc_s_lines: [u8; 7] = "#lines\n";
 var fc_s_mem: [u8; 4] = "#mem";
 var fc_l_c: [u8; 6] = "C 4217";

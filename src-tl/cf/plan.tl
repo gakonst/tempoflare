@@ -41,11 +41,12 @@ const DQ_SCAP = 2097152;               // the window's store: lines, raw blocks,
 const DQ_QMAX = 2048;                  // proof requests per window
 const DQ_QSMAX = 8192;                 // their slots
 const DQ_FMAX = 256;                   // fetches per phase
-const DQ_PB = 16;                      // eth_getProof calls per fetch
+const DQ_PB = 50;                      // eth_getProof calls per fetch: upstream meters 4 units a proof against a burst of 240 (and 100 calls a batch)
 const DQ_AMAX = 4096;                  // a block's prestate accounts, diff accounts
 const DQ_SMAX = 16384;                 // a block's prestate slots, diff slots
 const DQ_RETRY_NS = 20000000000;       // a fetch unanswered this long is sent again
-const DQ_IDLE_NS = 400000000;          // the head poll's period once caught up
+const DQ_IDLE_NS = 1000000000;         // the head poll's period once caught up (cfg poll_ms=)
+const DQ_BO_MAX = 32000000000;         // the longest backoff after an upstream refusal (429, 5xx)
 const DQ_EPOCH = 21600;
 const DQ_NODE = 4096;                  // a trie node's bytes (witness.tl WT_ENCN is 1,300)
 const DQ_GRIND_MAX = 5;                // nibbles a ground slot matches (16^5 keccaks at most, est.)
@@ -207,6 +208,9 @@ var dq_kneed: u64;                     // the follower has no identity: send a K
 var dq_kline: [u8; 65536];             // "K <extra data hex>"
 @range(65536) var dq_kn: u64;
 var dq_ptime: u64;                     // when the last head poll was sent
+var dq_idle_ns: u64;                   // the head poll's period (DQ_IDLE_NS, or cfg poll_ms=)
+var dq_bo: u64;                        // the backoff now (ns; 0 after an answer)
+var dq_hold: u64;                      // no fetch is sent before this (ns)
 
 var dq_num: [u64; 8];                  // DQ_WMAX
 var dq_lo: [u64; 8];                   // its B..S lines in the store
@@ -518,6 +522,10 @@ fn dq_send(i: u64, now: u64) -> u64 {
 // Sends the phase's fetches not answered and not in flight (or in flight
 // past DQ_RETRY_NS), at most TF_FETCH_MAX in flight.
 fn dq_pump(now: u64) -> u64 {
+    if now < dq_hold {
+        tf_emit_alarm(dq_hold);
+        return 0;
+    }
     let fl = 0;
     let i = 0;
     while i < dq_fn && i < DQ_FMAX fuel DQ_FMAX {
@@ -1298,14 +1306,19 @@ fn dq_on_head(root: u64, now: u64) -> u64 {
     }
     dq_qlo = 0;
     dq_round = 0;
+    // a state store (src-tl/cf/nodes.tl) drops the keys it already holds
+    pn_proofs(0);
+    if dq_qn == 0 {
+        return dq_after_proofs(now);
+    }
     return dq_begin_proofs(2, now);
 }
 
-// No block to fetch: the next head poll at the next TICK past DQ_IDLE_NS.
+// No block to fetch: the next head poll at the next TICK past dq_idle_ns.
 fn dq_idle(now: u64) -> u64 {
     dq_phase = 0;
     dq_fn = 0;
-    tf_emit_alarm(wadd(now, DQ_IDLE_NS));
+    tf_emit_alarm(wadd(now, dq_idle_ns));
     return 0;
 }
 
@@ -1458,6 +1471,11 @@ fn dq_cand(n: u64) -> u64 {
             return 0;
         }
         last = pl - 1;
+        // an extension's child is a branch: a collapse onto it needs only
+        // its hash (node/witness.tl wt_bh)
+        if b1 == 0xa0 && i1 + 33 == n {
+            wt_bh_add(mem_sl(p, DQ_NODE, i1 + 1, 32));
+        }
     }
     let cut = 1;
     while cut <= last && cut <= 64 fuel 64 {
@@ -1839,6 +1857,21 @@ fn dq_fix_grind(i: u64) -> u64 {
     return 1;
 }
 
+// The grinder's fallback to the log: "fix_grind r <round> l <nibbles>" (the
+// post-state proof did not hold the sibling, or it is a branch).
+var dq_gb: [u8; 18] = "fix_grind r x l yy";
+fn dq_grind_note(i: u64) -> u64 {
+    let l = 0;
+    if i < DQ_NMAX {
+        l = dq_nl[i];
+    }
+    dq_gb[12] = '0' + dq_round % 10;
+    dq_gb[16] = '0' + (l / 10) % 10;
+    dq_gb[17] = '0' + l % 10;
+    tf_log(bufaddr(dq_gb), 18);
+    return 0;
+}
+
 // After a proof phase: every block's dry run; the blocks that need a
 // sibling get the round's fix requests, or the window imports.
 fn dq_after_proofs(now: u64) -> u64 {
@@ -1857,9 +1890,11 @@ fn dq_after_proofs(now: u64) -> u64 {
         while i < dq_nn && i < DQ_NMAX fuel DQ_NMAX {
             if dq_round == 1 {
                 if dq_fix_post(i) == 0 {
+                    dq_grind_note(i);
                     dq_fix_grind(i);
                 }
             } else {
+                dq_grind_note(i);
                 dq_fix_grind(i);
             }
             i = i + 1;
@@ -1876,9 +1911,17 @@ fn dq_after_proofs(now: u64) -> u64 {
 // The counters (pg table DQ_T, key "s": le64 each, then the last hash).
 const DQ_T = 1;
 const DQ_CN = 12;
-var dq_cnt: [u64; 12];                 // next, ok, bad, err, fin_ok, fin_desc, blocks, txs, last, last_us, fin_na, held
+var dq_cnt: [u64; 12];                 // next, ok, bad, err, fin_ok, fin_desc, blocks, txs, last, last_us, last_txs, last_lag_ms
 var dq_last_hash: [u8; 32];
-var dq_rec: [u8; 128];
+// The commit record (pg DQ_T "s", DQ_RECN bytes): the counters (96), the
+// last block's hash (32), then the follower's parent (node/import.tl
+// imp_advance's fields: state root 32, number, ms, gas limit, gas used, base
+// fee, excess blob gas, blob gas used, have) so a boot links the next block
+// to the committed head (link=ok, not anchor). A 128-byte record (no
+// parent) still loads.
+const DQ_RECN = 224;
+var dq_rec: [u8; 224];
+var dq_par: u64;                       // a saved parent waits for the boot's first block
 var dq_key: [u8; 1] = "s";
 var dq_line: [u8; 1024];               // the last blk line
 @range(1024) var dq_linen: u64;
@@ -2107,6 +2150,7 @@ fn dq_import1(j: u64) -> u64 {
         return 0;
     }
     dq_feed(dq_lo[j], dq_ln[j]);
+    dq_par_restore(dq_num[j]);
     let s = wt_slot(dq_hp(j, 2));
     if s < WT_TCAP && wt_tkey[s] != 0 {
         witness_node(wt_tval[s], wt_tlen[s]);
@@ -2133,8 +2177,21 @@ fn dq_import(now: u64) -> u64 {
     }
     dq_next = wadd(dq_next, dq_wn);
     dq_cnt[0] = dq_next;
+    pn_flush();
     dq_save();
     dq_wend();
+    // caught up with the finalized head the window saw: the next poll at
+    // its period, not at once (an empty head fetch per window otherwise)
+    if dq_next > dq_fin {
+        dq_phase = 0;
+        dq_fn = 0;
+        let at = wadd(dq_ptime, dq_idle_ns);
+        if at < now {
+            at = now;
+        }
+        tf_emit_alarm(at);
+        return 0;
+    }
     return dq_start(now);
 }
 
@@ -2158,6 +2215,53 @@ fn dq_wend() -> u64 {
     return 0;
 }
 
+// The follower's parent into the record (have 0 when it has none).
+fn dq_par_save() -> u64 {
+    let r = bufaddr(dq_rec);
+    if imp_have_parent == 0 || imp_p_state_root == 0 {
+        tf_put_le64(r + 216, 0);
+        return 0;
+    }
+    mem_copy(r + 128, imp_p_sroot_m(), 32);
+    tf_put_le64(r + 160, imp_p_number);
+    tf_put_le64(r + 168, imp_p_ms);
+    tf_put_le64(r + 176, imp_p_gas_limit);
+    tf_put_le64(r + 184, imp_p_gas_used);
+    tf_put_le64(r + 192, imp_p_base_fee);
+    tf_put_le64(r + 200, imp_p_excess);
+    tf_put_le64(r + 208, imp_p_blob_used);
+    tf_put_le64(r + 216, 1);
+    return 0;
+}
+
+// After a boot, before its first block's R line (the follower is set up by
+// then): the saved parent back, when that block is the next one, as
+// imp_advance left it.
+fn dq_par_restore(num: u64) -> u64 {
+    let r = bufaddr(dq_rec);
+    if dq_par == 0 {
+        return 0;
+    }
+    dq_par = 0;
+    let pn = tf_le64(r + 160);
+    if imp_have_parent == 1 || num != wadd(pn, 1) || imp_p_state_root == 0 {
+        return 0;
+    }
+    imp_p_hash_buf();
+    mem_copy(imp_p_hash_m(), bufaddr(dq_last_hash), 32);
+    mem_copy(imp_p_sroot_m(), r + 128, 32);
+    imp_p_number = pn;
+    imp_p_ms = tf_le64(r + 168);
+    imp_p_gas_limit = tf_le64(r + 176);
+    imp_p_gas_used = tf_le64(r + 184);
+    imp_p_base_fee = tf_le64(r + 192);
+    imp_p_excess = tf_le64(r + 200);
+    imp_p_blob_used = tf_le64(r + 208);
+    if_bh_put(pn, bufaddr(dq_last_hash));
+    imp_have_parent = 1;
+    return 1;
+}
+
 fn dq_save() -> u64 {
     let i = 0;
     while i < DQ_CN fuel DQ_CN {
@@ -2165,19 +2269,24 @@ fn dq_save() -> u64 {
         i = i + 1;
     }
     mem_copy(bufaddr(dq_rec) + 96, bufaddr(dq_last_hash), 32);
-    pg_put(DQ_T, bufaddr(dq_key), 1, bufaddr(dq_rec), 128);
+    dq_par_save();
+    pg_put(DQ_T, bufaddr(dq_key), 1, bufaddr(dq_rec), DQ_RECN);
     pg_sync();
     return 0;
 }
 
 fn dq_load(start: u64) -> u64 {
-    let n = pg_get(DQ_T, bufaddr(dq_key), 1, bufaddr(dq_rec), 128);
+    let n = pg_get(DQ_T, bufaddr(dq_key), 1, bufaddr(dq_rec), DQ_RECN);
+    dq_par = 0;
     let i = 0;
     while i < DQ_CN fuel DQ_CN {
         dq_cnt[i] = 0;
         i = i + 1;
     }
-    if n == 128 {
+    if n == DQ_RECN && tf_le64(bufaddr(dq_rec) + 216) == 1 {
+        dq_par = 1;
+    }
+    if n == 128 || n == DQ_RECN {
         i = 0;
         while i < DQ_CN fuel DQ_CN {
             dq_cnt[i] = tf_le64(bufaddr(dq_rec) + 8 * i);
@@ -2219,6 +2328,9 @@ fn dq_init(start: u64, boot: u64) -> u64 {
     dq_fin = 0;
     dq_ptime = 0;
     dq_wcap = DQ_WMAX;
+    dq_idle_ns = DQ_IDLE_NS;
+    dq_bo = 0;
+    dq_hold = 0;
     dq_pbatch = DQ_PB;
     dq_kneed = 1;
     dq_kn = 0;
@@ -2231,10 +2343,10 @@ fn dq_init(start: u64, boot: u64) -> u64 {
 // A TICK: a head poll when idle, else the phase's lost fetches again.
 fn dq_tick(now: u64) -> u64 {
     if dq_phase == 0 {
-        if now >= wadd(dq_ptime, DQ_IDLE_NS) {
+        if now >= wadd(dq_ptime, dq_idle_ns) {
             return dq_start(now);
         }
-        tf_emit_alarm(wadd(dq_ptime, DQ_IDLE_NS));
+        tf_emit_alarm(wadd(dq_ptime, dq_idle_ns));
         return 0;
     }
     dq_pump(now);
@@ -2281,6 +2393,25 @@ fn dq_ferr(why: u64, st: u64) -> u64 {
     return 0;
 }
 
+// Whether the FETCHED body says "burst" (the upstream's refusal of a request
+// over its burst, as opposed to "try again in <n>ms").
+var dq_w_burst: [u8; 5] = "burst";
+fn dq_over_burst(len: u64) -> u64 {
+    let b = tf_ev_body_off(len);
+    let n = tf_ev_body_len(len);
+    if n > 512 {
+        n = 512;
+    }
+    let i = 0;
+    while i + 5 <= n && i < 512 fuel 512 {
+        if tf_in_eq(wadd(b, i), bufaddr(dq_w_burst), 5) == 1 {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
 // A FETCHED event of len bytes.
 fn dq_fetched(len: u64, now: u64) -> u64 {
     if tf_ev_fetched_ok(len) == 0 {
@@ -2305,6 +2436,11 @@ fn dq_fetched(len: u64, now: u64) -> u64 {
     if boot != dq_boot || gen != dq_gen || i >= dq_fn || i >= DQ_FMAX || dq_fdone[i] == 1 {
         return 0;
     }
+    // a 429 for a request that costs more than the upstream's burst ("more
+    // than the limit's burst") never passes: smaller, as for TOOBIG
+    if st == 429 && dq_over_burst(len) == 1 {
+        st = TF_ST_TOOBIG;
+    }
     if st == TF_ST_TOOBIG {
         // a smaller window or batch, the phase from the start
         dq_ferr(1, st);
@@ -2315,17 +2451,47 @@ fn dq_fetched(len: u64, now: u64) -> u64 {
             }
             return dq_start(now);
         }
+        // a proof fetch over TF_IN_CAP: its requests split in two new
+        // fetches of this phase, the others (answered or in flight) kept
+        let lo = dq_flo[i];
+        let hi = dq_fhi[i];
+        let k = dq_fn;
+        if hi > lo && hi - lo > 1 && k < DQ_FMAX - 1 {
+            let mid = wadd(lo, (hi - lo) / 2);
+            dq_fdone[i] = 1;
+            dq_flo[k] = lo;
+            dq_fhi[k] = mid;
+            dq_fdone[k] = 0;
+            dq_ft[k] = 0;
+            dq_flo[k + 1] = mid;
+            dq_fhi[k + 1] = hi;
+            dq_fdone[k + 1] = 0;
+            dq_ft[k + 1] = 0;
+            dq_fn = k + 2;
+            return dq_pump(now);
+        }
         if dq_pbatch > 1 {
             dq_pbatch = dq_pbatch / 2;
         }
         return dq_begin_proofs(dq_phase, now);
     }
     if st != 200 {
+        // refused (429), failed or timed out: again after a backoff that
+        // doubles up to DQ_BO_MAX
         dq_ferr(2, st);
         dq_ft[i] = 0;
-        tf_emit_alarm(wadd(now, 1000000000));
+        if dq_bo == 0 {
+            dq_bo = 1000000000;
+        } else if dq_bo < DQ_BO_MAX / 2 {
+            dq_bo = dq_bo * 2;
+        } else {
+            dq_bo = DQ_BO_MAX;
+        }
+        dq_hold = wadd(now, dq_bo);
+        tf_emit_alarm(dq_hold);
         return 0;
     }
+    dq_bo = 0;
     let b = tf_ev_body_off(len);
     cj_set(len);
     let root = cj_ws(b);

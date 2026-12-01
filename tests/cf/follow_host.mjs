@@ -140,7 +140,7 @@ export async function follow(path, opts) {
   const tables = new Map();
   const mk = async () => {
     const c = await makeCore(path, { tables, log: (s) => { const h = /^heap \w+ \d+ left (\d+)/.exec(s); if (h && +h[1] < m.heapLeftMin) m.heapLeftMin = +h[1]; if (opts.verbose) process.stderr.write('log: ' + s + '\n'); } });
-    if (c.init('rpc=' + opts.rpc + '\nstart=' + opts.start + '\nrole=chain\n') !== 0) throw new Error('tf_init failed');
+    if (c.init('rpc=' + opts.rpc + '\nstart=' + opts.start + '\n' + (opts.cfg ? opts.cfg.replace(/,/g, '\n') + '\n' : '') + 'role=chain\n') !== 0) throw new Error('tf_init failed');
     return c;
   };
   const m = { heapLeftMin: Infinity, boots: 0, steps: 0, rollbacks: 0, errors: [], fetches: 0, fetchDrops: 0, upBytes: 0, downBytes: 0, restarts: 0, dups: 0, maxStepMs: 0 };
@@ -280,7 +280,7 @@ async function liveMain() {
   let start = opt('--start');
   if (!start) { const j = await rpcCall(rpc, { jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: ['finalized', false] }); start = Number(j.result.number) - Number(opt('--behind', 50)); }
   const blocks = Number(opt('--blocks', 10));
-  const r = await follow(core, { rpc, start: Number(start), blocks, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), restartSteps: Number(opt('--restart-steps', 0)), record: opt('--record'), replay: opt('--replay'), verbose: has('--verbose'), progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
+  const r = await follow(core, { rpc, start: Number(start), blocks, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), restartSteps: Number(opt('--restart-steps', 0)), cfg: opt('--cfg'), record: opt('--record'), replay: opt('--replay'), verbose: has('--verbose'), progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
   console.log(JSON.stringify({ start: Number(start), status: r.status, summary: r.summary }, null, 1));
   const st = r.status || {};
   // every block imported with every check ok (fetch errors the core retried, err, are allowed)
