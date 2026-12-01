@@ -45,6 +45,7 @@ const TF_ACTIONS_MAX = 4096; // action records per step
 const TF_DEFER_MAX = 256; // FETCHes held for a free slot or the next alarm; more are dropped (at most once)
 const TF_RPC_CALLS_PER_S = 100; // JSON-RPC calls a second sent upstream (rpc.tempo.xyz answers 429 near 130)
 const TF_RPC_BURST = 100; // the pacer's bucket
+const TF_SPLIT_CALLS = 4; // a batch POST over this many calls goes upstream as parts of this many, at once (0: never split)
 const TF_429_TRIES = 4; // a 429 is retried by the host this many times, backing off
 const TF_LOG_RING = 64; // core log lines kept for /_tf/logs
 const TF_PART = 1048576; // outbox row part (DO SQLite rows are at most 2 MB)
@@ -127,6 +128,37 @@ function countCalls(body) {
     if (body[i + 1] === 0x6d && body[i + 2] === 0x65 && body[i + 3] === 0x74 && body[i + 4] === 0x68 && body[i + 5] === 0x6f && body[i + 6] === 0x64 && body[i + 7] === 0x22) n++;
   }
   return n || 1;
+}
+// A JSON-RPC batch POST cut into batches of at most n calls, sent at once:
+// upstream answers a batch's calls one after another (16 eth_getProof take
+// 1 to 2 s), so parts answer sooner. [body] when it is not a batch over n.
+function splitBatch(body, n) {
+  if (n < 1 || body.length < 2 || body[0] !== 0x5b) return [body];
+  let a;
+  try { a = JSON.parse(dec.decode(body)); } catch { return [body]; }
+  if (!Array.isArray(a) || a.length <= n) return [body];
+  const out = [];
+  for (let i = 0; i < a.length; i += n) out.push(enc.encode(JSON.stringify(a.slice(i, i + n))));
+  return out;
+}
+// The parts' answers (each a JSON array) as one array, in order; null when
+// one is not an array.
+function joinBatches(gots) {
+  const inner = [];
+  for (const g of gots) {
+    let s = 0, e = g.length;
+    while (s < e && (g[s] === 0x20 || g[s] === 0x0a || g[s] === 0x0d || g[s] === 0x09)) s++;
+    while (e > s && (g[e - 1] === 0x20 || g[e - 1] === 0x0a || g[e - 1] === 0x0d || g[e - 1] === 0x09)) e--;
+    if (e - s < 2 || g[s] !== 0x5b || g[e - 1] !== 0x5d) return null;
+    if (e - s > 2) inner.push(g.subarray(s + 1, e - 1));
+  }
+  const total = inner.reduce((t, x) => t + x.length, 0) + 2 + Math.max(0, inner.length - 1);
+  const out = new Uint8Array(total);
+  out[0] = 0x5b;
+  let o = 1;
+  inner.forEach((x, i) => { if (i) out[o++] = 0x2c; out.set(x, o); o += x.length; });
+  out[o] = 0x5d;
+  return out;
 }
 function concat(parts, total) {
   const out = new Uint8Array(total);
@@ -448,7 +480,7 @@ export class Chain extends DurableObject {
     this.inAlarm = false; // an alarm is driving the core: ALARM actions only move nextAlarm
     this.budget = null; // the running alarm's {fetches, max, closed}
     this.kick = null; // wakes settle() when a step moves the core's ALARM
-    this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null, fetch_status: {}, calls: 0, deferred: 0, retries_429: 0, paced_ms: 0, t0: Date.now() };
+    this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null, fetch_status: {}, calls: 0, subrequests: 0, deferred: 0, retries_429: 0, paced_ms: 0, t0: Date.now() };
     ctx.blockConcurrencyWhile(async () => {
       if (!this.paused() && (await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
     });
@@ -525,29 +557,17 @@ export class Chain extends DurableObject {
       let b = new Uint8Array(0);
       try {
         const deadline = Date.now() + TF_FETCH_TIMEOUT_MS;
-        for (let t = 0; ; t++) {
-          await this.pace(calls);
-          const init = { signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) };
-          if (body.length) Object.assign(init, { method: 'POST', body, headers: { 'content-type': 'application/json' } });
-          const r = await fetch(url, init);
-          const got = new Uint8Array(await r.arrayBuffer());
-          if (r.status === 429 && t < TF_429_TRIES && this.budget && !this.budget.closed && this.budget.fetches < this.budget.max) {
-            // back off and try again here: the core would wait a TICK
-            this.budget.fetches++;
-            this.hstats.retries_429++;
-            const ra = Number(r.headers.get('retry-after'));
-            const ms = ra > 0 && ra < 10 ? ra * 1000 : 200 * 2 ** t + Math.floor(Math.random() * 100);
-            this.paceBlock();
-            if (Date.now() + ms >= deadline) { status = 429; break; }
-            await new Promise((res) => setTimeout(res, ms));
-            continue;
-          }
-          if (8 + urlb.length + got.length > TF_IN_CAP) status = 1;
-          else { status = r.status; b = got; }
-          this.ftrace.push([t0 % 100000, Date.now() - t0, url.slice(url.indexOf('#') + 1), calls, status, got.length, t]);
-          if (this.ftrace.length > 96) this.ftrace.shift();
-          break;
-        }
+        const parts = splitBatch(body, num(this.env.TF_SPLIT_CALLS, TF_SPLIT_CALLS));
+        if (this.budget) this.budget.fetches += parts.length - 1; // each part is a subrequest
+        this.hstats.subrequests += parts.length;
+        const rs = await Promise.all(parts.map((pb) => this.post(url, pb, pb === body ? calls : countCalls(pb), deadline)));
+        const bad = rs.find((r) => r.status !== 200);
+        const got = bad ? bad.got : rs.length === 1 ? rs[0].got : joinBatches(rs.map((r) => r.got));
+        const st = bad ? bad.status : got ? 200 : 502; // 502: a part answered something other than an array
+        if (got && 8 + urlb.length + got.length > TF_IN_CAP) status = 1;
+        else { status = st; b = got || new Uint8Array(0); }
+        this.ftrace.push([t0 % 100000, Date.now() - t0, url.slice(url.indexOf('#') + 1), calls, status, b.length, rs.reduce((s, r) => s + r.tries, 0), parts.length]);
+        if (this.ftrace.length > 96) this.ftrace.shift();
       } catch (e) {
         status = 0;
       } finally {
@@ -563,6 +583,30 @@ export class Chain extends DurableObject {
       this.undefer();
     })();
     this.track(p);
+  }
+
+  // One POST (or GET) upstream, paced, a 429 retried with back-off while
+  // the alarm's budget allows. {status, got, tries}; a network error throws.
+  async post(url, body, calls, deadline) {
+    for (let t = 0; ; t++) {
+      await this.pace(calls);
+      const init = { signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) };
+      if (body.length) Object.assign(init, { method: 'POST', body, headers: { 'content-type': 'application/json' } });
+      const r = await fetch(url, init);
+      const got = new Uint8Array(await r.arrayBuffer());
+      if (r.status === 429 && t < TF_429_TRIES && this.budget && !this.budget.closed && this.budget.fetches < this.budget.max) {
+        // back off and try again here: the core would wait a TICK
+        this.budget.fetches++;
+        this.hstats.retries_429++;
+        const ra = Number(r.headers.get('retry-after'));
+        const ms = ra > 0 && ra < 10 ? ra * 1000 : 200 * 2 ** t + Math.floor(Math.random() * 100);
+        this.paceBlock();
+        if (Date.now() + ms >= deadline) return { status: 429, got, tries: t + 1 };
+        await new Promise((res) => setTimeout(res, ms));
+        continue;
+      }
+      return { status: r.status, got, tries: t };
+    }
   }
 
   // Held fetches into the free slots, while the alarm's budget allows.
