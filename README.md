@@ -10,7 +10,7 @@ tempoflare copies no tempolang code. tempolang is a git submodule
 wasm target. The wasm target itself (tl0c/wasm.tl, the module writer,
 TL_WASM sizes, @import/@export and the follower's embedder hooks
 STATE_FILES, SNAP_FILES and RPC_STATE_FILES) lives upstream in tempolang
-([tempoxyz/tempolang#feat/wasm-target](https://github.com/tempoxyz/tempolang/tree/feat/wasm-target)).
+([tempoxyz/tempolang#952](https://github.com/tempoxyz/tempolang/pull/952), branch feat/wasm-target).
 This repository holds only what is Cloudflare's:
 
 | Path | What |
