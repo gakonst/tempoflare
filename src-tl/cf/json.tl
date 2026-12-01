@@ -291,6 +291,29 @@ var cj_hn: u64;
     return TF_NONE;
 }
 
+// The digits of a JSON string of hex digits without "0x" (consensus_getFinalization's
+// certificate): their offset, cj_hn their count; TF_NONE when it is not one.
+@total fn cj_hex_bare(o: u64) -> u64 {
+    cj_hn = 0;
+    if cj_c(o) != 34 {
+        return TF_NONE;
+    }
+    let s = wadd(o, 1);
+    let i = s;
+    while i < cj_end && i < TF_IN_CAP fuel TF_IN_CAP {
+        let c = tf_in8(i);
+        if c == 34 {
+            cj_hn = wsub(i, s);
+            return s;
+        }
+        if cj_hexv(c) == 255 {
+            return TF_NONE;
+        }
+        i = i + 1;
+    }
+    return TF_NONE;
+}
+
 // The bytes of the hex string at o into the cap bytes at dst (an odd digit
 // count is a leading zero, as for quantities): their count, TF_NONE when it
 // is not a hex string or does not fit.

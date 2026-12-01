@@ -169,6 +169,9 @@ var dq_bn: u64;
     dq_bn = 0;
     let s = cj_hex(o);
     if s == TF_NONE {
+        s = cj_hex_bare(o);
+    }
+    if s == TF_NONE {
         return TF_NONE;
     }
     let n = cj_hn;
@@ -347,8 +350,8 @@ var dq_l_finalized: [u8; 19] = "[\"finalized\",false]";
 var dq_l_false: [u8; 8] = "\",false]";
 var dq_l_true: [u8; 7] = "\",true]";
 var dq_l_end1: [u8; 2] = "\"]";
-var dq_l_pre: [u8; 32] = "\",{\"tracer\":\"prestateTracer\"}]";
-var dq_l_diff: [u8; 65] = "\",{\"tracer\":\"prestateTracer\",\"tracerConfig\":{\"diffMode\":true}}]";
+var dq_l_pre: [u8; 30] = "\",{\"tracer\":\"prestateTracer\"}]";
+var dq_l_diff: [u8; 63] = "\",{\"tracer\":\"prestateTracer\",\"tracerConfig\":{\"diffMode\":true}}]";
 var dq_l_height: [u8; 11] = "[{\"height\":";
 var dq_l_hend: [u8; 2] = "}]";
 
@@ -408,10 +411,10 @@ fn dq_body_head() -> u64 {
         dq_numpar(n, bufaddr(dq_l_end1), 2);
         tf_rec_u8('}');
         dq_call(0, id + 2, bufaddr(dq_l_trace), 24);
-        dq_numpar(n, bufaddr(dq_l_pre), 31);
+        dq_numpar(n, bufaddr(dq_l_pre), 30);
         tf_rec_u8('}');
         dq_call(0, id + 3, bufaddr(dq_l_trace), 24);
-        dq_numpar(n, bufaddr(dq_l_diff), 64);
+        dq_numpar(n, bufaddr(dq_l_diff), 63);
         tf_rec_u8('}');
         dq_call(0, id + 4, bufaddr(dq_l_fin), 25);
         dq_lit(bufaddr(dq_l_height), 11);
@@ -2341,7 +2344,7 @@ var dq_m_status: [u8; 9] = "tf_status";
 var dq_m_bn: [u8; 15] = "eth_blockNumber";
 var dq_r_head: [u8; 22] = "{\"jsonrpc\":\"2.0\",\"id\":";
 var dq_r_res: [u8; 10] = ",\"result\":";
-var dq_r_err: [u8; 55] = ",\"error\":{\"code\":-32601,\"message\":\"method not found\"}}";
+var dq_r_err: [u8; 54] = ",\"error\":{\"code\":-32601,\"message\":\"method not found\"}}";
 var dq_s_names: [u8; 96] = "height,ok,bad,err,fin_ok,fin_desc,blocks,txs,import_us,next,finalized,wcap,";
 
 @total fn dq_name(k: u64) -> u64 {
@@ -2446,7 +2449,7 @@ fn dq_rpc(len: u64) -> u64 {
         tf_rec_u8(34);
         tf_rec_u8('}');
     } else {
-        dq_lit(bufaddr(dq_r_err), 55);
+        dq_lit(bufaddr(dq_r_err), 54);
     }
     return tf_rec_close();
 }
