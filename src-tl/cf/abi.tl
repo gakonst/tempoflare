@@ -80,8 +80,11 @@ world tf {
 
 // The two static buffers the host and the core share.
 var tf_inb: [u8; 4194304];              // TF_IN_CAP
-var tf_outb: [u8; 4194304];             // TF_OUT_CAP
-@range(TF_OUT_CAP) var tf_outn: u64;    // bytes of records written
+// The core's action buffer: TF_OUT_CAP, or 1 MiB in a wasm-tf core (the
+// Chain DO's actions are fetch requests and replies far below it).
+const TF_OUT_BUF = 4194304 - TL_WASM_TF * (4194304 - 1048576);
+var tf_outb: [u8; TF_OUT_BUF];
+@range(TF_OUT_BUF) var tf_outn: u64;    // bytes of records written
 var tf_rec: u64;                        // the open record's header, TF_NONE
 var tf_over: u64;                       // the open record ran out of room
 
@@ -364,7 +367,7 @@ var tf_over: u64;                       // the open record ran out of room
         return 0;
     }
     let n = tf_outn;
-    if n > TF_OUT_CAP - TF_HDR {
+    if n > TF_OUT_BUF - TF_HDR {
         return 0;
     }
     tf_outb[n] = kind;
@@ -388,7 +391,7 @@ var tf_over: u64;                       // the open record ran out of room
         return 0;
     }
     let n = tf_outn;
-    if n >= TF_OUT_CAP {
+    if n >= TF_OUT_BUF {
         tf_over = 1;
         return 0;
     }
@@ -399,7 +402,7 @@ var tf_over: u64;                       // the open record ran out of room
 
 @total @span(a, n) fn tf_rec_mem(a: u64, n: u64) -> u64 {
     let i = 0;
-    while i < n && i < TF_OUT_CAP fuel TF_OUT_CAP {
+    while i < n && i < TF_OUT_BUF fuel TF_OUT_BUF {
         if tf_rec_u8(load8(a + i)) == 0 {
             return 0;
         }
@@ -482,7 +485,7 @@ var tf_digits: [u8; 20];
 // tf_rec_open) and 0 returned.
 @total fn tf_rec_close() -> u64 {
     let h = tf_rec;
-    if h == TF_NONE || h > TF_OUT_CAP - TF_HDR {
+    if h == TF_NONE || h > TF_OUT_BUF - TF_HDR {
         tf_rec = TF_NONE;
         return 0;
     }
@@ -514,21 +517,21 @@ var tf_digits: [u8; 20];
 // ---- action records (the host reads them) ----
 
 @total fn tf_out8(off: u64) -> u64 {
-    if off >= TF_OUT_CAP {
+    if off >= TF_OUT_BUF {
         return 0;
     }
     return tf_outb[off];
 }
 
 @total fn tf_out_le32(off: u64) -> u64 {
-    if off > TF_OUT_CAP - 4 {
+    if off > TF_OUT_BUF - 4 {
         return 0;
     }
     return tf_outb[off] | (tf_outb[off + 1] << 8) | (tf_outb[off + 2] << 16) | (tf_outb[off + 3] << 24);
 }
 
 @total fn tf_out_le64(off: u64) -> u64 {
-    if off > TF_OUT_CAP - 8 {
+    if off > TF_OUT_BUF - 8 {
         return 0;
     }
     return tf_out_le32(off) | (tf_out_le32(off + 4) << 32);
@@ -547,11 +550,11 @@ var tf_digits: [u8; 20];
 @total fn tf_rec_nul(off: u64) -> u64 {
     let n = tf_rec_len(off);
     let b = wadd(off, TF_HDR);
-    if b > TF_OUT_CAP || n > TF_OUT_CAP - b {
+    if b > TF_OUT_BUF || n > TF_OUT_BUF - b {
         return TF_NONE;
     }
     let i = 0;
-    while i < n && i < TF_OUT_CAP fuel TF_OUT_CAP {
+    while i < n && i < TF_OUT_BUF fuel TF_OUT_BUF {
         if tf_out8(b + i) == 0 {
             return i;
         }
@@ -564,7 +567,7 @@ var tf_digits: [u8; 20];
 // TF_NONE when the record is malformed: a header or bytes past total, an
 // unknown kind, or bytes that break its kind's shape and limits.
 @total fn tf_rec_next(off: u64, total: u64) -> u64 {
-    if total > TF_OUT_CAP || off > total {
+    if total > TF_OUT_BUF || off > total {
         return TF_NONE;
     }
     let room = total - off;
@@ -611,9 +614,9 @@ var tf_digits: [u8; 20];
 }
 
 // The number of records in the first total bytes, TF_NONE when a record is
-// malformed or total is over TF_OUT_CAP.
+// malformed or total is over TF_OUT_BUF.
 @total fn tf_acts_count(total: u64) -> u64 {
-    if total > TF_OUT_CAP {
+    if total > TF_OUT_BUF {
         return TF_NONE;
     }
     let off = 0;
@@ -633,3 +636,4 @@ var tf_digits: [u8; 20];
 }
 
 @deterministic;
+@kinds("the host ABI's wire numbers: event and action kinds compared as the u32s the host reads and writes");
