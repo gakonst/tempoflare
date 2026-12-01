@@ -44,7 +44,8 @@ const TF_FETCH_TIMEOUT_MS = 30000;
 const TF_ACTIONS_MAX = 4096; // action records per step
 const TF_DEFER_MAX = 256; // FETCHes held for a free slot or the next alarm; more are dropped (at most once)
 const TF_RPC_CALLS_PER_S = 100; // JSON-RPC calls a second sent upstream (rpc.tempo.xyz answers 429 near 130)
-const TF_RPC_BURST = 100; // the pacer's bucket
+const TF_RPC_BURST = 100; // the pacer's bucket at most
+const TF_RPC_MIN_PER_S = 10; // the pacer's rate after 429s, at least
 const TF_SPLIT_CALLS = 4; // a batch POST over this many calls goes upstream as parts of this many, at once (0: never split)
 const TF_429_TRIES = 4; // a 429 is retried by the host this many times, backing off
 const TF_LOG_RING = 64; // core log lines kept for /_tf/logs
@@ -480,7 +481,7 @@ export class Chain extends DurableObject {
     this.inAlarm = false; // an alarm is driving the core: ALARM actions only move nextAlarm
     this.budget = null; // the running alarm's {fetches, max, closed}
     this.kick = null; // wakes settle() when a step moves the core's ALARM
-    this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null, fetch_status: {}, calls: 0, subrequests: 0, deferred: 0, retries_429: 0, paced_ms: 0, t0: Date.now() };
+    this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null, fetch_status: {}, calls: 0, subrequests: 0, rate: 0, deferred: 0, retries_429: 0, paced_ms: 0, t0: Date.now() };
     ctx.blockConcurrencyWhile(async () => {
       if (!this.paused() && (await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
     });
@@ -605,6 +606,7 @@ export class Chain extends DurableObject {
         await new Promise((res) => setTimeout(res, ms));
         continue;
       }
+      if (r.status === 200) this.paceOk();
       return { status: r.status, got, tries: t };
     }
   }
@@ -621,9 +623,14 @@ export class Chain extends DurableObject {
   // The upstream pacer: a token bucket of JSON-RPC calls (TF_RPC_CALLS_PER_S,
   // TF_RPC_BURST), so a phase's burst of batches waits here instead of
   // drawing 429s. A 429 empties the bucket for its back-off.
+  // The rate adapts (AIMD): each 429 cuts it by 30% (to TF_RPC_MIN_PER_S at
+  // least), each answer adds one call a second back, up to the configured
+  // rate; the bucket holds a second's worth (TF_RPC_BURST at most).
   async pace(calls) {
-    const rate = num(this.env.TF_RPC_CALLS_PER_S, TF_RPC_CALLS_PER_S), cap = Math.max(TF_RPC_BURST, calls);
+    const max = num(this.env.TF_RPC_CALLS_PER_S, TF_RPC_CALLS_PER_S);
+    if (this.rate === undefined) this.rate = max;
     for (let fuel = 0; fuel < 1000; fuel++) {
+      const rate = this.rate, cap = Math.max(Math.min(TF_RPC_BURST, rate), calls);
       const now = Date.now();
       this.tokens = Math.min(cap, this.tokens + ((now - this.tokensAt) * rate) / 1000);
       this.tokensAt = now;
@@ -635,6 +642,10 @@ export class Chain extends DurableObject {
   }
   paceBlock() {
     this.tokens = Math.min(this.tokens, 0); // refills while the back-off sleeps
+    this.rate = Math.max(TF_RPC_MIN_PER_S, (this.rate ?? TF_RPC_CALLS_PER_S) * 0.7);
+  }
+  paceOk() {
+    this.rate = Math.min(num(this.env.TF_RPC_CALLS_PER_S, TF_RPC_CALLS_PER_S), (this.rate ?? TF_RPC_CALLS_PER_S) + 1);
   }
 
   async blobGet(keyb) {
@@ -784,6 +795,7 @@ export class Chain extends DurableObject {
 
   stats() {
     const ob = this.core.sql.exec('SELECT COUNT(*) AS n FROM tf_outbox').toArray()[0].n;
+    this.hstats.rate = Math.round(this.rate ?? 0);
     return { ...this.core.stats, sql: this.core.sql.counts(), ...this.hstats, seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size, paused: this.paused(), next_alarm: this.nextAlarm ? new Date(this.nextAlarm).toISOString() : null };
   }
 
