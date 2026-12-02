@@ -21,9 +21,19 @@ var rwp_gens: u64;
 var rwp_warm_ns: u64;
 var rwp_fork_ns: u64;
 var rwp_fork_max: u64;
-var rpc_on: u64;
+machine RpcOn {
+    Off, On;
+    Off -> On;
+    On -> On;
+}
+var rpc_on: RpcOn;
 var rs_cap: u64;
-var trs_ready: u64;
+machine TrsReady {
+    Unset, Ready;
+    Unset -> Ready;
+    Ready -> Ready;
+}
+var trs_ready: TrsReady;
 var tc_code_cap: u64;
 var tc_used: u64;
 var tc_chp: u64;
@@ -77,5 +87,22 @@ fn rpc_line() -> u64 {
 }
 
 @total fn rjm_sum(o: u64) -> u64 {
+    return 0;
+}
+
+// fol_start runs these before the follower (node/rpc_pool.tl, rpc.tl, rpc_cache.tl): no pool, errors table or cache here
+@total fn pl_maps() -> u64 {
+    return 0;
+}
+@total fn pl_envsave_buf() -> u64 {
+    return 0;
+}
+@total fn pla_ring_once() -> u64 {
+    return 0;
+}
+@total fn rpc_err_init() -> u64 {
+    return 0;
+}
+@total fn rjc_init() -> u64 {
     return 0;
 }

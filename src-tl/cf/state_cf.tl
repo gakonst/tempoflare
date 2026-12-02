@@ -46,7 +46,7 @@ var st_kempty: u64;
     cf_diffs = o >> 1;
     cs_open();
     cs_diff_on = cf_diffs;
-    if_par_veto = 1;
+    if_par_veto = IfParVeto.On;
     return 0;
 }
 

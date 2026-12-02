@@ -672,9 +672,10 @@ not workerd timings), live against https://rpc.tempo.xyz:
   window's import).
 - **Offline gate** (`sh tests/cf/state_replay.sh`, the cf_state gate in
   scripts/test.sh, 13 s): a recorded 24-block window
-  (tests/cf/fixtures/state_51780614_24.bin.gz, 755 KB) replays with
-  every check ok, the second and third windows send 66 of 81 proof
-  requests and take 172 accounts and slots from the store, and the same
+  (tests/cf/fixtures/state_51942186_24.bin.gz, re-recorded on tempolang
+  main since upstream no longer serves proofs for the older window)
+  replays with every check ok, the second and third windows send 89 of 95
+  proof requests and take 141 accounts and slots from the store, and the same
   holds with every answer twice, shuffled, and a restart after each of
   the first 6 FETCHED steps.
 - **Found on the way** (both cores): tempolang node/state_store.tl copied

@@ -9,7 +9,9 @@ S=src-tl
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 # sf_exec_full: the executor's full-state switch, as node/sources.sh writes it
-if grep -q '^var na_full_state' $S/exec/node_adapter.tl 2>/dev/null; then
+if grep -q '^var na_full_state: NaFull' $S/exec/node_adapter.tl 2>/dev/null; then
+  echo 'fn sf_exec_full() -> u64 { na_full_state = NaFull.Full; return 0; }' > "$W/sf_exec.tl"
+elif grep -q '^var na_full_state' $S/exec/node_adapter.tl 2>/dev/null; then
   echo 'fn sf_exec_full() -> u64 { na_full_state = 1; return 0; }' > "$W/sf_exec.tl"
 else
   echo 'fn sf_exec_full() -> u64 { return 0; }' > "$W/sf_exec.tl"
