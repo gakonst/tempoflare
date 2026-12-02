@@ -42,6 +42,13 @@ const TF_ALARM_FLOOR_MS = 1000;
 const TF_FETCH_MAX = 16; // FETCHes in flight per DO; more are dropped (at most once)
 const TF_FETCH_TIMEOUT_MS = 30000;
 const TF_ACTIONS_MAX = 4096; // action records per step
+const TF_DEFER_MAX = 256; // FETCHes held for a free slot or the next alarm; more are dropped (at most once)
+const TF_RPC_CALLS_PER_S = 100; // JSON-RPC calls a second sent upstream (rpc.tempo.xyz answers 429 near 130)
+const TF_RPC_BURST = 100; // the pacer's bucket at most
+const TF_RPC_MIN_PER_S = 10; // the pacer's rate after 429s, at least
+const TF_SPLIT_CALLS = 4; // a batch POST over this many calls goes upstream as parts of this many, at once (0: never split)
+const TF_429_TRIES = 4; // a 429 is retried by the host this many times, backing off
+const TF_LOG_RING = 64; // core log lines kept for /_tf/logs
 const TF_PART = 1048576; // outbox row part (DO SQLite rows are at most 2 MB)
 const TF_SHIP_MAX = 256; // batches shipped per ship() call
 const TF_SHIP_BATCH = 4194304; // bytes of diffs in one R2 object (at least one whole diff)
@@ -113,6 +120,47 @@ function coreConfig(env, role) {
   if (env.TF_START) c += 'start=' + env.TF_START + '\n';
   return c + (env.TF_CONFIG || '') + '\nrole=' + role + '\n';
 }
+// JSON-RPC calls in a FETCH body (upstream rate-limits calls, not POSTs):
+// the number of "method" keys, 1 for a GET.
+function countCalls(body) {
+  if (!body.length) return 1;
+  let n = 0;
+  for (let i = body.indexOf(0x22); i >= 0 && i + 8 < body.length; i = body.indexOf(0x22, i + 1)) {
+    if (body[i + 1] === 0x6d && body[i + 2] === 0x65 && body[i + 3] === 0x74 && body[i + 4] === 0x68 && body[i + 5] === 0x6f && body[i + 6] === 0x64 && body[i + 7] === 0x22) n++;
+  }
+  return n || 1;
+}
+// A JSON-RPC batch POST cut into batches of at most n calls, sent at once:
+// upstream answers a batch's calls one after another (16 eth_getProof take
+// 1 to 2 s), so parts answer sooner. [body] when it is not a batch over n.
+function splitBatch(body, n) {
+  if (n < 1 || body.length < 2 || body[0] !== 0x5b) return [body];
+  let a;
+  try { a = JSON.parse(dec.decode(body)); } catch { return [body]; }
+  if (!Array.isArray(a) || a.length <= n) return [body];
+  const out = [];
+  for (let i = 0; i < a.length; i += n) out.push(enc.encode(JSON.stringify(a.slice(i, i + n))));
+  return out;
+}
+// The parts' answers (each a JSON array) as one array, in order; null when
+// one is not an array.
+function joinBatches(gots) {
+  const inner = [];
+  for (const g of gots) {
+    let s = 0, e = g.length;
+    while (s < e && (g[s] === 0x20 || g[s] === 0x0a || g[s] === 0x0d || g[s] === 0x09)) s++;
+    while (e > s && (g[e - 1] === 0x20 || g[e - 1] === 0x0a || g[e - 1] === 0x0d || g[e - 1] === 0x09)) e--;
+    if (e - s < 2 || g[s] !== 0x5b || g[e - 1] !== 0x5d) return null;
+    if (e - s > 2) inner.push(g.subarray(s + 1, e - 1));
+  }
+  const total = inner.reduce((t, x) => t + x.length, 0) + 2 + Math.max(0, inner.length - 1);
+  const out = new Uint8Array(total);
+  out[0] = 0x5b;
+  let o = 1;
+  inner.forEach((x, i) => { if (i) out[o++] = 0x2c; out.set(x, o); o += x.length; });
+  out[o] = 0x5d;
+  return out;
+}
 function concat(parts, total) {
   const out = new Uint8Array(total);
   let o = 0;
@@ -144,12 +192,40 @@ function decodeActions(out) {
   return acts;
 }
 
+// DO SQLite with the rows each statement read and wrote added up (what
+// SQLite-backed Durable Objects bill), read from a cursor once the next
+// statement runs or stats ask, when it has been consumed.
+class CountedSql {
+  constructor(sql) {
+    this.raw = sql;
+    this.prev = null;
+    this.n = { stmts: 0, rows_read: 0, rows_written: 0 };
+  }
+  exec(...a) {
+    this.flush();
+    const c = this.raw.exec(...a);
+    this.n.stmts++;
+    this.prev = c;
+    return c;
+  }
+  flush() {
+    if (!this.prev) return;
+    this.n.rows_read += this.prev.rowsRead || 0;
+    this.n.rows_written += this.prev.rowsWritten || 0;
+    this.prev = null;
+  }
+  counts() {
+    this.flush();
+    return { ...this.n };
+  }
+}
+
 // One instance of the core over one DO's SQLite: the imports, the step and
 // its transaction, the diff it appends to the outbox.
 class Core {
   constructor(ctx, env, role) {
     this.ctx = ctx;
-    this.sql = ctx.storage.sql;
+    this.sql = new CountedSql(ctx.storage.sql);
     this.env = env;
     this.role = role; // 'chain' or 'replica'
     // the diff log needs R2 (BLOBS): without the binding a chain commits
@@ -159,9 +235,39 @@ class Core {
     this.mem = null; // the host's memory when the core imports tf.memory
     this.st = null; // the running step: {wrote, synced, diff, dlen}
     this.stats = { boots: 0, steps: 0, rollbacks: 0, last_error: '' };
+    this.logs = []; // the core's last TF_LOG_RING log lines, for /_tf/logs
     this.sql.exec('CREATE TABLE IF NOT EXISTS pg (t INTEGER NOT NULL, k BLOB NOT NULL, v BLOB NOT NULL, PRIMARY KEY (t, k)) WITHOUT ROWID');
     this.sql.exec('CREATE TABLE IF NOT EXISTS tf_meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS tf_outbox (seq INTEGER NOT NULL, part INTEGER NOT NULL, d BLOB NOT NULL, PRIMARY KEY (seq, part))');
+  }
+
+  // The last rolled-back event (kind, error, wasm stack and its bytes in
+  // parts), outside the step's transaction, so /_tf/fail can hand it to an
+  // offline repro.
+  keepFailure(kind, payload, e) {
+    try {
+      this.sql.exec('CREATE TABLE IF NOT EXISTS tf_fail (part INTEGER PRIMARY KEY, d BLOB NOT NULL)');
+      this.sql.exec('DELETE FROM tf_fail');
+      for (let p = 0; p * TF_PART < payload.length; p++) this.sql.exec('INSERT INTO tf_fail (part, d) VALUES (?, ?)', p + 1, payload.slice(p * TF_PART, (p + 1) * TF_PART).buffer);
+      const info = JSON.stringify({ at: new Date().toISOString(), kind, len: payload.length, err: String(e && e.message ? e.message : e), stack: String(e && e.stack || '').slice(0, 2000), logs: this.logs.slice(-8) });
+      this.sql.exec('INSERT INTO tf_fail (part, d) VALUES (0, ?)', enc.encode(info).buffer);
+    } catch (x) {
+      console.log('tf: keepFailure: ' + x);
+    }
+  }
+  failure() {
+    try {
+      const rows = this.sql.exec('SELECT part, d FROM tf_fail ORDER BY part').toArray();
+      if (!rows.length) return { none: true };
+      const info = JSON.parse(dec.decode(new Uint8Array(rows[0].d)));
+      const parts = rows.slice(1).map((r) => new Uint8Array(r.d));
+      const b = concat(parts, parts.reduce((s, x) => s + x.length, 0));
+      let bin = '';
+      for (let i = 0; i < b.length; i += 32768) bin += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+      return { ...info, payload_b64: btoa(bin) };
+    } catch {
+      return { none: true };
+    }
   }
 
   meta(k) {
@@ -181,7 +287,10 @@ class Core {
       tf: {
         log(p, n) {
           const [a, len] = span(self.u8, p, n, 'log');
-          console.log('core: ' + dec.decode(self.u8.subarray(a, a + Math.min(len, 4096))));
+          const s = dec.decode(self.u8.subarray(a, a + Math.min(len, 4096)));
+          console.log('core: ' + s);
+          self.logs.push(new Date().toISOString().slice(11, 23) + ' ' + s.slice(0, 300));
+          if (self.logs.length > TF_LOG_RING) self.logs.shift();
           return 0n;
         },
         now() {
@@ -252,7 +361,12 @@ class Core {
     const cfg = enc.encode(coreConfig(this.env, this.role));
     assert(cfg.length <= TF_IN_CAP, 'config over TF_IN_CAP');
     this.u8.set(cfg, this.inPtr);
-    const rc = this.ex.tf_init(BigInt(this.inPtr), BigInt(cfg.length));
+    // tf_init may read pages (a reboot starts from them) but not write
+    this.initing = true;
+    let rc;
+    try { rc = this.ex.tf_init(BigInt(this.inPtr), BigInt(cfg.length)); }
+    catch (e) { this.ex = null; throw e; }
+    finally { this.initing = false; }
     if (rc !== 0n) {
       this.ex = null;
       throw new TfError('tf: tf_init returned ' + rc);
@@ -261,7 +375,7 @@ class Core {
   }
 
   key(t, kp, kl) {
-    assert(this.st, 'page access outside a step');
+    assert(this.st || this.initing, 'page access outside a step');
     assert(t >= 0n && t < BigInt(TF_TABLES), 'table ' + t);
     const [a, len] = span(this.u8, kp, kl, 'key');
     assert(len <= TF_KEY_CAP, 'key over TF_KEY_CAP');
@@ -269,6 +383,7 @@ class Core {
   }
   write() {
     assert(this.role === 'chain', 'a replica does not write');
+    assert(this.st, 'write outside a step');
     assert(!this.st.synced, 'write after pg_sync');
     this.st.wrote = true;
   }
@@ -334,6 +449,7 @@ class Core {
       this.stats.rollbacks++;
       this.stats.last_error = String(e && e.message ? e.message : e);
       console.log('tf: step kind ' + kind + ' rolled back: ' + this.stats.last_error);
+      this.keepFailure(kind, payload, e);
       return { ok: false, err: this.stats.last_error };
     }
     this.st = null;
@@ -356,16 +472,26 @@ export class Chain extends DurableObject {
     this.core = new Core(ctx, env, 'chain');
     this.inflight = new Set();
     this.fetching = 0;
+    this.deferred = []; // FETCHes waiting for a slot or the next alarm
+    this.ftrace = []; // the last fetches: [issued ms mod 1e5, ms to answer, tag, calls, status, bytes, 429 retries]
+    this.tokens = TF_RPC_BURST; // the upstream pacer
+    this.tokensAt = Date.now();
     this.shipping = false;
     this.nextAlarm = 0;
     this.inAlarm = false; // an alarm is driving the core: ALARM actions only move nextAlarm
     this.budget = null; // the running alarm's {fetches, max, closed}
     this.kick = null; // wakes settle() when a step moves the core's ALARM
-    this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null };
+    this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null, fetch_status: {}, calls: 0, subrequests: 0, rate: 0, deferred: 0, retries_429: 0, paced_ms: 0, t0: Date.now() };
     ctx.blockConcurrencyWhile(async () => {
-      if (this.core.meta('paused') !== 1 && (await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
+      if (!this.paused() && (await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
     });
     this.track(this.ship());
+  }
+
+  // /_tf/pause's flag, read from tf_meta once per instance
+  paused() {
+    if (this.pausedC === undefined) this.pausedC = this.core.meta('paused') === 1;
+    return this.pausedC;
   }
 
   track(p) {
@@ -406,36 +532,48 @@ export class Chain extends DurableObject {
     return reply;
   }
 
+  // A FETCH: sent now when a slot is free and the alarm's budget allows,
+  // else held (TF_DEFER_MAX) until a slot frees or the next alarm starts,
+  // instead of dropped: the core re-sends a lost fetch only after its own
+  // retry time (20 s for the follower). Held fetches live in memory only,
+  // so an eviction still loses them (at most once).
   fetchOut(urlb, body) {
-    if (this.fetching >= TF_FETCH_MAX) {
-      this.hstats.fetch_drops++;
-      return;
-    }
     const b = this.budget;
-    if (b && (b.closed || b.fetches >= b.max)) {
-      // the alarm's subrequest budget is spent: the core re-issues on a TICK
-      b.closed = true;
-      this.hstats.budget_drops++;
+    if (this.fetching >= TF_FETCH_MAX || (b && (b.closed || b.fetches >= b.max))) {
+      if (b && b.fetches >= b.max) b.closed = true;
+      if (this.deferred.length >= TF_DEFER_MAX) { this.hstats.fetch_drops++; return; }
+      this.deferred.push([urlb, body]);
+      this.hstats.deferred++;
       return;
     }
     if (b) b.fetches++;
     this.fetching++;
     this.hstats.fetches++;
+    const calls = countCalls(body);
+    this.hstats.calls += calls;
     const url = dec.decode(urlb);
+    const t0 = Date.now();
     const p = (async () => {
       let status = 0;
       let b = new Uint8Array(0);
       try {
-        const init = { signal: AbortSignal.timeout(TF_FETCH_TIMEOUT_MS) };
-        if (body.length) Object.assign(init, { method: 'POST', body, headers: { 'content-type': 'application/json' } });
-        const r = await fetch(url, init);
-        const got = new Uint8Array(await r.arrayBuffer());
-        if (8 + urlb.length + got.length > TF_IN_CAP) status = 1;
-        else { status = r.status; b = got; }
+        const deadline = Date.now() + TF_FETCH_TIMEOUT_MS;
+        const parts = splitBatch(body, num(this.env.TF_SPLIT_CALLS, TF_SPLIT_CALLS));
+        if (this.budget) this.budget.fetches += parts.length - 1; // each part is a subrequest
+        this.hstats.subrequests += parts.length;
+        const rs = await Promise.all(parts.map((pb) => this.post(url, pb, pb === body ? calls : countCalls(pb), deadline)));
+        const bad = rs.find((r) => r.status !== 200);
+        const got = bad ? bad.got : rs.length === 1 ? rs[0].got : joinBatches(rs.map((r) => r.got));
+        const st = bad ? bad.status : got ? 200 : 502; // 502: a part answered something other than an array
+        if (got && 8 + urlb.length + got.length > TF_IN_CAP) status = 1;
+        else { status = st; b = got || new Uint8Array(0); }
+        this.ftrace.push([t0 % 100000, Date.now() - t0, url.slice(url.indexOf('#') + 1), calls, status, b.length, rs.reduce((s, r) => s + r.tries, 0), parts.length]);
+        if (this.ftrace.length > 96) this.ftrace.shift();
       } catch (e) {
         status = 0;
       } finally {
         this.fetching--;
+        this.hstats.fetch_status[status] = (this.hstats.fetch_status[status] || 0) + 1;
       }
       const ev = new Uint8Array(8 + urlb.length + b.length);
       u32le(ev, 0, status);
@@ -443,8 +581,71 @@ export class Chain extends DurableObject {
       ev.set(urlb, 8);
       ev.set(b, 8 + urlb.length);
       this.run(this.core.step(EV_FETCHED, ev));
+      this.undefer();
     })();
     this.track(p);
+  }
+
+  // One POST (or GET) upstream, paced, a 429 retried with back-off while
+  // the alarm's budget allows. {status, got, tries}; a network error throws.
+  async post(url, body, calls, deadline) {
+    for (let t = 0; ; t++) {
+      await this.pace(calls);
+      const init = { signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) };
+      if (body.length) Object.assign(init, { method: 'POST', body, headers: { 'content-type': 'application/json' } });
+      const r = await fetch(url, init);
+      const got = new Uint8Array(await r.arrayBuffer());
+      if (r.status === 429 && t < TF_429_TRIES && this.budget && !this.budget.closed && this.budget.fetches < this.budget.max) {
+        // back off and try again here: the core would wait a TICK
+        this.budget.fetches++;
+        this.hstats.retries_429++;
+        const ra = Number(r.headers.get('retry-after'));
+        const ms = ra > 0 && ra < 10 ? ra * 1000 : 200 * 2 ** t + Math.floor(Math.random() * 100);
+        this.paceBlock();
+        if (Date.now() + ms >= deadline) return { status: 429, got, tries: t + 1 };
+        await new Promise((res) => setTimeout(res, ms));
+        continue;
+      }
+      if (r.status === 200) this.paceOk();
+      return { status: r.status, got, tries: t };
+    }
+  }
+
+  // Held fetches into the free slots, while the alarm's budget allows.
+  undefer() {
+    const b = this.budget;
+    while (this.deferred.length && this.fetching < TF_FETCH_MAX && !(b && (b.closed || b.fetches >= b.max))) {
+      const [u, body] = this.deferred.shift();
+      this.fetchOut(u, body);
+    }
+  }
+
+  // The upstream pacer: a token bucket of JSON-RPC calls (TF_RPC_CALLS_PER_S,
+  // TF_RPC_BURST), so a phase's burst of batches waits here instead of
+  // drawing 429s. A 429 empties the bucket for its back-off.
+  // The rate adapts (AIMD): each 429 cuts it by 30% (to TF_RPC_MIN_PER_S at
+  // least), each answer adds one call a second back, up to the configured
+  // rate; the bucket holds a second's worth (TF_RPC_BURST at most).
+  async pace(calls) {
+    const max = num(this.env.TF_RPC_CALLS_PER_S, TF_RPC_CALLS_PER_S);
+    if (this.rate === undefined) this.rate = max;
+    for (let fuel = 0; fuel < 1000; fuel++) {
+      const rate = this.rate, cap = Math.max(Math.min(TF_RPC_BURST, rate), calls);
+      const now = Date.now();
+      this.tokens = Math.min(cap, this.tokens + ((now - this.tokensAt) * rate) / 1000);
+      this.tokensAt = now;
+      if (this.tokens >= calls) { this.tokens -= calls; return; }
+      const ms = Math.ceil(((calls - this.tokens) * 1000) / rate);
+      this.hstats.paced_ms += ms;
+      await new Promise((r) => setTimeout(r, ms));
+    }
+  }
+  paceBlock() {
+    this.tokens = Math.min(this.tokens, 0); // refills while the back-off sleeps
+    this.rate = Math.max(TF_RPC_MIN_PER_S, (this.rate ?? TF_RPC_CALLS_PER_S) * 0.7);
+  }
+  paceOk() {
+    this.rate = Math.min(num(this.env.TF_RPC_CALLS_PER_S, TF_RPC_CALLS_PER_S), (this.rate ?? TF_RPC_CALLS_PER_S) + 1);
   }
 
   async blobGet(keyb) {
@@ -540,7 +741,7 @@ export class Chain extends DurableObject {
   // step rolled back). maxTicks = 1 is /_tf/tick: one TICK and its events (the runtime
   // passes an alarm-info object instead, which means no limit).
   async alarm(maxTicks) {
-    if (this.core.meta('paused') === 1) return; // /_tf/pause: no re-arm
+    if (this.paused()) return; // /_tf/pause: no re-arm
     this.hstats.alarms++;
     const t0 = Date.now();
     const end = t0 + num(this.env.TF_ALARM_BUDGET_MS, TF_ALARM_BUDGET_MS);
@@ -548,6 +749,7 @@ export class Chain extends DurableObject {
     const b = { fetches: 0, max: num(this.env.TF_ALARM_FETCHES, TF_ALARM_FETCHES), closed: false };
     this.budget = b;
     this.inAlarm = true;
+    this.undefer(); // what the last alarm held
     const steps0 = this.core.stats.steps, rb0 = this.core.stats.rollbacks;
     let n = 0, ok = true;
     try {
@@ -563,7 +765,7 @@ export class Chain extends DurableObject {
         if (!res.alarm) this.nextAlarm = Date.now() + TF_ALARM_FLOOR_MS;
         // this TICK's events, until the core's next TICK is due
         await this.settle(() => Math.min(end, this.nextAlarm));
-        if (b.closed || Date.now() >= end || n >= ticks || this.core.meta('paused') === 1) break;
+        if (b.closed || Date.now() >= end || n >= ticks || this.paused()) break;
         if (this.nextAlarm >= end) break;
         // always a timer, even when the TICK is due now: Workers advance
         // Date.now() only across I/O, and the budget reads it
@@ -576,7 +778,8 @@ export class Chain extends DurableObject {
       this.inAlarm = false;
       this.budget = null;
       if (!ok || !this.nextAlarm) this.nextAlarm = Date.now() + TF_ALARM_FLOOR_MS;
-      if (this.core.meta('paused') !== 1) await this.ctx.storage.setAlarm(Math.max(this.nextAlarm, Date.now()));
+      if (ok && this.deferred.length) this.nextAlarm = Date.now(); // held fetches go out at once
+      if (!this.paused()) await this.ctx.storage.setAlarm(Math.max(this.nextAlarm, Date.now()));
       this.track(this.ship());
       this.hstats.last_alarm = { at: new Date(t0).toISOString(), ms: Date.now() - t0, ticks: n, steps: this.core.stats.steps - steps0, rollbacks: this.core.stats.rollbacks - rb0, fetches: b.fetches, closed_by_budget: b.fetches >= b.max };
     }
@@ -591,8 +794,9 @@ export class Chain extends DurableObject {
   }
 
   stats() {
-    const ob = this.ctx.storage.sql.exec('SELECT COUNT(*) AS n FROM tf_outbox').toArray()[0].n;
-    return { ...this.core.stats, ...this.hstats, seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size, paused: this.core.meta('paused') === 1, next_alarm: this.nextAlarm ? new Date(this.nextAlarm).toISOString() : null };
+    const ob = this.core.sql.exec('SELECT COUNT(*) AS n FROM tf_outbox').toArray()[0].n;
+    this.hstats.rate = Math.round(this.rate ?? 0);
+    return { ...this.core.stats, sql: this.core.sql.counts(), ...this.hstats, seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size, paused: this.paused(), next_alarm: this.nextAlarm ? new Date(this.nextAlarm).toISOString() : null };
   }
 
   // GET /status: the core's tf_status (one RPC step) and the host's stats.
@@ -606,15 +810,22 @@ export class Chain extends DurableObject {
   // Admin (TF_ADMIN=1 only; the edge refuses otherwise).
   async admin(path, q, body) {
     if (path === '/_tf/stats') return this.stats();
+    if (path === '/_tf/logs') return { logs: this.core.logs, fetch_status: this.hstats.fetch_status, fetches: this.ftrace };
+    if (path === '/_tf/fail') return this.core.failure();
+    // a deploy does not replace an object that is never idle (the alarm
+    // loop): this drops the instance, and the next request or alarm starts
+    // the new code (the alarm stays armed)
+    if (path === '/_tf/restart') { setTimeout(() => this.ctx.abort('tf: restart'), 100); return { restarting: true }; }
     if (path === '/_tf/rpc') return this.rpc(body);
     if (path === '/_tf/tick') { await this.alarm(1); return this.stats(); }
-    if (path === '/_tf/pause') { this.core.setMeta('paused', 1); await this.ctx.storage.deleteAlarm(); return this.stats(); }
-    if (path === '/_tf/resume') { this.core.setMeta('paused', 0); await this.ctx.storage.setAlarm(Date.now()); return this.stats(); }
+    if (path === '/_tf/pause') { this.core.setMeta('paused', 1); this.pausedC = true; await this.ctx.storage.deleteAlarm(); return this.stats(); }
+    if (path === '/_tf/resume') { this.core.setMeta('paused', 0); this.pausedC = false; await this.ctx.storage.setAlarm(Date.now()); return this.stats(); }
     if (path === '/_tf/reset') {
       // every page, the meta and the outbox: the core starts again from its config
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.core = new Core(this.ctx, this.env, 'chain');
+      this.pausedC = undefined;
       await this.ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
       return this.stats();
     }
@@ -644,21 +855,31 @@ export class Chain extends DurableObject {
     if (path === '/_tf/upbench') {
       // n sequential JSON-RPC POSTs to TF_RPC from this DO (body: the request;
       // default eth_blockNumber): the upstream's latency as the core sees it
-      const n = Math.min(Number(q.n || 10), 100);
+      // (c at once: c concurrent workers, the statuses and a 429's headers)
+      const n = Math.min(Number(q.n || 10), 100), c = Math.max(1, Math.min(Number(q.c || 1), 16));
       const req = body || '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}';
       const ms = [];
-      let bytes = 0, status = 0;
-      for (let i = 0; i < n; i++) {
-        const t0 = Date.now();
-        const r = await fetch(this.env.TF_RPC, { method: 'POST', body: req, headers: { 'content-type': 'application/json' } });
-        bytes = (await r.arrayBuffer()).byteLength;
-        status = r.status;
-        ms.push(Date.now() - t0);
-      }
+      let bytes = 0, status = 0, h429 = null;
+      const statuses = {};
+      let next = 0;
+      const t00 = Date.now();
+      await Promise.all(Array.from({ length: c }, async () => {
+        while (next < n) {
+          next++;
+          const t0 = Date.now();
+          const r = await fetch(this.env.TF_RPC, { method: 'POST', body: req, headers: { 'content-type': 'application/json' } });
+          bytes = (await r.arrayBuffer()).byteLength;
+          status = r.status;
+          statuses[status] = (statuses[status] || 0) + 1;
+          if (status === 429 && !h429) h429 = Object.fromEntries([...r.headers].filter(([k]) => /rate|retry|limit|cf-ray|server/i.test(k)));
+          ms.push(Date.now() - t0);
+        }
+      }));
       const s = [...ms].sort((a, b) => a - b);
+      const wall = Date.now() - t00;
       let colo = null; // where this DO runs
       try { colo = /colo=(\w+)/.exec(await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text())?.[1] || null; } catch {}
-      return { n, status, bytes, ms_median: s[Math.floor(n / 2)], ms_min: s[0], ms_max: s[n - 1], colo };
+      return { n, c, status, statuses, h429, wall_ms: wall, bytes, ms_median: s[Math.floor(n / 2)], ms_min: s[0], ms_max: s[n - 1], colo };
     }
     if (path === '/_tf/snapshot') return this.snapshot();
     if (path === '/_tf/sqlbench') {
