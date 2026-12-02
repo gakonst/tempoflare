@@ -7,6 +7,12 @@
 // and bytes per table. Node built-ins only.
 //
 //   node tests/cf/state_host.mjs CORE.wasm [--rpc URL] [--start N] [--blocks K] [--json FILE]
+//       [--record FILE | --replay FILE] [--dup] [--shuffle] [--restart-every N] [--restart-steps N]
+//
+// --record and --replay are follow_host.mjs's (every FETCHED answer by
+// request; tests/cf/state_replay.sh replays a recorded window offline).
+// The store's rows in the "pn" lines are those committed before that
+// window (its own writes commit with its pg_sync, after the line).
 //
 // Exits 0 when every block imported with every check ok (follow_host's
 // rule) and the store answered some proofs (warming).
@@ -20,6 +26,7 @@ const has = (k) => args.includes(k);
 const rpc = opt('--rpc', 'https://rpc.tempo.xyz');
 
 let start = opt('--start');
+if (!start && opt('--replay')) throw new Error('--replay needs --start');
 if (!start) {
   const r = await fetch(rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: ['finalized', false] }) });
   start = Number((await r.json()).result.number) - Number(opt('--behind', 50));
@@ -57,7 +64,7 @@ const onLog = (s) => {
   if (!has('--quiet')) { const w = windows[windows.length - 1]; process.stderr.write('pn window ' + windows.length + ': blocks ' + w.blocks + ' proofs ' + w.proof_calls + ' (' + w.proof_bytes + ' B) of ' + w.req + ' requests, kept ' + w.kept + ', accounts ' + w.acct_hit + '/' + w.acct + ' slots ' + w.slot_hit + '/' + w.slot + ' from the store, rows read ' + w.get_hit + '/' + w.get + ' written ' + w.put + ' (' + w.put_bytes + ' B), table ' + w.table_n + ' entries ' + w.table_bytes + ' B, store ' + rows + ' rows ' + rowBytes + ' B\n'); }
 };
 
-const r = await follow(core, { rpc, start, blocks, tables, onLog, onFetch, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), restartSteps: Number(opt('--restart-steps', 0)), verbose: false, progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
+const r = await follow(core, { rpc, start, blocks, tables, onLog, onFetch, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), restartSteps: Number(opt('--restart-steps', 0)), record: opt('--record'), replay: opt('--replay'), verbose: false, progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
 
 // SQLite: rows and bytes (key + value) per table
 const sqlite = {};
