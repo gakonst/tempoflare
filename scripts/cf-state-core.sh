@@ -6,7 +6,7 @@
 # window. It is the same build with node/witness.tl's backing store
 # (node/witness_store_none.tl) and the planner's hooks (CF_NODES,
 # src-tl/cf/nodes_none.tl) both replaced by src-tl/cf/nodes.tl. Default
-# OUT: target/cf/state.wasm. CF_MEM_MIB (96), CF_ARENA_MIB (38) and TL0C
+# OUT: target/cf/state.wasm. CF_MEM_MIB (100), CF_ARENA_MIB (40) and TL0C
 # as for scripts/cf-follow-core.sh.
 set -eu
 R=$(cd "$(dirname "$0")/.." && pwd)
@@ -30,4 +30,4 @@ exec sh "$T/scripts/cf-tlc.sh" \$a
 EOF
 chmod +x "$W/tlc.sh"
 CF_NODES=src-tl/cf/nodes.tl sh scripts/node-follow/build.sh "$W/tlc.sh" "$out" > /dev/null
-echo "cf-state-core: $out $(wc -c < "$out") bytes, memory ${CF_MEM_MIB:-96} MiB" >&2
+echo "cf-state-core: $out $(wc -c < "$out") bytes, memory ${CF_MEM_MIB:-100} MiB" >&2
