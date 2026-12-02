@@ -135,7 +135,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // pages every that many blocks), restartSteps (one fresh instance after
 // that many FETCHED steps: an eviction mid-window), record (FILE: every
 // FETCHED answer by request, gzipped for .gz, for the offline gate), replay
-// (FILE: those answers instead of the network).
+// (FILE: those answers, call by call, instead of the network: the core may
+// batch its calls differently from the recording).
 export async function follow(path, opts) {
   const tables = new Map();
   const mk = async () => {
@@ -143,7 +144,7 @@ export async function follow(path, opts) {
     if (c.init('rpc=' + opts.rpc + '\nstart=' + opts.start + '\n' + (opts.cfg ? opts.cfg.replace(/,/g, '\n') + '\n' : '') + 'role=chain\n') !== 0) throw new Error('tf_init failed');
     return c;
   };
-  const m = { heapLeftMin: Infinity, boots: 0, steps: 0, rollbacks: 0, errors: [], fetches: 0, fetchDrops: 0, upBytes: 0, downBytes: 0, restarts: 0, dups: 0, maxStepMs: 0 };
+  const m = { kinds: {}, heapLeftMin: Infinity, boots: 0, steps: 0, rollbacks: 0, errors: [], fetches: 0, fetchDrops: 0, upBytes: 0, downBytes: 0, restarts: 0, dups: 0, maxStepMs: 0 };
   let c = await mk();
   let reboot = false;
   let inflight = 0;
@@ -152,15 +153,26 @@ export async function follow(path, opts) {
   const recBufs = opts.record ? [] : null;
   // replay: the recorded answers per url fragment (boot.gen.i differs per run: keyed by the request body)
   const replay = new Map();
+  const callKey = (q) => q.method + ' ' + JSON.stringify(q.params);
   if (opts.replay) {
     let b = fs.readFileSync(opts.replay);
     if (opts.replay.endsWith('.gz')) b = zlib.gunzipSync(b);
     for (let o = 0; o < b.length;) {
       const kn = b.readUInt32LE(o); const k = b.subarray(o + 4, o + 4 + kn).toString(); o += 4 + kn;
       const n = b.readUInt32LE(o); const ev = b.subarray(o + 4, o + 4 + n); o += 4 + n;
-      if (!replay.has(k)) replay.set(k, []);
-      replay.get(k).push(ev);
+      // per JSON-RPC call: each recorded batch split into its calls' results
+      if (ev.readUInt32LE(0) !== 200) continue;
+      const ul = ev.readUInt32LE(4);
+      let req, resp;
+      try { req = JSON.parse(k.slice(k.indexOf('\n') + 1)); resp = JSON.parse(ev.subarray(8 + ul).toString()); } catch { continue; }
+      if (!Array.isArray(req)) req = [req];
+      if (!Array.isArray(resp)) resp = [resp];
+      const byId = new Map(resp.map((x) => [x.id, x]));
+      for (const q of req) { const a = byId.get(q.id); if (a && a.result !== undefined) replay.set(callKey(q), a.result); }
     }
+    // the finalized head pinned to the window's last block, so a replay asks for what was recorded
+    const last = replay.get(callKey({ method: 'eth_getBlockByNumber', params: ['0x' + (opts.start + opts.blocks - 1).toString(16), true] }));
+    if (last) replay.set(callKey({ method: 'eth_getBlockByNumber', params: ['finalized', false] }), last);
   }
   const step = (kind, buf) => {
     const r = c.step(kind, buf);
@@ -186,17 +198,24 @@ export async function follow(path, opts) {
     const urlb = Buffer.from(bytes.subarray(0, z)), body = Buffer.from(bytes.subarray(z + 1));
     if (inflight >= 16) { m.fetchDrops++; return; }
     inflight++; m.fetches++; m.upBytes += body.length;
+    { const bs = body.toString(); const kind = bs.includes('"finalized"') ? (bs.includes('debug_getRawBlock') ? 'head_window' : 'head_poll') : bs.includes('eth_getProof') ? 'proofs' : 'other'; m.kinds[kind] = (m.kinds[kind] || 0) + 1; }
     const url = urlb.toString();
     const key = url.replace(/#.*/, '') + '\n' + body.toString();
     (async () => {
       let status = 0, b = Buffer.alloc(0);
       if (opts.replay) {
         await sleep(0);
-        const l = replay.get(key);
         inflight--;
-        if (!l || !l.length) { m.errors.push('replay: no answer for ' + key.slice(0, 200)); return; }
-        const old = l.length > 1 ? l.shift() : l[0];
-        status = old.readUInt32LE(0); const ol = old.readUInt32LE(4); b = old.subarray(8 + ol);
+        let req = JSON.parse(body.toString());
+        const one = !Array.isArray(req);
+        if (one) req = [req];
+        const out = [];
+        for (const q of req) {
+          const k = callKey(q);
+          if (!replay.has(k)) { m.errors.push('replay: no answer for ' + k.slice(0, 200)); return; }
+          out.push({ jsonrpc: '2.0', id: q.id, result: replay.get(k) });
+        }
+        status = 200; b = Buffer.from(JSON.stringify(one ? out[0] : out));
       } else {
         for (let tries = 0; tries < 3; tries++) {
           try {
@@ -272,7 +291,7 @@ export async function follow(path, opts) {
     max_step_ms: +m.maxStepMs.toFixed(1),
     fetches_per_block: +(m.fetches / Math.max(1, perBlock.length)).toFixed(2), bytes_per_block: Math.round((m.downBytes + m.upBytes) / Math.max(1, perBlock.length)),
     steps: m.steps, rollbacks: m.rollbacks, fetch_drops: m.fetchDrops, restarts: m.restarts, dups: m.dups,
-    memory_mib: c.pages * 65536 / 1048576, wasm_bytes: fs.statSync(path).size, heap_left_min: m.heapLeftMin, mem_next: mem, reboots: m.boots, errors: m.errors.slice(0, 5) } };
+    memory_mib: c.pages * 65536 / 1048576, wasm_bytes: fs.statSync(path).size, fetch_kinds: m.kinds, heap_left_min: m.heapLeftMin, mem_next: mem, reboots: m.boots, errors: m.errors.slice(0, 5) } };
 }
 
 async function liveMain() {

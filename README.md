@@ -333,12 +333,15 @@ state but a commit record, so it needs no state store, R2 or replicas.
   them is refused for good ("more than the limit's burst"): the core splits
   such a fetch, as one over `TF_IN_CAP`, and backs off other 429s and 5xx
   from 1 s doubling to 32 s.
-- **Memory.** 96 MiB declared (min = max), a 38 MiB arena; under 3 MiB of
-  heap and arena are left at peak. tempolang sizes its big buffers for
-  wasm-tf builds (`X - TL_WASM_TF * (X - Y)`).
+- **Memory.** 100 MiB declared (min = max), a 40 MiB arena; at peak over
+  300 live blocks 4.6 MiB of heap and 3.2 MiB of arena are left, and
+  neither grows block over block (450 blocks on one instance). tempolang
+  sizes its big buffers for wasm-tf builds (`X - TL_WASM_TF * (X - Y)`).
+  `CF_MEM_MIB=96 CF_ARENA_MIB=38` still fits, with under 1 MiB of arena.
 - **`tf_status`** (RPC): height, hash, ok, bad, err (fetches retried),
   fin_ok, fin_desc, blocks, txs, import_us, next, finalized, wcap, last_txs,
-  lag_ms (the last block's timestamp to its import), last (its blk line).
+  lag_ms (the last block's timestamp to its import), store_peak (the window
+  store's peak bytes), last (its blk line).
   `eth_blockNumber` answers the height.
 
     sh scripts/cf-follow-core.sh                      # target/cf/follow.wasm

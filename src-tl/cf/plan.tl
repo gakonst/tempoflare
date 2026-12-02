@@ -41,6 +41,8 @@ const DQ_SCAP = 2097152;               // the window's store: lines, raw blocks,
 const DQ_QMAX = 2048;                  // proof requests per window
 const DQ_QSMAX = 8192;                 // their slots
 const DQ_FMAX = 256;                   // fetches per phase
+const DQ_PPAR = 6;                     // proof fetches a phase spreads over (latency), at least DQ_PMIN calls each (subrequests)
+const DQ_PMIN = 8;
 const DQ_PB = 50;                      // eth_getProof calls per fetch: upstream meters 4 units a proof against a burst of 240 (and 100 calls a batch)
 const DQ_AMAX = 4096;                  // a block's prestate accounts, diff accounts
 const DQ_SMAX = 16384;                 // a block's prestate slots, diff slots
@@ -568,13 +570,32 @@ fn dq_begin(phase: u64, n: u64) -> u64 {
 
 // Fetches for the requests [qlo, qn), dq_pbatch each.
 fn dq_begin_proofs(phase: u64, now: u64) -> u64 {
-    let b = dq_pbatch;
-    if b == 0 || b > DQ_PB {
-        b = DQ_PB;
+    // upstream answers a POST's proofs one after another (about 90 ms
+    // each): the phase's requests over up to DQ_PPAR fetches in parallel,
+    // DQ_PMIN to dq_pbatch (DQ_PB) a fetch
+    let nq = 0;
+    if dq_qn > dq_qlo {
+        nq = dq_qn - dq_qlo;
+    }
+    // catching up, latency rules (DQ_PPAR); at the head, subrequests (2)
+    let par = DQ_PPAR;
+    if wadd(dq_next, dq_wn) > dq_fin {
+        par = 2;
+    }
+    let b = (nq + par - 1) / par;
+    if b < DQ_PMIN {
+        b = DQ_PMIN;
+    }
+    let cap = dq_pbatch;
+    if cap == 0 || cap > DQ_PB {
+        cap = DQ_PB;
+    }
+    if b > cap {
+        b = cap;
     }
     let n = 0;
-    if dq_qn > dq_qlo {
-        n = (dq_qn - dq_qlo + b - 1) / b;
+    if nq > 0 {
+        n = (nq + b - 1) / b;
     }
     dq_begin(phase, n);
     let i = 0;
@@ -2196,7 +2217,11 @@ fn dq_import(now: u64) -> u64 {
 }
 
 // The window's tables emptied, and the witness table (nodes of this window only).
+var dq_speak: u64;                     // the window store's peak bytes since boot (tf_status store_peak)
 fn dq_wend() -> u64 {
+    if dq_sn > dq_speak {
+        dq_speak = dq_sn;
+    }
     dq_wn = 0;
     dq_sn = 0;
     dq_sover = 0;
@@ -2530,19 +2555,19 @@ var dq_m_bn: [u8; 15] = "eth_blockNumber";
 var dq_r_head: [u8; 22] = "{\"jsonrpc\":\"2.0\",\"id\":";
 var dq_r_res: [u8; 10] = ",\"result\":";
 var dq_r_err: [u8; 54] = ",\"error\":{\"code\":-32601,\"message\":\"method not found\"}}";
-var dq_s_names: [u8; 91] = "height,ok,bad,err,fin_ok,fin_desc,blocks,txs,import_us,next,finalized,wcap,last_txs,lag_ms,";
+var dq_s_names: [u8; 102] = "height,ok,bad,err,fin_ok,fin_desc,blocks,txs,import_us,next,finalized,wcap,last_txs,lag_ms,store_peak,";
 
 @total fn dq_name(k: u64) -> u64 {
     let i = 0;
     let n = 0;
-    while i < 91 && n < k fuel 91 {
+    while i < 102 && n < k fuel 102 {
         if dq_s_names[i] == ',' {
             n = n + 1;
         }
         i = i + 1;
     }
     tf_rec_u8(34);
-    while i < 91 && dq_s_names[i] != ',' fuel 91 {
+    while i < 102 && dq_s_names[i] != ',' fuel 102 {
         tf_rec_u8(dq_s_names[i]);
         i = i + 1;
     }
@@ -2589,7 +2614,7 @@ fn dq_rpc(len: u64) -> u64 {
         dq_rec_hex(bufaddr(dq_last_hash), 32);
         tf_rec_u8(34);
         let k = 1;
-        while k < 14 fuel 14 {
+        while k < 15 fuel 15 {
             tf_rec_u8(',');
             dq_name(k);
             let v = 0;
@@ -2605,8 +2630,10 @@ fn dq_rpc(len: u64) -> u64 {
                 v = dq_wcap;
             } else if k == 12 {
                 v = dq_cnt[10];
-            } else {
+            } else if k == 13 {
                 v = dq_cnt[11];
+            } else {
+                v = dq_speak;
             }
             tf_rec_dec(v);
             k = k + 1;
