@@ -4,7 +4,8 @@
 #                               with the node store, and the full-state core over a
 #                               snapshot), ABI, the follower core against the x86
 #                               follower, the block ingest, the JSON-RPC (wasm and
-#                               x86) against rpc.tempo.xyz's recorded answers (offline)
+#                               x86, and in the deployed full-state core) against
+#                               rpc.tempo.xyz's recorded answers (offline)
 #   E2E=1 sh scripts/test.sh    also the workerd end-to-end (npx wrangler)
 #   LIVE=1 sh scripts/test.sh   also the follower core over 200 live mainnet blocks
 set -eu
@@ -21,6 +22,8 @@ FU=$R/target/cf/full.wasm
 if sh "$R/scripts/cf-full-core.sh" "$FU" > "$R/target/cf-full-core.log" 2>&1; then fu=ok; else fu="FAIL: $(tail -n 3 "$R/target/cf-full-core.log" | tr '\n' ' ')"; rm -f "$FU"; fi
 IC=$R/target/cf/ingest.wasm
 if sh "$R/scripts/cf-ingest-core.sh" "$IC" > "$R/target/cf-ingest-core.log" 2>&1; then ic=ok; else ic="FAIL: $(tail -n 3 "$R/target/cf-ingest-core.log" | tr '\n' ' ')"; rm -f "$IC"; fi
+FR=$R/target/cf/full-rpc.wasm
+if sh "$R/scripts/cf-full-rpc-core.sh" "$FR" > "$R/target/cf-full-rpc-core.log" 2>&1; then fr=ok; else fr="FAIL: $(tail -n 3 "$R/target/cf-full-rpc-core.log" | tr '\n' ' ')"; rm -f "$FR"; fi
 RC=$R/target/cf/rpc.wasm
 if sh "$R/scripts/cf-rpc-core.sh" "$RC" > "$R/target/cf-rpc-core.log" 2>&1; then rc=ok; else rc="FAIL: $(tail -n 3 "$R/target/cf-rpc-core.log" | tr '\n' ' ')"; rm -f "$RC"; fi
 T=$(sh "$R/scripts/tree.sh")
@@ -47,5 +50,7 @@ g cf_ingest_core sh -c "echo 'cf-ingest-core: $ic'; test '$ic' = ok"
 g cf_ingest sh tests/cf/ingest_replay.sh "$IC"
 g cf_rpc_core sh -c "echo 'cf-rpc-core: $rc'; test '$rc' = ok"
 g cf_rpc sh tests/cf/rpc_replay.sh "$RC"
+g cf_full_rpc_core sh -c "echo 'cf-full-rpc-core: $fr'; test '$fr' = ok"
+g cf_full_rpc sh tests/cf/full_rpc_replay.sh "$FR"
 if [ "${E2E:-0}" = 1 ]; then g e2e sh -c 'TF_CORE=$PWD/target/cf/toy-tl.wasm node tests/cf/e2e.mjs'; fi
 exit $fail
