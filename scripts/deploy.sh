@@ -6,7 +6,8 @@
 #   sh scripts/deploy.sh app [CORE.wasm]  assemble target/cf/deploy: worker.js,
 #                                         core.wasm (default: the tl0 toy, by
 #                                         scripts/cf-core.sh), wrangler.toml,
-#                                         this script
+#                                         this script, and the homepage's
+#                                         assets (host/ui/dist) when built
 #   sh deploy.sh push [DIR]               in that directory, on a machine with
 #                                         `npx wrangler@4.169.1 login`: deploy,
 #                                         set the admin token once, check
@@ -67,6 +68,10 @@ app() {
   if [ -n "${TF_P2P_CORE:-}" ]; then cp "$TF_P2P_CORE" "$out/p2p.wasm"; else sh "$root/scripts/cf-p2p-core.sh" "$out/p2p.wasm"; fi
   cp "$0" "$out/deploy.sh"
   cp "$root/scripts/snap-upload.sh" "$out/snap-upload.sh"
+  # the homepage (host/ui, built by scripts/ui-build.sh into host/ui/dist):
+  # static assets the worker serves through its ASSETS binding
+  ui=
+  if [ -f "$root/host/ui/dist/index.html" ]; then cp -R "$root/host/ui/dist" "$out/assets"; ui=1; fi
   # TF_CONFIG's lines as one TOML string
   cfg=$(printf '%s' "${TF_CONFIG:-}" | awk 'BEGIN { ORS = "" } NR > 1 { print "\\n" } { gsub(/["\\]/, ""); print }')
   {
@@ -78,6 +83,12 @@ app() {
     echo 'workers_dev = true'
     echo '[observability]'
     echo 'enabled = true'
+    if [ -n "$ui" ]; then
+      echo '[assets]'
+      echo 'directory = "assets"'
+      echo 'binding = "ASSETS"'
+      echo 'run_worker_first = true'
+    fi
     if [ -n "${TF_CPU_MS:-}" ]; then echo '[limits]'; echo "cpu_ms = $TF_CPU_MS"; fi
     echo '[[durable_objects.bindings]]'
     echo 'name = "CHAIN"'
