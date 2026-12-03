@@ -38,7 +38,9 @@
 // on RPC (1 when it wrote the REPLY).
 //
 // Commits are batched: the ingest commits (this file's record in table
-// IG_T, key "i", then cfp_save(), then one pg_sync()) once commit_blocks=
+// IG_T, key "i", the RPC's records of the blocks since the last commit
+// (tfr_flush, src-tl/cf/rpc.tl; a no-op in cf/norpc.tl), then cfp_save(),
+// then one pg_sync()) once commit_blocks=
 // blocks ran since the last commit (default 1: every step that imported),
 // commit_ms= passed (default 30000), the store asks (cfp_flush_due) or the
 // ingest stops. Its record is written only with the store's head, so after
@@ -65,6 +67,7 @@ const IR_DEPTH = 8;
 const IG_RBCAP = 1048576;              // raw transactions of the block at ig_next
 const IG_RMAX = 4096;
 const IG_MMAX = 4096;                  // its transactions still missing
+const IG_CBMAX = 256;                  // commit_blocks= at most: the RPC's queue of blocks to write (src-tl/cf/rpc.tl tfr_flush)
 
 // ---- JSON keys ----
 var ig_keys: [u8; 730] = "parentHash,sha3Uncles,miner,stateRoot,transactionsRoot,receiptsRoot,logsBloom,difficulty,number,gasLimit,gasUsed,timestamp,extraData,mixHash,nonce,baseFeePerGas,withdrawalsRoot,blobGasUsed,excessBlobGas,parentBeaconBlockRoot,requestsHash,mainBlockGeneralGasLimit,sharedGasLimit,timestampMillisPart,consensusContext,epoch,view,parentView,proposer,hash,transactions,uncles,withdrawals,index,validatorIndex,address,amount,type,chainId,gasPrice,gas,to,value,input,v,r,s,yParity,accessList,storageKeys,maxPriorityFeePerGas,maxFeePerGas,authorizationList,calls,nonceKey,validBefore,validAfter,feeToken,feePayerSignature,aaAuthorizationList,keyAuthorization,signature,pubKeyX,pubKeyY,preHash,webauthnData,userAddress,version,certificate,";
@@ -1212,6 +1215,7 @@ fn ig_save() -> u64 {
     mem_copy(mem_sl(r, IG_RECN, IG_RECH, 32), bufaddr(ig_last_hash), 32);
     br_save(mem_sl(r, IG_RECN, IG_RECB, BR_RECN));
     pg_put(IG_T, bufaddr(ig_key), 1, r, IG_RECN);
+    tfr_flush();
     cfp_save();
     pg_sync();
     return 0;
@@ -1730,7 +1734,7 @@ var ig_l_e: [u8; 7] = "E 21600";
 
 // At tf_init (after fol_start), the config at tf_in() of n bytes:
 // poll_ms= (the poll at the tip), ahead= (blocks a fetch while behind,
-// 1..32), stop_bad= (0: go on past a bad block), commit_blocks= (1..4096)
+// 1..32), stop_bad= (0: go on past a bad block), commit_blocks= (1..256)
 // and commit_ms= (100..600000). rpc= and start= are follow.tl's (fc_rpc,
 // fc_start).
 fn ig_init(start: u64, boot: u64) -> u64 {
@@ -1779,7 +1783,7 @@ fn ig_cfg(n: u64) -> u64 {
         ig_stop_bad = 0;
     }
     let cb = tf_cfg_num(n, bufaddr(ig_s_cblk), 13, 0);
-    if cb >= 1 && cb <= 4096 {
+    if cb >= 1 && cb <= IG_CBMAX {
         ig_cblocks = cb;
     }
     let cm = tf_cfg_num(n, bufaddr(ig_s_cms), 9, 0);

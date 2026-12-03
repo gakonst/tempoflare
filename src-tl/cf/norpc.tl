@@ -106,3 +106,18 @@ fn rpc_line() -> u64 {
 @total fn rjc_init() -> u64 {
     return 0;
 }
+
+// src-tl/cf/rpc.tl's entry points (CF_NODE_RPC=1), none here: no blocks kept,
+// no RPC records written, every request left to the planner.
+@total fn tfr_boot() -> u64 {
+    return 0;
+}
+@total fn tfr_after_line() -> u64 {
+    return 0;
+}
+@total fn tfr_flush() -> u64 {
+    return 0;
+}
+@total fn tfr_rpc(len: u64) -> u64 {
+    return 0;
+}

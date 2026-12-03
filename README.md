@@ -420,11 +420,16 @@ https://rpc.tempo.xyz):
   runs back to back): 45,866 consecutive mainnet blocks
   49,882,121..49,927,986, 21,843 txs, every block with every check ok
   including its state root, 0 bad, 0 err, 0 rollbacks. Catching up at 32
-  blocks a fetch: 23.9 to 25.7 blocks/s, 27.8 to 30.5 ms of core CPU a
-  block and 2.1 calls a block at commit_blocks 1 and 8 (one commit a step),
-  15.5 to 16.8 rows written a block; at commit_blocks 64 (lane C's
-  write-back layer holding the rows across steps) 12.2 rows a block but
-  50.2 ms of CPU a block and 16.2 blocks/s.
+  blocks a fetch: 23.9 to 25.7 blocks/s, 27.8 to 30.5 ms of wall time in
+  tf_step a block (the harness timed wall time, at load 2 to 6) and 2.1
+  calls a block at commit_blocks 1 and 8 (one commit a step), 15.5 to 16.8
+  rows written a block; at commit_blocks 64 (the write-back layer holding
+  the rows across steps) 12.2 rows a block. In process CPU (full_host.mjs
+  timing with process.cpuUsage, 400 blocks 51,981,781..51,982,180) a block
+  costs 24.9 to 25.5 ms whatever the commit interval, and rows written a
+  block fall from 45.1 (a commit a block) to 14.3 (every 64). The ingest
+  commits at most every 256 blocks (commit_blocks=), the RPC's queue
+  (tfr_flush before each commit).
 
 - **Offline gate** (`sh tests/cf/ingest_replay.sh`, `cf_ingest` in
   scripts/test.sh): the rebuild over 24 recorded blocks with every type
