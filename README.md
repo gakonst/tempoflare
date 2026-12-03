@@ -448,7 +448,10 @@ bad blocks), kept in the commit record (`src-tl/cf/badring.tl`, gate
 See "What is real" below, updated as each piece lands with the command that
 proves it. docs/DESIGN-stateful.md is the stateful node's storage design
 (commit batching, replay, one Chain DO and what would add shards or
-replicas), measured with tests/cf/stateful_bench.mjs.
+replicas), measured with tests/cf/stateful_bench.mjs. docs/E2E.md is the
+headline latency: each block from its payload's arrival to verified and to
+durable in the DO, per stage, as /status's e2e and GET /_tf/blocks show it
+(measured with scripts/e2e.mjs).
 
 ## What is real
 
