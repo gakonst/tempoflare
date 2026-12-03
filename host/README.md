@@ -188,11 +188,17 @@ from the core's own `blk` log line. Fixed rings (256 blocks, 32 commits, 32
 alarms, 2,048 samples a stage), nothing written to storage; a failure of the
 probe is counted (`probe_errors`) and never touches a step.
 
-The clock: Workers move `Date.now()` only when I/O completes, not during
-synchronous work and not in a timer (a 0 ms timer after a 1 s import step
-read 0 ms on Cloudflare). A step is timed from its start (the fetch's
-answer) to the moment `ctx.storage.sync()` resolves after it; for a
-committing step that includes the commit's durability (3 of 5 replicas).
+The clock: Workers move `Date.now()` only when I/O completes. Measured on
+Cloudflare (tempoflare-ui): a 0 ms timer after a 1 s import step read 0 ms,
+and so did `ctx.storage.sync()` and `getAlarm()` after a block step that
+wrote nothing; `storage.sync()` after a committing step does wait for real
+I/O. So a committing step is timed from its start (the fetch's answer) to
+`storage.sync()` resolving (the commit's durability included, 3 of 5
+replicas), and any other block step by one GET of `TF_PROBE_URL`
+(cloudflare.com/cdn-cgi/trace) started as it returns, minus the median round
+trip of that GET (every 8th stamp issues a second GET, on a fresh clock, to
+measure it). Each GET is a subrequest counted in the alarm's fetch budget;
+at most 2 are in flight.
 
 `GET /blocks` answers
 

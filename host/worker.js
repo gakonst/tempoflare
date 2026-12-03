@@ -1466,6 +1466,9 @@ const TF_PROBE_BLOCKS = 256; // blocks kept for GET /blocks
 const TF_PROBE_COMMITS = 32;
 const TF_PROBE_ALARMS = 32;
 const TF_PROBE_WINDOW = 2048; // samples per stage for the percentiles
+// stamp() GETs TF_PROBE_URL (declared with the e2e timing; env.TF_PROBE_URL overrides)
+const TF_PROBE_INFLIGHT = 2; // stamps in flight at most
+const TF_PROBE_RTT_EVERY = 8; // every 8th stamp also measures the round trip
 const TF_PROBE_CHECKS = ['link', 'hdr', 'body', 'txroot', 'senders', 'exec', 'gas', 'rcpt', 'bloom', 'state', 'fin', 'code'];
 
 // A "blk <n> <hash> txs=.. link=ok ... us=.. lag_ms=.." line, or null.
@@ -1508,8 +1511,10 @@ class BlockProbe {
     this.commitN = 0;
     this.colo = null;
     this.errors = 0; // the probe's own failures (never the step's)
+    this.stamping = 0;
+    this.rtt = []; // stamp round trips (ms)
     this.t0 = Date.now();
-    this.tot = { steps: 0, ticks: 0, fetched: 0, rpc: 0, other: 0, rollbacks: 0, blocks: 0, bad: 0, gets: 0, hits: 0, get_b: 0, puts: 0, put_b: 0, dels: 0, rows_read: 0, rows_written: 0, in_b: 0, out_b: 0, commits: 0 };
+    this.tot = { steps: 0, ticks: 0, fetched: 0, rpc: 0, other: 0, rollbacks: 0, blocks: 0, bad: 0, gets: 0, hits: 0, get_b: 0, puts: 0, put_b: 0, dels: 0, rows_read: 0, rows_written: 0, in_b: 0, out_b: 0, commits: 0, stamps: 0, stamp_skips: 0 };
     this.attach(chain.core);
   }
 
@@ -1580,7 +1585,7 @@ class BlockProbe {
     T.out_b += out_b;
     const wrote = !!res.wrote;
     if (!s.blk.length && !wrote) return; // TICKs, RPC reads and empty polls: totals only
-    const st = { kind: s.kind, k: s.blk.length, in_b: s.in_b, out_b, gets: s.gets, hits: s.hits, get_b: s.get_b, puts: s.puts, put_b: s.put_b, dels: s.dels, rows_read, rows_written, wrote, ms: null, ms2: null };
+    const st = { kind: s.kind, k: s.blk.length, in_b: s.in_b, out_b, gets: s.gets, hits: s.hits, get_b: s.get_b, puts: s.puts, put_b: s.put_b, dels: s.dels, rows_read, rows_written, wrote, ms: null, raw_ms: null, rtt_ms: null };
     const al = this.alarms[this.alarms.length - 1];
     if (al) al.blocks += s.blk.length;
     // ms: the e2e stages, named as /status's e2e.ms (host/README.md)
@@ -1603,24 +1608,19 @@ class BlockProbe {
     }
     const batch = cm ? this.pending : null;
     if (cm) this.pending = [];
-    // Workers move Date.now() only when I/O completes (a timer does not
-    // move it), so the step is timed at the first I/O after it:
-    // ctx.storage.sync(), which resolves once the step's writes, if any, are
-    // durable. A committing step's time therefore includes the commit's
-    // durability: its blocks get it as commit_step, not as step.
-    // ms2 is a second read after a getAlarm() round trip (diagnostic).
-    const storage = core.ctx.storage;
-    storage.sync().then(() => {
-      const done = Date.now();
-      st.ms = done - s.t;
-      for (const b of bs) {
-        b.ms.verified = st.ms;
-        this.sample('verified', st.ms);
-        if (!cm) { b.ms.step = st.ms / Math.max(1, bs.length); this.sample('step', b.ms.step); }
-      }
-      if (cm) {
+    // Workers move Date.now() only when I/O completes: not inside the
+    // step, not in a timer, and not for a storage.sync() or getAlarm() with
+    // nothing to write (both read 0 ms after real steps on Cloudflare). A
+    // committing step is timed when ctx.storage.sync() resolves (its writes
+    // durable: the time includes the durability, so its blocks get it as
+    // commit_step, not step); any other block step by stamp().
+    if (cm) {
+      core.ctx.storage.sync().then(() => {
+        const done = Date.now();
+        st.ms = done - s.t;
         cm.step_ms = st.ms;
         this.sample('commit_step', st.ms);
+        for (const b of bs) { b.ms.verified = st.ms; this.sample('verified', st.ms); }
         for (const b of batch) {
           b.commit = cm.seq;
           b.ms.batch_wait = Math.max(0, s.t - b.t - (b.ms.step || 0));
@@ -1629,9 +1629,42 @@ class BlockProbe {
           this.sample('batch_wait', b.ms.batch_wait);
           this.sample('durable', b.ms.durable);
         }
+      }).catch(() => { this.errors++; });
+    } else if (bs.length) {
+      this.stamp(s.t, st, bs);
+    }
+  }
+
+  // A block step's end, by the first real I/O after it: a GET of
+  // TF_PROBE_URL (a small Cloudflare edge page). Its round trip is
+  // measured now and then by a second GET right after the first (the clock
+  // is fresh then) and its median subtracted; st.raw_ms keeps the stamp.
+  // Each GET is a subrequest, counted in the alarm's fetch budget; at most
+  // TF_PROBE_INFLIGHT at once, a step past that keeps ms null.
+  stamp(t0, st, bs) {
+    const b = this.chain.budget;
+    if (this.stamping >= TF_PROBE_INFLIGHT || (b && (b.closed || b.fetches + 2 > b.max))) { this.tot.stamp_skips++; return; }
+    if (b) b.fetches += 2;
+    this.stamping++;
+    const url = this.chain.env.TF_PROBE_URL || TF_PROBE_URL;
+    const rtt = this.tot.stamps++ % TF_PROBE_RTT_EVERY === 0 || this.rtt.length < 3;
+    const get = () => fetch(url, { signal: AbortSignal.timeout(5000) }).then((r) => r.arrayBuffer());
+    get().then(() => {
+      const t1 = Date.now();
+      st.raw_ms = t1 - t0;
+      if (!rtt) return t1;
+      return get().then(() => { this.rtt.push(Date.now() - t1); if (this.rtt.length > 64) this.rtt.shift(); return t1; });
+    }).then(() => {
+      const q = probeQ(this.rtt);
+      st.rtt_ms = q ? q.p50 : 0;
+      st.ms = Math.max(0, st.raw_ms - st.rtt_ms);
+      for (const x of bs) {
+        x.ms.step = st.ms / Math.max(1, bs.length);
+        x.ms.verified = st.ms;
+        this.sample('step', x.ms.step);
+        this.sample('verified', st.ms);
       }
-      return storage.getAlarm().then(() => { st.ms2 = Date.now() - s.t; });
-    }).catch(() => { this.errors++; });
+    }).catch(() => { this.errors++; }).finally(() => { this.stamping--; });
   }
 
   // The DO's colo, once per instance (one subrequest).
