@@ -35,3 +35,10 @@
 @total fn cf_diff_out(p: u64, n: u64) -> u64 {
     return 0;
 }
+
+// No write-back table here: every write goes to the host, so nothing may
+// be written early in a step without its own sync (src-tl/cf/rpc.tl
+// tfr_fetch refuses a load that would need it).
+@total fn ov_fits(n: u64, b: u64) -> u64 {
+    return 0;
+}
