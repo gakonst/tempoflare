@@ -1432,6 +1432,38 @@ fn ig_ferr(why: u64, st: u64, num: u64) -> u64 {
     return 0;
 }
 
+// The block's payload came before its certificate: "ig_seen <n>" to the
+// log, once a block, so the host can time the block from the first answer
+// that carried it (host/worker.js E2E, docs/E2E.md). The block is not
+// kept: it is fetched again with its certificate.
+var ig_seen_n: u64;
+var ig_sb: [u8; 32] = "ig_seen ";
+fn ig_seen(num: u64) -> u64 {
+    if num == ig_seen_n {
+        return 0;
+    }
+    ig_seen_n = num;
+    let n = 0;
+    let x = num;
+    while n < 20 fuel 20 {
+        fo_dd[19 - n] = '0' + x % 10;
+        n = n + 1;
+        x = x / 10;
+        if x == 0 {
+            break;
+        }
+    }
+    let j = 20 - n;
+    let k = 8;
+    while j < 20 && k < 32 fuel 20 {
+        ig_sb[k] = fo_dd[j];
+        j = j + 1;
+        k = k + 1;
+    }
+    tf_log(bufaddr(ig_sb), k);
+    return 0;
+}
+
 // Again after a backoff that doubles up to IG_BO_MAX.
 fn ig_backoff(now: u64) -> u64 {
     ig_ft = 0;
@@ -1470,6 +1502,9 @@ fn ig_over_burst(len: u64) -> u64 {
 fn ig_one(root: u64, j: u64, n: u64, st: u64) -> u64 {
     let b = cj_result(root, wadd(16, wmul(2, j)));
     let f = cj_result(root, wadd(17, wmul(2, j)));
+    if b != TF_NONE && f == TF_NONE {
+        ig_seen(n);
+    }
     if b == TF_NONE || f == TF_NONE {
         return 1;
     }
