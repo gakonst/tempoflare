@@ -2075,6 +2075,57 @@ async function route(env, req, obj, raw) {
   if (!obj || typeof obj !== 'object' || typeof obj.method !== 'string') {
     return { status: 200, body: JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request' } }), src: 'edge' };
   }
+  if (env.TF_EDGE_CACHE !== '0' && edgeCache.key(obj)) return edgeCache.route(env, req, obj, raw);
+  return route1(env, req, obj, raw);
+}
+
+// The edge's cache of immutable answers (Cache API, per colo): a request
+// whose answer cannot change once the node has it (a block, transaction,
+// receipt or log by number or hash, state at an explicit block number or
+// hash: every block the node serves is finalized) is answered from the
+// colo's cache when it was asked before, else from the Chain DO and kept
+// when the answer is a result (not null, not an error). Tags (latest,
+// pending, safe, finalized, earliest) and missing block arguments (which
+// mean latest) are never kept. TF_EDGE_CACHE=0 turns it off.
+const edgeCache = {
+  // the block argument's position for state methods (absent: latest)
+  at: { eth_getBalance: 1, eth_getTransactionCount: 1, eth_getCode: 1, eth_getStorageAt: 2, eth_call: 1, eth_estimateGas: 1, eth_createAccessList: 1, eth_getAccount: 1, eth_getAccountInfo: 1, eth_getProof: 2, eth_getStorageValues: 1 },
+  byId: new Set(['eth_getBlockByNumber', 'eth_getBlockByHash', 'eth_getHeaderByNumber', 'eth_getHeaderByHash', 'eth_getBlockReceipts', 'eth_getBlockTransactionCountByNumber', 'eth_getBlockTransactionCountByHash', 'eth_getUncleCountByBlockNumber', 'eth_getUncleCountByBlockHash', 'eth_getTransactionByBlockNumberAndIndex', 'eth_getTransactionByBlockHashAndIndex', 'eth_getRawTransactionByBlockNumberAndIndex', 'eth_getRawTransactionByBlockHashAndIndex', 'debug_getRawBlock', 'debug_getRawHeader', 'debug_getRawReceipts']),
+  byTx: new Set(['eth_getTransactionByHash', 'eth_getTransactionReceipt', 'eth_getRawTransactionByHash', 'debug_getRawTransaction']),
+  constant: new Set(['eth_chainId', 'net_version']),
+  tag: /"(latest|pending|safe|finalized|earliest)"/,
+  key(obj) {
+    const m = obj.method, p = obj.params ?? [];
+    if (!Array.isArray(p)) return null;
+    const ps = JSON.stringify(p);
+    if (this.tag.test(ps)) return null;
+    let ok = this.constant.has(m) || this.byTx.has(m) || (this.byId.has(m) && p.length >= 1);
+    if (m in this.at) ok = p.length > this.at[m] && p[this.at[m]] !== null;
+    if (m === 'eth_getLogs') ok = p.length === 1 && p[0] && (p[0].blockHash || (p[0].fromBlock && p[0].toBlock));
+    if (m === 'eth_feeHistory') ok = p.length >= 2;
+    if (!ok) return null;
+    return 'https://tf-cache.invalid/' + m + '/' + encodeURIComponent(ps);
+  },
+  async route(env, req, obj, raw) {
+    const k = new Request(this.key(obj));
+    const c = caches.default;
+    const hit = await c.match(k);
+    const id = JSON.stringify(obj.id ?? null);
+    if (hit) return { status: 200, body: '{"jsonrpc":"2.0","id":' + id + ',"result":' + (await hit.text()) + '}', src: 'edge-cache' };
+    const r = await route1(env, req, obj, raw);
+    if (r.status === 200) {
+      let j = null;
+      try { j = JSON.parse(r.body); } catch {}
+      if (j && !Array.isArray(j) && 'result' in j && j.result !== null) {
+        const put = c.put(k, new Response(JSON.stringify(j.result), { headers: { 'cache-control': 'public, max-age=86400' } }));
+        await put;
+      }
+    }
+    return r;
+  },
+};
+
+async function route1(env, req, obj, raw) {
   const m = obj.method;
   if (env.BLOBS && list(env.TF_IMMUTABLE_METHODS).has(m)) {
     const o = await env.BLOBS.get('rpc/' + m + '/' + JSON.stringify(obj.params ?? []));
