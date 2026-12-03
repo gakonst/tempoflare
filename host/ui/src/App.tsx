@@ -49,7 +49,7 @@ export function App() {
   const ours = st?.height ?? latest?.n ?? null
   const head = Math.max(ours ?? 0, latest?.n ?? 0) || null
   const upHead = up.v ?? st?.upstream?.latest ?? null
-  const lag = head != null && upHead != null ? Math.max(0, upHead - head) : null
+  const lag = head != null && upHead != null && head > 0 ? Math.max(0, upHead - head) : null
   const block: Block | undefined = (sel != null && blocks.find((b) => b.n === sel)) || latest
   const spot = useSpotCheck(head)
   // the e2e lane's shape (status.e2e) when it is there, else the probe's
@@ -58,8 +58,10 @@ export function App() {
   const e2e: Record<string, Quant> = Object.fromEntries(Object.entries(e2eRaw).filter(([, q]) => q && typeof q.p50 === 'number')) as Record<string, Quant>
   const e2eWindow = e2eSrc === 'status' ? st?.e2e?.window : p?.e2e?.window
   const live = probe.err == null && p != null && now - (p.at || 0) < 30000
-  const intent = !live ? 'negative' : lag == null ? 'neutral' : lag <= 3 ? 'positive' : 'warning'
-  const state = !live ? (p ? 'Unreachable' : 'Connecting') : lag == null ? 'Live' : lag <= 3 ? 'Following the head' : 'Catching up'
+  // height 0 and no block yet: the snapshot is still being imported
+  const importing = st != null && !st.height && !blocks.length
+  const intent = !live ? 'negative' : importing || lag == null ? 'neutral' : lag <= 3 ? 'positive' : 'warning'
+  const state = !live ? (p ? 'Unreachable' : 'Connecting') : importing ? 'Importing the snapshot' : lag == null ? 'Live' : lag <= 3 ? 'Following the head' : 'Catching up, ' + fmt(lag) + ' blocks behind'
   const recent = useMemo(() => [...blocks].reverse().slice(0, 24), [blocks])
   const verified = st?.ok ?? null
 
@@ -83,9 +85,9 @@ export function App() {
         <section aria-labelledby="head-title">
           <h2 id="head-title" {...styles.h2()}>Head</h2>
           <dl {...styles.tiles()}>
-            <Tile label="Our head" value={fmt(head)} />
+            <Tile label="Our head" value={fmt(head)} note={importing ? 'Snapshot import in progress' : undefined} />
             <Tile label="rpc.tempo.xyz head" value={fmt(upHead)} />
-            <Tile label="Lag" value={fmt(lag)} unit={lag === 1 ? 'block' : 'blocks'} />
+            <Tile label="Lag" value={importing ? '–' : fmt(lag)} unit={lag === 1 ? 'block' : 'blocks'} />
             <Tile label="Received to verified, p50" value={e2e.verified ? fmt(e2e.verified.p50, e2e.verified.p50 < 10 ? 1 : 0) : '–'} unit="ms" />
             <Tile label="Received to durable, p50" value={e2e.durable ? fmt(e2e.durable.p50 / 1000, 1) : '–'} unit="s" />
             <Tile label="Verified since import" value={fmt(verified)} unit="blocks" />
@@ -113,7 +115,7 @@ export function App() {
         <section aria-labelledby="e2e-title">
           <h2 id="e2e-title" {...styles.h2()}>New payload, end to end</h2>
           <div {...styles.scroll()}>
-            <Table size="small">
+            <Table size="small" {...styles.e2eTable()}>
               <Table.Caption>Milliseconds per block over the last {fmt(e2eWindow)} blocks this Durable Object executed. Workers move the clock only when I/O completes, so a wasm step is timed as a whole, at the first I/O after it. Blocks commit in batches of {p?.commit_blocks ?? 64}, so durable includes the wait for the batch.</Table.Caption>
               <Table.Head>
                 <Table.Row>
@@ -144,7 +146,7 @@ export function App() {
         <section aria-labelledby="blocks-title">
           <h2 id="blocks-title" {...styles.h2()}>Recent blocks</h2>
           <div {...styles.scroll()}>
-            <Table size="small" interactive>
+            <Table size="small" interactive {...styles.blocksTable()}>
               <Table.Caption>Every check compares the executed block with its header. Select a block to see its stages.</Table.Caption>
               <Table.Head>
                 <Table.Row>
@@ -230,6 +232,9 @@ namespace styles {
   export const unit = style({ color: 'content.secondary', typography: 'body.b2' })
   export const note = style({ color: 'content.secondary', display: 'block', typography: 'body.b3' })
   export const caption = style({ color: 'content.secondary', margin: '0', marginBlockStart: '12', typography: 'body.b3' })
+  // data tables keep their columns on a phone and scroll sideways instead
+  export const e2eTable = style({ minWidth: '36rem !custom' })
+  export const blocksTable = style({ minWidth: '48rem !custom' })
   export const scroll = style({ overflowX: 'auto', WebkitOverflowScrolling: 'touch !custom' })
   export const footer = style({ paddingBlockEnd: '24' })
   export const link = style({ color: 'content.primary' })

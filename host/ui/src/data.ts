@@ -61,13 +61,15 @@ export async function rpc(url: string, method: string, params: unknown[] = []) {
 export function usePoll<T>(fn: (prev: T | null) => Promise<T>, every: number) {
   const [state, set] = useState<{ v: T | null; err: string | null; at: number }>({ v: null, err: null, at: 0 })
   const ref = useRef<T | null>(null)
+  const fnRef = useRef(fn)
+  fnRef.current = fn // the latest closure (a spot check reads the current head)
   useEffect(() => {
     let live = true
     let timer = 0
     const tick = async () => {
       if (document.visibilityState === 'visible') {
         try {
-          const v = await fn(ref.current)
+          const v = await fnRef.current(ref.current)
           ref.current = v
           if (live) set({ v, err: null, at: Date.now() })
         } catch (e: any) {
