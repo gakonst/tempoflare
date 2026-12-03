@@ -2,7 +2,7 @@
 // (node/rpc*.tl, the x86 follower's: eth_blockNumber, eth_getBlockByNumber,
 // eth_getBalance, eth_call and the rest) answering the host's RPC event in
 // the step it arrives, over the core's verified blocks and its state.
-// scripts/cf-tlc.sh links it in place of src-tl/cf/norpc.tl when CF_RPC=1.
+// scripts/cf-tlc.sh links it in place of src-tl/cf/norpc.tl when CF_NODE_RPC=1.
 //
 // - Blocks. Every block the follower imports goes into the RPC's block
 //   store (node/rpc.tl rpc_after_block: its raw block, transactions,
@@ -29,7 +29,8 @@
 
 const TFR_T = 7;                        // the pg table (the store uses 1..5, nodes.tl 6)
 const TFR_KEEP = 4096;                  // blocks kept in SQLite and restored at boot
-const TFR_RING = 8388608;               // the RPC ring's bytes (rs_cap; node/rpc.tl's RS_MAX in wasm-tf)
+const TFR_RING = 2097152;               // the RPC ring's bytes (rs_cap; node/rpc.tl's RS_MAX in wasm-tf)
+const TFR_BOOTN = 1024;                // the newest stored blocks read back at boot (what the ring holds)
 const TFR_PART = 1048576;               // TF_VAL_CAP: one row of a record
 const TFR_PMAX = 64;                    // parts a record at most (64 MiB)
 const TFR_QMAX = 256;                   // blocks imported between two flushes
@@ -222,14 +223,14 @@ fn tfr_flush() -> u64 {
 }
 
 // Once the follower started (step.tl tfs_init): the RPC on, its ring
-// TFR_RING bytes, its records raw, the stored blocks read back and the
-// head's env set from the newest of them.
+// TFR_RING bytes, its records raw, the newest TFR_BOOTN stored blocks read
+// back and the head's env set from the newest of them.
 fn tfr_boot() -> u64 {
     if rpc_on == RpcOn.Off {
         rs_cap = TFR_RING;
     }
+    lz_noenc = LzEnc.Filer;    // before rpc_init: no encoder staging mapped
     rpc_init();
-    lz_noenc = LzEnc.Filer;
     tfr_lo = 1;
     tfr_hi = 0;
     tfr_qn = 0;
@@ -240,6 +241,9 @@ fn tfr_boot() -> u64 {
     }
     if tfr_lo <= tfr_hi {
         let m = tfr_lo;
+        if wsub(tfr_hi, tfr_lo) >= TFR_BOOTN {
+            m = wadd(wsub(tfr_hi, TFR_BOOTN), 1);
+        }
         let c = 0;
         while m <= tfr_hi && c < TFR_KEEP fuel TFR_KEEP {
             tfr_load(m);

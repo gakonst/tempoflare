@@ -6,19 +6,20 @@
 # tlc build0 wasm-tf:
 #   - without the JSON-RPC (node/rpc*.tl, ws.tl, adm_fast.tl, sha1.tl):
 #     src-tl/cf/norpc.tl stands in for what the follower calls of it;
-#     CF_RPC=1 keeps it as the validator builds link it, without tracing
-#     (node/rpc_trace_none.tl in place of node/rpc_trace*.tl), with
-#     src-tl/cf/rpc.tl (the RPC event answered by it, its blocks in SQLite)
-#     in norpc.tl's place
+#     CF_NODE_RPC=1 keeps it as the validator builds link it, without
+#     tracing (node/rpc_trace_none.tl and src-tl/cf/rpc_notrace.tl in place
+#     of node/rpc_trace*.tl), and puts src-tl/cf/rpc.tl (the RPC event
+#     answered by it, its blocks in SQLite) wherever the list names
+#     src-tl/cf/norpc.tl
 #   - node/state_api.tl as the state front, ahead of the precompiles, in
 #     place of the RPC's tracing front (node/rpc_trace_state.tl)
 #   - src-tl/cf/pg_wasm.tl in place of src-tl/cf/pg_sim.tl (the cf store's
-#     x86 device): the host's pg_* imports (src-tl/cf/follow_wasm.tl) are
-#     the device
-#   - after the driver, src-tl/cf/abi.tl, json.tl, rpc.tl or norpc.tl,
+#     x86 device): the host's pg_* imports are the device
+#   - after the driver, src-tl/cf/abi.tl, json.tl, norpc.tl (or rpc.tl),
 #     follow.tl, the planner (CF_PLAN, default src-tl/cf/plan.tl), the
 #     state store's planner hooks (CF_NODES, default src-tl/cf/nodes_none.tl:
-#     none), step.tl and follow_wasm.tl
+#     none), step.tl and follow_wasm.tl; CF_AFTER replaces that whole list
+#     (scripts/cf-full-core.sh: the full-state core's files)
 # TL0C (default seed/tlc) compiles; CF_MEM_MIB (default 100) is the memory,
 # CF_ARENA_MIB (default 40) the arena (tl0c/wasm.tl TL_WASM_MEM, TL_WASM_ARENA).
 set -eu
@@ -26,8 +27,7 @@ set -eu
 shift
 files=
 out=
-rpc=${CF_RPC:-0}
-if [ "$rpc" = 1 ]; then cfrpc=src-tl/cf/rpc.tl; else cfrpc=src-tl/cf/norpc.tl; fi
+rpc=${CF_NODE_RPC:-0}
 while [ $# -gt 0 ]; do
   case $1 in
     -o) out=$2; shift 2; continue ;;
@@ -36,12 +36,14 @@ while [ $# -gt 0 ]; do
     src-tl/node/rpc*.tl|*/src-tl/node/rpc*.tl|src-tl/node/ws.tl|src-tl/node/adm_fast.tl|src-tl/crypto/sha1.tl)
       if [ "$rpc" = 1 ]; then files="$files $1"; fi ;;
     src-tl/node/pc.tl) files="$files src-tl/node/state_api.tl $1" ;;
-    src-tl/drivers/node_follow.tl) files="$files $1 src-tl/cf/abi.tl src-tl/cf/json.tl $cfrpc src-tl/cf/follow.tl ${CF_PLAN:-src-tl/cf/plan.tl} ${CF_NODES:-src-tl/cf/nodes_none.tl} src-tl/cf/step.tl src-tl/cf/follow_wasm.tl" ;;
+    src-tl/drivers/node_follow.tl) files="$files $1 ${CF_AFTER:-src-tl/cf/norpc.tl src-tl/cf/abi.tl src-tl/cf/json.tl src-tl/cf/follow.tl ${CF_PLAN:-src-tl/cf/plan.tl} ${CF_NODES:-src-tl/cf/nodes_none.tl} src-tl/cf/step.tl src-tl/cf/follow_wasm.tl}" ;;
     *) files="$files $1" ;;
   esac
   shift
 done
 [ -n "$out" ] || { echo "cf-tlc.sh: no -o" >&2; exit 2; }
+# CF_NODE_RPC=1: src-tl/cf/rpc.tl wherever the list names src-tl/cf/norpc.tl
+if [ "$rpc" = 1 ]; then files=$(echo " $files " | sed 's| src-tl/cf/norpc.tl | src-tl/cf/rpc.tl |'); fi
 # CF_FILES=FILE: the list as built, for tests/wasm/globals.mjs
 if [ -n "${CF_FILES:-}" ]; then echo "$files" | tr ' ' '\n' | sed '/^$/d' > "$CF_FILES"; fi
 tl0c=${TL0C:-seed/tlc}
