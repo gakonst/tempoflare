@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tests/cf_store/run.sh: the cf state store's gate (cf/store.tl over
 # cf/pg_sim.tl; drivers/cf_store_dst.tl). Per seed, at the default sizes
-# (cf/store_cfg.tl) and at tiny ones (tests/cf_store/tiny_cfg.tl: every
+# (cf/store_cfg.tl), at the full-state wasm core's (cf/store_cfg_wasm.tl)
+# and at tiny ones (tests/cf_store/tiny_cfg.tl: every
 # cache evicts all the time): random blocks with checkpoints, reverts,
 # roots in the middle, aborts, crashes in the middle of a block, after its
 # root and in the middle of its commit (the device dies after a random
@@ -23,7 +24,8 @@ ok() { echo "ok   $1"; PASS=$((PASS + 1)); }
 bad() { echo "FAIL $1"; FAIL=$((FAIL + 1)); }
 nice sh tests/cf_store/build.sh "$W/dst"
 nice sh tests/cf_store/build.sh "$W/dstt" tests/cf_store/tiny_cfg.tl
-for b in dst dstt; do
+nice sh tests/cf_store/build.sh "$W/dstw" src-tl/cf/store_cfg_wasm.tl
+for b in dst dstt dstw; do
   for s in $(seq 1 "$SEEDS"); do
     rc=0
     "$W/$b" "$BLOCKS" "$s" > "$W/o" 2>&1 || rc=$?
