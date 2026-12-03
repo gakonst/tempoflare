@@ -121,10 +121,14 @@ function step(kind, buf) {
   st = { wrote: false, synced: false };
   db.exec('BEGIN');
   const t0 = process.hrtime.bigint();
+  const c0 = process.cpuUsage();
   let n, err = null;
   try { n = Number(x.tf_step(BigInt(kind), BigInt(buf.length))); if (st.wrote && !st.synced) err = 'wrote without pg_sync'; }
   catch (e) { err = String(e.message || e); }
-  const ns = Number(process.hrtime.bigint() - t0);
+  const cu = process.cpuUsage(c0);
+  // the process's CPU time in the step (user + system), not wall time: the box is shared
+  const ns = (cu.user + cu.system) * 1000;
+  const wall = Number(process.hrtime.bigint() - t0);
   m.steps++;
   if (err) { db.exec('ROLLBACK'); st = null; x = null; m.rollbacks++; return { ok: false, err, ns }; }
   db.exec('COMMIT');
@@ -143,10 +147,14 @@ function stepActs(kind, buf) {
   st = { wrote: false, synced: false };
   db.exec('BEGIN');
   const t0 = process.hrtime.bigint();
+  const c0 = process.cpuUsage();
   let n, err = null;
   try { n = Number(x.tf_step(BigInt(kind), BigInt(buf.length))); if (st.wrote && !st.synced) err = 'wrote without pg_sync'; }
   catch (e) { err = String(e.message || e); }
-  const ns = Number(process.hrtime.bigint() - t0);
+  const cu = process.cpuUsage(c0);
+  // the process's CPU time in the step (user + system), not wall time: the box is shared
+  const ns = (cu.user + cu.system) * 1000;
+  const wall = Number(process.hrtime.bigint() - t0);
   m.steps++;
   if (err) { db.exec('ROLLBACK'); st = null; x = null; m.rollbacks++; return { ok: false, err, ns }; }
   db.exec('COMMIT');
@@ -232,27 +240,33 @@ const bns = [];
 let ok = 0, bad = 0, fin = {}, first = null, lastLine = null;
 const puts0 = m.puts, gets0 = m.gets;
 for (let bi = 0, fuel = 0; bi < Math.min(nmax, blocks.length) && fuel < 1e6; fuel++) {
-  const blk = blocks[bi];
+  // --per N: N blocks a step (an ingest catching up feeds several)
+  const per = Math.max(1, Number(opt('--per', 1)));
+  const blk = blocks.slice(bi, bi + per).flat();
   if (defer && x === null) { const h = headOf().head; if (h - base < bi + 1) { replays += bi - (h - base); bi = h - base; continue; } }
-  const tag = defer && (bi + 1) % defer !== 0 ? '#linesd\n' : '#lines\n';
+  const nb = Math.min(per, blocks.length - bi);
+  const tag = defer && Math.floor((bi + nb) / defer) === Math.floor(bi / defer) ? '#linesd\n' : '#lines\n';
   const s = step(EV_RPC, Buffer.from(tag + blk.join('\n') + '\n', 'latin1'));
-  bi++;
+  bi += nb;
   if (!s.ok) { console.error('block step rolled back: ' + s.err + ' ' + m.logs.slice(-3).join(' | ')); bad++; break; }
   bns.push(s.ns);
   const bl = (s.reply || '').split('\n').filter((l) => l.startsWith('blk '));
-  if (bl.length !== 1) { console.error('no blk line: ' + (s.reply || '').slice(0, 400)); bad++; break; }
-  const line = bl[0]; lastLine = line;
+  if (bl.length !== nb) { console.error('expected ' + nb + ' blk lines: ' + (s.reply || '').slice(0, 400)); bad++; break; }
+  for (const line of bl) {
+  lastLine = line;
   const kv = Object.fromEntries(line.split(' ').filter((w) => w.includes('=')).map((w) => w.split('=')));
   const checks = ['hdr', 'body', 'txroot', 'senders', 'exec', 'gas', 'rcpt', 'bloom', 'state'];
   const good = checks.every((k) => kv[k] === 'ok');
   fin[kv.fin] = (fin[kv.fin] || 0) + 1;
   if (first === null) first = line.split(' ')[1];
-  if (good) ok++; else { bad++; console.error('bad block: ' + line); if (!has('--keep-going')) break; }
+  if (good) ok++; else { bad++; console.error('bad block: ' + line); }
+  }
+  if (bad && !has('--keep-going')) break;
   maybeRestart();
 }
 if (blocks.length) {
   const cpu = bns.reduce((a, b) => a + b, 0);
-  res.blocks = { fed: bns.length, replayed: replays, ok, bad, fin, first, last: lastLine, cpu_ms_per_block_median: +(q(bns, 0.5) / 1e6).toFixed(2), cpu_ms_per_block_p99: +(q(bns, 0.99) / 1e6).toFixed(2), cpu_ms_total: +(cpu / 1e6).toFixed(1), rows_written_per_block: +((m.puts - puts0) / Math.max(1, bns.length)).toFixed(1), rows_read_per_block: +((m.gets - gets0) / Math.max(1, bns.length)).toFixed(1) };
+  res.blocks = { fed: bns.length, replayed: replays, ok, bad, fin, first, last: lastLine, cpu_ms_per_step_median: +(q(bns, 0.5) / 1e6).toFixed(2), cpu_ms_per_step_p99: +(q(bns, 0.99) / 1e6).toFixed(2), cpu_ms_total: +(cpu / 1e6).toFixed(1), cpu_ms_per_block_avg: +(cpu / 1e6 / Math.max(1, ok)).toFixed(2), rows_written_per_block: +((m.puts - puts0) / Math.max(1, ok)).toFixed(1), rows_read_per_block: +((m.gets - gets0) / Math.max(1, ok)).toFixed(1) };
   console.error('blocks: ' + JSON.stringify(res.blocks));
 }
 // ---- --live S: the host's alarm loop against the upstream for S seconds ----
