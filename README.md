@@ -698,3 +698,85 @@ prestate trace is still fetched for execution's values and code (a code
 table and reads from the trie would drop it); not run in workerd or on
 Cloudflare.
 
+## The JSON-RPC (rpc branch)
+
+The node answers JSON-RPC itself, from the blocks it executed and checked
+and from its own state: tempolang's node RPC (node/rpc*.tl, the x86
+follower's: eth_blockNumber, eth_getBlockByNumber / ByHash, eth_getBalance,
+eth_call, eth_getCode, eth_getStorageAt, eth_getTransactionCount, receipts,
+logs and the rest) linked into the core, not a new call path.
+
+- **Build.** `scripts/cf-tlc.sh` with CF_RPC=1 keeps the RPC files as the
+  validator builds link them (no tracing: node/rpc_trace_none.tl,
+  src-tl/cf/rpc_notrace.tl) and links src-tl/cf/rpc.tl (prefix tfr_) in
+  src-tl/cf/norpc.tl's place; CF_PLAN picks the planner. tempolang sizes the
+  RPC's tables and mappings for wasm-tf builds (ring, hash tables, log
+  dictionary, cache, eth_call buffers, filters, response buffer, a 16-slot
+  mempool). `scripts/cf-rpc-core.sh` builds a full-state core with it:
+  the follower over the cf store (STATE_FILES=cf, src-tl/cf/pg_wasm.tl as
+  the store's device glue: the pg_* imports) with src-tl/cf/plan_lines.tl,
+  a planner that fetches nothing (its blocks come as "#lines" feeds), for
+  the gates; a fetching full-state core links its own planner with
+  CF_RPC=1 and calls `tfr_rpc` and `tfr_flush`.
+- **Where each answer comes from.** The RPC event (kind 4) is answered in
+  the same step by node/rpc.tl's rpc_handle (`tfr_rpc`, from the planner's
+  RPC handler for any method it does not answer itself; batches too).
+  Blocks, transactions, receipts and logs come from the RPC's block store,
+  fed by every block the follower imports (rpc_after_block: the raw block,
+  receipts and logs as executed). State methods and eth_call read the head's
+  state through node/iface.tl (the cf store over the DO's SQLite) at the
+  head only; an older block answers -32000 "historical state unavailable",
+  as tempolang's follower does. eth_getBalance is Tempo's constant
+  NATIVE_BALANCE_PLACEHOLDER for every address and block, as the Rust node
+  answers.
+- **Blocks in SQLite.** Each block's RPC record (raw block, receipts, raw
+  log lists, certificate) is written to pg table 7 in the step that
+  imported it (`tfr_flush` before the step's pg_sync), in rows of at most
+  1 MiB, the last 4,096 blocks kept (about 37 minutes at 0.54 s a block, est.),
+  and read back into the ring when an instance boots (`tfr_boot`, which also
+  sets the head's env from the newest block, so eth_call answers before the
+  next import). A reorg deletes the stored blocks from its height up. The
+  ring in wasm memory is 8 MiB, and a block whose record is over a quarter
+  of it (2 MiB) is not kept (node/rpc_store.tl rs_alloc).
+- **Routing.** worker.js already sends every method the edge does not
+  answer to the Chain DO; scripts/deploy.sh now writes
+  TF_REPLICA_METHODS empty (overridable), so eth_getBalance, eth_getCode,
+  eth_getStorageAt and eth_call reach the Chain DO even when R2 is bound.
+- **Memory** (wasm-tf, `node tests/wasm/globals.mjs <files> -tf` and
+  `TF_TRACE=2 node tests/cf/rpc_host.mjs`): the RPC adds 6.25 MiB of
+  static globals and maps about 26 MiB at start (ring and hash tables 9,
+  eth_call buffers 4, the JSON cache 2, the response buffer 2, the pool 5,
+  request and override buffers 2, the log dictionary 1). The whole
+  cf-rpc-core at the store's default sizes: 114 MiB of statics (the store
+  63 of them), heap next at 160 MB of its 256 MiB; it fits a 128 MB isolate
+  only with the store's caches cut (src-tl/cf/store_cfg.tl).
+
+### What is real (rpc branch)
+
+Requests made by `node tests/cf/rpc_compare.mjs gen --block N` (eth_blockNumber,
+eth_chainId, eth_getBlockByNumber false and true for N and the blocks below
+it, and per address those blocks touched eth_getBalance,
+eth_getTransactionCount, eth_getCode, eth_getStorageAt and TIP-20 name,
+symbol, decimals, currency, totalSupply and balanceOf on the tokens they
+called), compared by `rpc_compare.mjs cmp` with https://rpc.tempo.xyz at the
+same block (results after JSON normalization, errors by code):
+
+| Node | Block | Matches |
+|---|---|---|
+| x86 cf follower, the 781 MB TLSNAP02 of block 49,882,120 imported (47 s), blocks to 49,882,160 | 49,882,160 | 286 of 286 (eth_call 112, eth_getBlockByNumber 80) |
+| the same, a smaller set | 49,882,160 | 136 of 136 |
+| x86 cf follower, the 3840 TLSNAP02 and blocks 3841..4260 | 4,260 | 59 of 59 |
+| the wasm core (cf-rpc-core.sh), mainnet genesis and blocks 1..39, under rpc_host.mjs | 39 | 92 of 92, and 92 of 92 from a fresh instance over the same tables |
+| the same core under host/worker.js in local workerd (wrangler 4.169.1 dev), blocks fed through /_tf/rpc, requests at / | 39 | 92 of 92 (x-tf-source: chain), and 92 of 92 after /_tf/restart |
+
+The offline gate (`sh tests/cf/rpc_replay.sh`, cf_rpc in scripts/test.sh, 11 s)
+runs the wasm and x86 rows at 39 and 4,260 against the recorded answers
+(tests/cf/fixtures/rpc_*); a changed field in a recorded answer fails it.
+RPC steps in the wasm core under rpc_host.mjs (node 24, the shared box):
+median 0.05 to 0.09 ms, the slowest 3.7 to 16 ms, over 92 requests.
+
+Not yet: a fetching full-state core to run it live (the deployed state core
+links no RPC, and its witness state cannot answer eth_call); state at older
+blocks; the edge's R2 cache of immutable answers (the core writes no
+rpc/ keys); eth_sendRawTransaction stays the edge's forward to
+TF_UPSTREAM_RPC.
