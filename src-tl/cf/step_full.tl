@@ -53,6 +53,7 @@ fn cff_init(p: u64, n: u64) -> u64 {
     fo_line(bufaddr(fc_l_e), 7);
     fo_flush();
     fo_n = 0;
+    tfr_boot();       // the RPC's blocks back from the pages (src-tl/cf/rpc.tl; none in norpc.tl)
     ig_init(fc_start, rv);
     ig_cfg(n);
     fc_ready = 1;
@@ -77,6 +78,7 @@ fn cff_lines(len: u64) -> u64 {
         o = wadd(e, 1);
     }
     fo_flush();
+    tfr_flush();      // the RPC's blocks of this commit (src-tl/cf/rpc.tl)
     cfp_save();
     pg_sync();
     if tf_rec_open(TF_ACT_REPLY) == 1 {
@@ -106,6 +108,7 @@ fn cff_linesd(len: u64) -> u64 {
     }
     fo_flush();
     if cfp_flush_due() == 1 {
+        tfr_flush();
         cfp_save();
         pg_sync();
     }

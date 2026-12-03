@@ -320,6 +320,26 @@ if (opt('--live')) {
   console.error('live: ' + JSON.stringify(res.live));
 }
 
+// --reqs FILE --rpc-out FILE [--rpc-restart]: each request (one
+// {method, params} a line, tests/cf/rpc_compare.mjs gen) as its own RPC step
+// after the blocks, its reply an "rpc <json>" line of FILE; --rpc-restart
+// sends them to a fresh instance over the same database.
+if (opt('--reqs')) {
+  if (has('--rpc-restart')) x = null;
+  const out = [];
+  const ns = [];
+  let id = 0, rb = 0;
+  for (const l of fs.readFileSync(opt('--reqs'), 'utf8').split('\n').filter(Boolean)) {
+    const q = JSON.parse(l);
+    const s2 = step(EV_RPC, Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: ++id, method: q.method, params: q.params })));
+    if (!s2.ok) { rb++; out.push('rpc {"jsonrpc":"2.0","id":' + id + ',"error":{"code":-1,"message":"rolled back"}}'); continue; }
+    ns.push(s2.ns);
+    out.push('rpc ' + (s2.reply || '{"error":{"code":-2}}'));
+  }
+  fs.writeFileSync(opt('--rpc-out'), out.join('\n') + '\n');
+  res.rpc = { requests: id, rollbacks: rb, cpu_ms_median: +(q(ns, 0.5) / 1e6).toFixed(3), cpu_ms_p99: +(q(ns, 0.99) / 1e6).toFixed(3), cpu_ms_max: +(Math.max(0, ...ns) / 1e6).toFixed(2) };
+  console.error('rpc: ' + JSON.stringify(res.rpc));
+}
 const mem = step(EV_RPC, Buffer.from('#mem'));
 if (mem.ok && mem.reply) { const [h, a] = mem.reply.split(' ').map(Number); res.mem = { heap_next: h, arena_next: a, declared: min * 65536 }; }
 const stt = step(EV_RPC, Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tf_state","params":[]}'));
