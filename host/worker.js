@@ -237,6 +237,7 @@ class Core {
     this.st = null; // the running step: {wrote, synced, diff, dlen}
     this.stats = { boots: 0, steps: 0, rollbacks: 0, last_error: '' };
     this.logs = []; // the core's last TF_LOG_RING log lines, for /_tf/logs
+    this.tap = null; // the Chain's E2E: sees every step, page access and blk line (timing only)
     this.sql.exec('CREATE TABLE IF NOT EXISTS pg (t INTEGER NOT NULL, k BLOB NOT NULL, v BLOB NOT NULL, PRIMARY KEY (t, k)) WITHOUT ROWID');
     this.sql.exec('CREATE TABLE IF NOT EXISTS tf_meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS tf_outbox (seq INTEGER NOT NULL, part INTEGER NOT NULL, d BLOB NOT NULL, PRIMARY KEY (seq, part))');
@@ -289,7 +290,10 @@ class Core {
         log(p, n) {
           const [a, len] = span(self.u8, p, n, 'log');
           const s = dec.decode(self.u8.subarray(a, a + Math.min(len, 4096)));
+          // ig_seen: a block's payload came before its certificate (timing only, not logged)
+          if (s.startsWith('ig_seen ')) { if (self.tap) self.tap.onSeen(Number(s.slice(8))); return 0n; }
           console.log('core: ' + s);
+          if (self.tap && s.startsWith('blk ')) self.tap.onBlk(s);
           self.logs.push(new Date().toISOString().slice(11, 23) + ' ' + s.slice(0, 300));
           if (self.logs.length > TF_LOG_RING) self.logs.shift();
           return 0n;
@@ -306,6 +310,7 @@ class Core {
           const k = self.key(t, kp, kl);
           const [va, vcap] = span(self.u8, vp, vc, 'pg_get value');
           const r = self.sql.exec('SELECT v FROM pg WHERE t = ? AND k = ?', Number(t), k).toArray();
+          if (self.tap) self.tap.onGet(Number(t), r.length ? r[0].v.byteLength : -1);
           if (!r.length) return -1n;
           const v = new Uint8Array(r[0].v);
           self.u8.set(v.length <= vcap ? v : v.subarray(0, vcap), va);
@@ -319,6 +324,7 @@ class Core {
           const v = self.u8.slice(va, va + vlen);
           self.sql.exec('INSERT OR REPLACE INTO pg (t, k, v) VALUES (?, ?, ?)', Number(t), k, v.buffer);
           self.record(1, Number(t), k, v);
+          if (self.tap) self.tap.onPut(Number(t), vlen);
           return 0n;
         },
         pg_del(t, kp, kl) {
@@ -326,6 +332,7 @@ class Core {
           self.write();
           self.sql.exec('DELETE FROM pg WHERE t = ? AND k = ?', Number(t), k);
           self.record(2, Number(t), k, null);
+          if (self.tap) self.tap.onPut(Number(t), -1);
           return 0n;
         },
         pg_sync() {
@@ -429,6 +436,13 @@ class Core {
   // Runs one event. Returns {ok, actions} once the step committed, or
   // {ok: false, err} after a rollback (no write landed, no action runs).
   step(kind, payload) {
+    const tap = this.tap;
+    if (tap) tap.begin(kind);
+    const res = this.step1(kind, payload);
+    if (tap) tap.end(res);
+    return res;
+  }
+  step1(kind, payload) {
     let acts = null;
     let wrote = false;
     try {
@@ -469,11 +483,248 @@ function jsonError(id, code, message, status = 200) {
   });
 }
 
+// ---- e2e: per-block timing (docs/E2E.md) ----
+//
+// For every block the core executes, from the moment its payload is in
+// the Chain DO (the answer's last byte read) to the end of the step that
+// executed and checked it ("verified") and to the moment the commit that
+// holds its state is durable ("durable": ctx.storage.sync() after that
+// step). Workers move Date.now() only across I/O, never inside a
+// synchronous step (GET /_tf/clock measures it), so the step's end is
+// stamped by the first I/O after it: a GET of TF_PROBE_URL (a Cloudflare
+// edge page, about 2 ms) started as the step returns, or the storage sync
+// when the step committed, whichever comes first. Everything is in memory
+// (an eviction starts over), and none of it reaches the core.
+const TF_E2E_RING = 512; // block records kept for /_tf/blocks
+const TF_E2E_WINDOW = 256; // blocks the /status percentiles cover
+const TF_E2E_COMMITS = 64; // commit records kept
+const TF_E2E_PROBES = 2; // probes in flight at most (a step past that has no "verified")
+const TF_PROBE_URL = 'https://www.cloudflare.com/cdn-cgi/trace';
+const TF_E2E_STAGES = ['fetch', 'upstream', 'cert_wait', 'queue', 'step', 'verified', 'batch_wait', 'commit_step', 'sync', 'durable'];
+// the pg tables (src-tl/cf/store.tl CS_T*, cf/full.tl CFX_T, cf/rpc.tl TFR_T, cf/ingest.tl IG_T)
+const TF_TABLE = ['t0', 'account', 'slot', 'code', 'trie', 'head', 'import', 'rpc', 'ingest', 't9', 't10', 't11', 't12', 't13', 't14', 't15'];
+const TF_CHECKS = ['link', 'hdr', 'body', 'txroot', 'senders', 'exec', 'gas', 'rcpt', 'bloom', 'state', 'fin', 'code'];
+
+function q4(a) {
+  const s = a.filter((x) => typeof x === 'number').sort((x, y) => x - y);
+  if (!s.length) return null;
+  const p = (f) => s[Math.min(s.length - 1, Math.floor(f * s.length))];
+  return { n: s.length, p50: p(0.5), p90: p(0.9), p99: p(0.99), max: s[s.length - 1] };
+}
+function newAcc() {
+  return { gets: new Array(16).fill(0), misses: new Array(16).fill(0), get_bytes: 0, puts: new Array(16).fill(0), dels: new Array(16).fill(0), put_bytes: 0 };
+}
+// {table: count} of the non-zero entries
+function byTable(a) {
+  const o = {};
+  a.forEach((n, t) => { if (n) o[TF_TABLE[t]] = n; });
+  return o;
+}
+function sum(a) {
+  return a.reduce((s, x) => s + x, 0);
+}
+
+class E2E {
+  constructor(chain) {
+    this.chain = chain;
+    this.ring = []; // block records, oldest first
+    this.commits = [];
+    this.unc = []; // records executed since the last commit
+    this.cur = null; // the running step
+    this.next = null; // the FETCHED step about to run: its payload's timing
+    this.acc = newAcc();
+    this.seen = new Map(); // block number -> the first answer that carried its payload (before its certificate)
+    this.probing = 0;
+    this.st = { steps: 0, blocks: 0, commits: 0, probes: 0, probe_skips: 0, probe_errors: 0, rolled_back: 0 };
+    this.t0 = Date.now();
+  }
+
+  // fetchOut: an answer is in (its last byte read now); the FETCHED step follows
+  received(t0, rs, bytes, calls) {
+    const now = Date.now();
+    this.next = {
+      recv_at: now,
+      fetch_ms: now - t0, // FETCH action to the last byte, the pacer included
+      up_ms: Math.max(...rs.map((r) => (r.hdr ?? now) - (r.sent ?? t0))), // the POST to its headers (the slowest part)
+      body_ms: Math.max(...rs.map((r) => now - (r.hdr ?? now))), // headers to the last byte (at most: the clock moves only across I/O)
+      bytes, calls, parts: rs.length,
+    };
+  }
+
+  begin(kind) {
+    const now = Date.now();
+    const f = kind === EV_FETCHED ? this.next : null;
+    this.next = null;
+    this.acc = newAcc();
+    this.cur = { kind, start: now, f, blocks: [], sql0: this.chain.core.sql.counts(), synced: false };
+  }
+  onGet(t, len) {
+    const a = this.acc;
+    a.gets[t]++;
+    if (len < 0) a.misses[t]++;
+    else a.get_bytes += len;
+  }
+  onPut(t, len) {
+    const a = this.acc;
+    if (len < 0) a.dels[t]++;
+    else { a.puts[t]++; a.put_bytes += len; }
+  }
+  // ig_seen <n> (src-tl/cf/ingest.tl): block n's payload is in, its certificate not yet
+  onSeen(n) {
+    const c = this.cur;
+    if (!c || !Number.isSafeInteger(n) || this.seen.has(n)) return;
+    this.seen.set(n, c.f ? c.f.recv_at : c.start);
+    if (this.seen.size > 64) this.seen.delete(this.seen.keys().next().value);
+  }
+
+  // a blk line (drivers/node_follow.tl): the block ran and was checked;
+  // the reads since the last mark were its own
+  onBlk(s) {
+    const c = this.cur;
+    if (!c) return;
+    const w = s.split(' ');
+    const n = Number(w[1]);
+    if (!Number.isSafeInteger(n)) return;
+    const kv = {};
+    for (const x of w.slice(2)) { const i = x.indexOf('='); if (i > 0) kv[x.slice(0, i)] = x.slice(i + 1); }
+    const bad = TF_CHECKS.filter((k) => kv[k] !== undefined && kv[k] !== 'ok' && !(k === 'fin' && kv[k] === 'desc'));
+    const a = this.acc;
+    this.acc = newAcc();
+    const recv = c.f ? c.f.recv_at : c.start;
+    const seen = this.seen.has(n) ? Math.min(this.seen.get(n), recv) : recv;
+    this.seen.delete(n);
+    c.blocks.push({
+      n, hash: w[2] && w[2].startsWith('0x') ? w[2] : null, txs: Number(kv.txs) || 0, ok: bad.length === 0, bad,
+      chain_lag_ms: kv.lag_ms !== undefined ? Number(kv.lag_ms) : null, // the core's: its clock at the step's start minus the block's timestamp
+      kind: c.kind, seen_at: seen, recv_at: recv, start: c.start, f: c.f,
+      reads: { gets: sum(a.gets), misses: sum(a.misses), bytes: a.get_bytes, by_table: byTable(a.gets) },
+      verified_at: null, commit: null, durable_at: null, step_blocks: 0, i: c.blocks.length,
+    });
+  }
+
+  end(res) {
+    const c = this.cur;
+    this.cur = null;
+    if (!c) return;
+    this.st.steps++;
+    if (!res.ok) { this.st.rolled_back += c.blocks.length; return; } // nothing of it landed
+    const sql = this.chain.core.sql.counts();
+    const a = this.acc;
+    for (const b of c.blocks) b.step_blocks = c.blocks.length;
+    let commit = null;
+    if (res.wrote) {
+      const blocks = this.unc.concat(c.blocks);
+      this.unc = [];
+      commit = {
+        seq: this.chain.core.meta('seq') || 0, at: c.start, kind: c.kind, blocks: blocks.length,
+        first: blocks.length ? blocks[0].n : null, last: blocks.length ? blocks[blocks.length - 1].n : null,
+        rows_written: sql.rows_written - c.sql0.rows_written, rows_read: sql.rows_read - c.sql0.rows_read, stmts: sql.stmts - c.sql0.stmts,
+        puts: sum(a.puts), dels: sum(a.dels), put_bytes: a.put_bytes, by_table: byTable(a.puts.map((p, t) => p + a.dels[t])),
+        step_end: null, durable_at: null,
+      };
+      for (const b of blocks) b.commit = commit;
+      this.commits.push(commit);
+      if (this.commits.length > TF_E2E_COMMITS) this.commits.shift();
+      this.st.commits++;
+      // durable: the step's writes acknowledged by storage (replicated)
+      this.chain.track(this.chain.ctx.storage.sync().then(() => {
+        const t = Date.now();
+        commit.durable_at = t;
+        for (const b of blocks) b.durable_at = t;
+        if (commit.step_end === null) { commit.step_end = t; for (const b of c.blocks) if (b.verified_at === null) b.verified_at = t; }
+      }, () => {}));
+    } else {
+      for (const b of c.blocks) this.unc.push(b);
+      if (this.unc.length > 4096) this.unc.splice(0, this.unc.length - 4096);
+    }
+    for (const b of c.blocks) {
+      this.ring.push(b);
+      this.st.blocks++;
+    }
+    if (this.ring.length > TF_E2E_RING) this.ring.splice(0, this.ring.length - TF_E2E_RING);
+    if (c.blocks.length || commit) this.probe(c.blocks, commit);
+  }
+
+  // The step's end, stamped by the first I/O after it.
+  probe(blocks, commit) {
+    const b = this.chain.budget;
+    if (this.probing >= TF_E2E_PROBES || (b && (b.closed || b.fetches >= b.max))) { this.st.probe_skips++; return; }
+    if (b) b.fetches++;
+    this.probing++;
+    this.st.probes++;
+    this.chain.track(fetch(this.chain.env.TF_PROBE_URL || TF_PROBE_URL).then((r) => r.arrayBuffer()).then(() => {
+      const t = Date.now();
+      for (const x of blocks) if (x.verified_at === null || x.verified_at > t) x.verified_at = t;
+      if (commit && (commit.step_end === null || commit.step_end > t)) commit.step_end = t;
+    }, () => { this.st.probe_errors++; }).finally(() => { this.probing--; }));
+  }
+
+  // One block record as /_tf/blocks shows it (docs/E2E.md).
+  view(b) {
+    const d = (x, y) => (x === null || y === null || x === undefined || y === undefined ? null : x - y);
+    const c = b.commit;
+    const bw = c ? d(c.at, b.verified_at) : null;
+    return {
+      n: b.n, hash: b.hash, txs: b.txs, ok: b.ok, bad: b.bad,
+      seen_at: new Date(b.seen_at).toISOString(),
+      recv_at: new Date(b.recv_at).toISOString(),
+      step: { kind: b.kind === EV_FETCHED ? 'fetched' : b.kind === EV_TICK ? 'tick' : 'rpc', blocks: b.step_blocks, index: b.i },
+      ms: {
+        fetch: b.f ? b.f.fetch_ms : null,
+        upstream: b.f ? b.f.up_ms : null,
+        cert_wait: d(b.recv_at, b.seen_at),
+        queue: d(b.start, b.recv_at),
+        step: d(b.verified_at, b.start),
+        verified: d(b.verified_at, b.seen_at),
+        batch_wait: bw === null ? null : Math.max(0, bw), // 0: committed by its own step
+        commit_step: c ? d(c.step_end, c.at) : null,
+        sync: c ? d(c.durable_at, c.step_end) : null,
+        durable: d(b.durable_at, b.seen_at),
+      },
+      fetch: b.f ? { bytes: b.f.bytes, calls: b.f.calls, parts: b.f.parts } : null,
+      reads: { chain: b.reads },
+      commit: c ? { seq: c.seq, blocks: c.blocks, first: c.first, last: c.last, rows_written: c.rows_written, by_table: c.by_table, durable: c.durable_at !== null } : null,
+      chain_lag_ms: b.chain_lag_ms,
+    };
+  }
+
+  blocks(q) {
+    const n = Math.max(1, Math.min(Number(q.n) || 64, TF_E2E_RING));
+    const since = Number(q.since) || 0;
+    const out = this.ring.filter((b) => b.n > since).slice(-n).map((b) => this.view(b));
+    return { at: new Date().toISOString(), chain: this.chain.env.TF_CHAIN || 'chain', head: this.ring.length ? this.ring[this.ring.length - 1].n : null, uncommitted: this.unc.length, blocks: out };
+  }
+
+  // /status's e2e: percentiles over the last TF_E2E_WINDOW blocks.
+  summary() {
+    const w = this.ring.slice(-TF_E2E_WINDOW).map((b) => this.view(b));
+    const ms = {};
+    for (const k of TF_E2E_STAGES) ms[k] = q4(w.map((b) => b.ms[k]));
+    const cs = this.commits.slice(-TF_E2E_WINDOW);
+    const last = w.length ? w[w.length - 1] : null;
+    return {
+      window: w.length, first: w.length ? w[0].n : null, last_n: last ? last.n : null,
+      ms,
+      reads: { gets: q4(w.map((b) => b.reads.chain.gets)), misses: q4(w.map((b) => b.reads.chain.misses)), bytes: q4(w.map((b) => b.reads.chain.bytes)) },
+      commits: {
+        n: cs.length, blocks: q4(cs.map((c) => c.blocks)), rows_written: q4(cs.map((c) => c.rows_written)),
+        rows_per_block: cs.length ? +(sum(cs.map((c) => c.rows_written)) / Math.max(1, sum(cs.map((c) => c.blocks)))).toFixed(2) : null,
+        step_ms: q4(cs.map((c) => (c.step_end === null ? null : c.step_end - c.at))), sync_ms: q4(cs.map((c) => (c.durable_at === null || c.step_end === null ? null : c.durable_at - c.step_end))),
+      },
+      uncommitted: this.unc.length,
+      last: last ? { n: last.n, ...last.ms, step_ms: last.ms.step } : null,
+      counts: { ...this.st, since: new Date(this.t0).toISOString() },
+    };
+  }
+}
+
 // ---- the Chain DO: the single writer ----
 export class Chain extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.core = new Core(ctx, env, 'chain');
+    this.e2e = new E2E(this);
+    this.core.tap = this.e2e;
     this.inflight = new Set();
     this.fetching = 0;
     this.deferred = []; // FETCHes waiting for a slot or the next alarm
@@ -572,6 +823,7 @@ export class Chain extends DurableObject {
         if (got && 8 + urlb.length + got.length > TF_IN_CAP) status = 1;
         else { status = st; b = got || new Uint8Array(0); }
         this.ftrace.push([t0 % 100000, Date.now() - t0, url.slice(url.indexOf('#') + 1), calls, status, b.length, rs.reduce((s, r) => s + r.tries, 0), parts.length]);
+        this.e2e.received(t0, rs, b.length, calls);
         if (this.ftrace.length > 96) this.ftrace.shift();
       } catch (e) {
         status = 0;
@@ -597,7 +849,9 @@ export class Chain extends DurableObject {
       await this.pace(calls);
       const init = { signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) };
       if (body.length) Object.assign(init, { method: 'POST', body, headers: { 'content-type': 'application/json' } });
+      const t1 = Date.now(); // after the pacer: the POST leaves now
       const r = await fetch(url, init);
+      const hdr = Date.now(); // the answer's headers are in
       const got = new Uint8Array(await r.arrayBuffer());
       if (r.status === 429 && t < TF_429_TRIES && this.budget && !this.budget.closed && this.budget.fetches < this.budget.max) {
         // back off and try again here: the core would wait a TICK
@@ -611,7 +865,7 @@ export class Chain extends DurableObject {
         continue;
       }
       if (r.status === 200) this.paceOk();
-      return { status: r.status, got, tries: t };
+      return { status: r.status, got, tries: t, sent: t1, hdr };
     }
   }
 
@@ -808,7 +1062,12 @@ export class Chain extends DurableObject {
     const r = await this.rpc('{"jsonrpc":"2.0","id":1,"method":"tf_status","params":[]}');
     let core = null;
     try { const j = JSON.parse(r.body); core = j.result ?? { error: j.error }; } catch { core = { error: r.body.slice(0, 200) }; }
-    return { core, host: this.stats() };
+    return { core, host: this.stats(), e2e: this.e2e.summary() };
+  }
+
+  // GET /_tf/blocks (public, read-only): the last block records (docs/E2E.md).
+  blocks(q) {
+    return this.e2e.blocks(q || {});
   }
 
   // Admin (TF_ADMIN=1 only; the edge refuses otherwise).
@@ -829,6 +1088,8 @@ export class Chain extends DurableObject {
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.core = new Core(this.ctx, this.env, 'chain');
+      this.e2e = new E2E(this);
+      this.core.tap = this.e2e;
       this.pausedC = undefined;
       await this.ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
       return this.stats();
@@ -885,6 +1146,7 @@ export class Chain extends DurableObject {
       try { colo = /colo=(\w+)/.exec(await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text())?.[1] || null; } catch {}
       return { n, c, status, statuses, h429, wall_ms: wall, bytes, ms_median: s[Math.floor(n / 2)], ms_min: s[0], ms_max: s[n - 1], colo };
     }
+    if (path === '/_tf/clock') return this.clockProbe(q);
     if (path === '/_tf/snapshot') return this.snapshot();
     if (path === '/_tf/snap') return this.snapIn(Number(q.off), body);
     if (path === '/_tf/sqlbench') {
@@ -900,6 +1162,31 @@ export class Chain extends DurableObject {
       return { n, mode: q.mode };
     }
     return { error: 'no admin route ' + path };
+  }
+
+  // /_tf/clock?ms=: does the clock move inside synchronous work here? A
+  // busy loop of about ms (counted in SQLite statements and hashing), Date.now()
+  // and performance.now() read before and after it, then again after one
+  // timer turn (Workers advance the clock only across I/O).
+  async clockProbe(q) {
+    const n = Math.min(Number(q.n || 20000), 1000000);
+    // pre=1: one probe first, so the start is a fresh I/O stamp too
+    if (q.pre === '1') await fetch(this.env.TF_PROBE_URL || TF_PROBE_URL).then((r) => r.arrayBuffer());
+    const d0 = Date.now(), p0 = performance.now();
+    let x = 0;
+    const sql = this.ctx.storage.sql;
+    if (q.mode === 'js') { for (let i = 0; i < n * 1000; i++) x = (x * 1103515245 + i) % 2147483647; }
+    else for (let i = 0; i < n; i++) x += sql.exec('SELECT ? AS v', i).toArray()[0].v;
+    const d1 = Date.now(), p1 = performance.now();
+    const out = { n, x, sync_date_ms: d1 - d0, sync_perf_ms: p1 - p0 };
+    const st = this.ctx.storage;
+    const probes = { timer: () => new Promise((r) => setTimeout(r, 0)), sync: () => st.sync(), get: () => st.get('tf-clock'), digest: () => crypto.subtle.digest('SHA-256', new Uint8Array(8)), alarm: () => st.getAlarm(), cf: () => fetch(this.env.TF_PROBE_URL || TF_PROBE_URL).then((r) => r.arrayBuffer()) };
+    for (const k of String(q.p || 'timer,sync,sync,get,digest,alarm').split(',')) {
+      const a = Date.now();
+      await probes[k]();
+      out[k + '_' + Object.keys(out).length] = [Date.now() - d0, Date.now() - a];
+    }
+    return out;
   }
 
   // POST /_tf/snap?off=N: bytes [N, N + body) of a TLSNAP02 snapshot into
@@ -1119,6 +1406,10 @@ async function status(env) {
   const out = { at: new Date(t).toISOString(), ...s.core, height: h, upstream: up };
   if (h !== null && up && up.finalized != null) out.lag_finalized = up.finalized - h;
   if (h !== null && up && up.latest != null) out.lag_latest = up.latest - h;
+  // the core's clock does not move inside a step (Workers advance it only
+  // across I/O), so its import_us is 0: the host's measured step time instead
+  if (s.e2e && s.e2e.last && s.e2e.last.step_ms != null) out.import_us = s.e2e.last.step_ms * 1000;
+  out.e2e = s.e2e;
   out.host = s.host;
   return out;
 }
@@ -1163,6 +1454,10 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/status') {
       return new Response(JSON.stringify(await status(env), null, 1), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
+    if (req.method === 'GET' && url.pathname === '/_tf/blocks') {
+      const q = Object.fromEntries(url.searchParams);
+      return new Response(JSON.stringify(await chain(env).blocks(q)), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
     }
     if (req.method === 'GET' && url.pathname === '/') {
       return new Response('tempoflare: a Tempo node on Cloudflare. POST JSON-RPC here; GET /status.\n', { headers: { 'content-type': 'text/plain' } });
