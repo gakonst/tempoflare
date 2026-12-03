@@ -44,6 +44,7 @@ fn cff_init(p: u64, n: u64) -> u64 {
     }
     // the store: one pg_sync a step, the step machine's (cs_nosync)
     cs_nosync = 1;
+    ov_reset();
     cf_init();
     cfx_load();
     cfp_load();
@@ -53,6 +54,7 @@ fn cff_init(p: u64, n: u64) -> u64 {
     fo_flush();
     fo_n = 0;
     ig_init(fc_start, rv);
+    ig_cfg(n);
     fc_ready = 1;
     return 0;
 }
@@ -86,6 +88,36 @@ fn cff_lines(len: u64) -> u64 {
     return 0;
 }
 
+// An RPC body "#linesd\n" then vector lines: as "#lines", but the step
+// commits only when the write-back table asks (cfp_flush_due), as an ingest
+// committing every few blocks does; the reply its output.
+var cff_s_linesd: [u8; 8] = "#linesd\n";
+fn cff_linesd(len: u64) -> u64 {
+    cfp_restore(TF_NONE);
+    let o = 8;
+    let it = 0;
+    while o < len && it < TF_IN_CAP fuel TF_IN_CAP {
+        it = it + 1;
+        let e = tf_cfg_end(o, len);
+        if e > o {
+            fo_line_in(o, e - o);
+        }
+        o = wadd(e, 1);
+    }
+    fo_flush();
+    if cfp_flush_due() == 1 {
+        cfp_save();
+        pg_sync();
+    }
+    if tf_rec_open(TF_ACT_REPLY) == 1 {
+        let k = fo_n;
+        tf_rec_mem(bufaddr(fo_out), k);
+        tf_rec_close();
+    }
+    fo_n = 0;
+    return 0;
+}
+
 // An RPC body "#mem": where the heap's next mapping and the arena's next
 // allocation would start (a memory budget's ledger).
 fn cff_mem() -> u64 {
@@ -108,6 +140,8 @@ fn cff_step(kind: u64, len: u64) -> u64 {
     }
     if kind == TF_EV_RPC && len >= 5 && tf_in_eq(0, bufaddr(cff_s_snap), 5) == 1 {
         cfx_step(len);
+    } else if kind == TF_EV_RPC && len >= 8 && tf_in_eq(0, bufaddr(cff_s_linesd), 8) == 1 {
+        cff_linesd(len);
     } else if kind == TF_EV_RPC && len >= 7 && tf_in_eq(0, bufaddr(fc_s_lines), 7) == 1 {
         cff_lines(len);
     } else if kind == TF_EV_RPC && len == 4 && tf_in_eq(0, bufaddr(fc_s_mem), 4) == 1 {

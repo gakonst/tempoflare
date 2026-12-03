@@ -1,7 +1,9 @@
 // The full-state core's imports and exports (scripts/cf-full-core.sh):
 // cf/follow_wasm.tl's, with tf_init and tf_step reaching
 // cf/step_full.tl (cff_init, cff_step), since cf/state_cf.tl's cf_init
-// is the store's. Bodies of imports are not emitted.
+// is the store's, and the page imports named tfh_pg_* (cf/pg_defer.tl's
+// write-back layer defines pg_* over them). Bodies of imports are not
+// emitted.
 
 @import("tf", "now") @total fn tf_now() -> u64 {
     return 0;
@@ -19,19 +21,19 @@
     return 0;
 }
 
-@import("tf", "pg_get") @total @span(kp, kl, vp, vc) fn pg_get(t: u64, kp: u64, kl: u64, vp: u64, vc: u64) -> u64 {
+@import("tf", "pg_get") @total @span(kp, kl, vp, vc) fn tfh_pg_get(t: u64, kp: u64, kl: u64, vp: u64, vc: u64) -> u64 {
     return TF_NONE;
 }
 
-@import("tf", "pg_put") @total @span(kp, kl, vp, vl) fn pg_put(t: u64, kp: u64, kl: u64, vp: u64, vl: u64) -> u64 {
+@import("tf", "pg_put") @total @span(kp, kl, vp, vl) fn tfh_pg_put(t: u64, kp: u64, kl: u64, vp: u64, vl: u64) -> u64 {
     return 0;
 }
 
-@import("tf", "pg_del") @total @span(kp, kl) fn pg_del(t: u64, kp: u64, kl: u64) -> u64 {
+@import("tf", "pg_del") @total @span(kp, kl) fn tfh_pg_del(t: u64, kp: u64, kl: u64) -> u64 {
     return 0;
 }
 
-@import("tf", "pg_sync") @total fn pg_sync() -> u64 {
+@import("tf", "pg_sync") @total fn tfh_pg_sync() -> u64 {
     return 0;
 }
 

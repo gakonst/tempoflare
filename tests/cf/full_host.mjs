@@ -220,11 +220,23 @@ let blocks = [];
 if (opt('--blocks')) { let b = fs.readFileSync(opt('--blocks')); if (opt('--blocks').endsWith('.gz')) b = zlib.gunzipSync(b); blocks = rlpBlocks(b); }
 if (opt('--lines')) { let b = fs.readFileSync(opt('--lines')); if (opt('--lines').endsWith('.gz')) b = zlib.gunzipSync(b); blocks = b.toString().split('\n\n').map((s) => s.split('\n').filter(Boolean)).filter((a) => a.length); }
 const nmax = Number(opt('--max', blocks.length));
+// --defer K: blocks fed as "#linesd" (the core commits only when its
+// write-back table asks), every K-th as "#lines" (a commit); after a
+// restart the feed goes back to the core's committed head + 1, as an
+// ingest does (blocks not committed are executed again).
+const defer = Number(opt('--defer', 0));
+const headOf = () => { const s = step(EV_RPC, Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tf_state","params":[]}')); return JSON.parse(s.reply).result; };
+const base = blocks.length && defer ? headOf().block : 0;
+let replays = 0;
 const bns = [];
 let ok = 0, bad = 0, fin = {}, first = null, lastLine = null;
 const puts0 = m.puts, gets0 = m.gets;
-for (const blk of blocks.slice(0, nmax)) {
-  const s = step(EV_RPC, Buffer.from('#lines\n' + blk.join('\n') + '\n', 'latin1'));
+for (let bi = 0, fuel = 0; bi < Math.min(nmax, blocks.length) && fuel < 1e6; fuel++) {
+  const blk = blocks[bi];
+  if (defer && x === null) { const h = headOf().head; if (h - base < bi + 1) { replays += bi - (h - base); bi = h - base; continue; } }
+  const tag = defer && (bi + 1) % defer !== 0 ? '#linesd\n' : '#lines\n';
+  const s = step(EV_RPC, Buffer.from(tag + blk.join('\n') + '\n', 'latin1'));
+  bi++;
   if (!s.ok) { console.error('block step rolled back: ' + s.err + ' ' + m.logs.slice(-3).join(' | ')); bad++; break; }
   bns.push(s.ns);
   const bl = (s.reply || '').split('\n').filter((l) => l.startsWith('blk '));
@@ -240,7 +252,7 @@ for (const blk of blocks.slice(0, nmax)) {
 }
 if (blocks.length) {
   const cpu = bns.reduce((a, b) => a + b, 0);
-  res.blocks = { fed: bns.length, ok, bad, fin, first, last: lastLine, cpu_ms_per_block_median: +(q(bns, 0.5) / 1e6).toFixed(2), cpu_ms_per_block_p99: +(q(bns, 0.99) / 1e6).toFixed(2), cpu_ms_total: +(cpu / 1e6).toFixed(1), rows_written_per_block: +((m.puts - puts0) / Math.max(1, bns.length)).toFixed(1), rows_read_per_block: +((m.gets - gets0) / Math.max(1, bns.length)).toFixed(1) };
+  res.blocks = { fed: bns.length, replayed: replays, ok, bad, fin, first, last: lastLine, cpu_ms_per_block_median: +(q(bns, 0.5) / 1e6).toFixed(2), cpu_ms_per_block_p99: +(q(bns, 0.99) / 1e6).toFixed(2), cpu_ms_total: +(cpu / 1e6).toFixed(1), rows_written_per_block: +((m.puts - puts0) / Math.max(1, bns.length)).toFixed(1), rows_read_per_block: +((m.gets - gets0) / Math.max(1, bns.length)).toFixed(1) };
   console.error('blocks: ' + JSON.stringify(res.blocks));
 }
 // ---- --live S: the host's alarm loop against the upstream for S seconds ----
@@ -304,6 +316,6 @@ if (dbPath !== ':memory:') res.db_file_bytes = fs.statSync(dbPath).size;
 res.host = { steps: m.steps, rollbacks: m.rollbacks, boots: m.boots };
 if (opt('--json')) fs.writeFileSync(opt('--json'), JSON.stringify(res, null, 1));
 console.log(JSON.stringify(res));
-const pass = (!snapPath || res.snapshot.phase === 2) && bad === 0 && ok === Math.min(nmax, blocks.length) && (!res.live || res.live.rollbacks === 0);
+const pass = (!snapPath || res.snapshot.phase === 2) && bad === 0 && ok === Math.min(nmax, blocks.length) + replays && (!res.live || res.live.rollbacks === 0);
 console.log('full_host: ' + (pass ? 'ok' : 'FAILED') + (blocks.length ? ', blocks ' + ok + ' ok ' + bad + ' bad' : ''));
 process.exit(pass ? 0 : 1);

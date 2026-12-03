@@ -3,7 +3,8 @@
 # mainnet state, no witnesses: tempolang's follower (drivers/node_follow.tl,
 # scripts/node-follow/build.sh) over the cf store in the Durable Object's
 # SQLite (STATE_FILES: src-tl/cf/store.tl and cf/state_cf.tl, the device the
-# host's pg_* imports through cf/dev_wasm.tl), the snapshot pushed in as
+# host's pg_* imports through cf/dev_wasm.tl and the write-back layer
+# cf/pg_defer.tl, which lets the ingest commit every few blocks), the snapshot pushed in as
 # admin events (SNAP_FILES: cf/snap_import.tl, cf/snap_wasm.tl; cf/full.tl),
 # behind the host ABI's step machine (cf/step_full.tl, cf/full_wasm.tl).
 # Blocks come from the ingest, CF_INGEST (default src-tl/cf/ingest_none.tl:
@@ -12,11 +13,12 @@
 # (default src-tl/cf/rpc_none.tl). No witness, proof, trace or planner
 # files are linked. Default OUT: target/cf/full.wasm.
 #
-# Memory: CF_MEM_MIB (default 116) is the declared memory, CF_ARENA_MIB
+# Memory: CF_MEM_MIB (default 120) is the declared memory, CF_ARENA_MIB
 # (default 28) its arena; CF_STORE_CFG (default src-tl/cf/store_cfg_wasm.tl)
 # sizes the store's caches. Measured over a mainnet snapshot and its next
 # blocks (tests/cf/full_host.mjs): the heap ends at 83.1 MiB and the arena
-# uses 23.9 MiB, so 116 / 28 leaves 4.9 MiB of heap and 4.1 MiB of arena.
+# uses 23.9 MiB, and cf/pg_defer.tl's write-back table takes 3.8 MiB more,
+# so 120 / 28 leaves about 5 MiB of heap and 4.1 MiB of arena.
 # TL0C picks the compiler (default seed/tlc).
 set -eu
 R=$(cd "$(dirname "$0")/.." && pwd)
@@ -37,9 +39,9 @@ elif grep -q '^var na_full_state' $S/exec/node_adapter.tl 2>/dev/null; then
 else
   echo 'fn sf_exec_full() -> u64 { return 0; }' > "$W/sf_exec.tl"
 fi
-export CF_MEM_MIB=${CF_MEM_MIB:-116}
+export CF_MEM_MIB=${CF_MEM_MIB:-120}
 export CF_ARENA_MIB=${CF_ARENA_MIB:-28}
-STATE_FILES="${CF_STORE_CFG:-$S/cf/store_cfg_wasm.tl} $S/cf/dev_wasm.tl $S/cf/store.tl $S/cf/state_cf.tl $W/sf_exec.tl" \
+STATE_FILES="${CF_STORE_CFG:-$S/cf/store_cfg_wasm.tl} $S/cf/dev_wasm.tl $S/cf/pg_defer.tl $S/cf/store.tl $S/cf/state_cf.tl $W/sf_exec.tl" \
 SNAP_FILES="$S/cf/snap_import.tl $S/cf/snap_wasm.tl $S/store/trie_async_stub.tl" \
 RPC_STATE_FILES="$S/node/rpc_state_full.tl $S/node/rpc_proof_disk3.tl" \
   CF_AFTER="$S/cf/norpc.tl $S/cf/abi.tl $S/cf/json.tl $S/cf/follow.tl $S/cf/full.tl ${CF_INGEST:-$S/cf/ingest_none.tl} ${CF_RPC:-$S/cf/rpc_none.tl} $S/cf/step_full.tl $S/cf/full_wasm.tl" \

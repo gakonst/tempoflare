@@ -52,6 +52,13 @@ fn cfx_fol_init() -> u64 {
     return 0;
 }
 
+// 1 when the ingest must flush (cfp_save, then pg_sync) before it runs
+// another block: the write-back table is half full, or this step already
+// wrote to the host (cf/pg_defer.tl).
+@total fn cfp_flush_due() -> u64 {
+    return ov_due();
+}
+
 @total fn cfx_ready() -> u64 {
     return cfx_phase == CFX_P_READY;
 }
@@ -219,6 +226,7 @@ fn cfx_reply() -> u64 {
     }
     cfx_last_err = 0;
     cs_diff_on = 0;
+    ov_off = 1;                        // the import's rows go straight to the host
     if cfi_state >= 1 && cs_inblk == 0 {
         cs_begin(cfi_num);
     }
@@ -247,6 +255,7 @@ fn cfx_reply() -> u64 {
     }
     cfx_save();
     pg_sync();
+    ov_off = 0;
     return cfx_reply();
 }
 

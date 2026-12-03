@@ -565,8 +565,7 @@ timings are noisy; (est.) marks arithmetic.
   applied with every root the diff's, the synthetic ones in 8.28 s (83 ms a
   block).
 
-Not done: the wasm build of the store (it calls only the pg_* imports and
-keccak, so it should link over the host's world unchanged), a batched
+Not done: (the wasm build of the store is the full-state core below) a batched
 pg_get (the block's keys are known only as it executes; 4,655 gets a
 synthetic block, 0 on early mainnet), mainnet's big TLSNAP02, and trie rows
 written per block (10,013 for 4,040 txs) cut further.
@@ -698,3 +697,156 @@ prestate trace is still fetched for execution's values and code (a code
 table and reads from the trie would drop it); not run in workerd or on
 Cloudflare.
 
+## The full-state core (full branch)
+
+`scripts/cf-full-core.sh` (`target/cf/full.wasm`) is the Chain DO
+core with the whole mainnet state and no witnesses: tempolang's follower
+(drivers/node_follow.tl) over the cf store (`STATE_FILES`:
+`src-tl/cf/store_cfg_wasm.tl`, `dev_wasm.tl`, `store.tl`,
+`state_cf.tl`, the device the host's `pg_*` imports behind the
+write-back layer `pg_defer.tl`), so every block
+executes against the DO's own SQLite rows and its state root, receipts
+root, bloom, gas and certificate are checked against the header. No
+eth_getProof, no traces, no debug_* and no planner dry runs: plan.tl,
+witness.tl and state_store.tl are not linked (a dry run would write into
+the real store).
+
+| file | what |
+|---|---|
+| `src-tl/cf/full.tl` | the snapshot import as events (`cfx_`), the follower's parent across reboots (`cfp_save`, `cfp_restore`), `tf_state` |
+| `src-tl/cf/step_full.tl`, `full_wasm.tl` | `tf_init` (store opened, records read, then the ingest's `ig_init`) and `tf_step`'s dispatch |
+| `src-tl/cf/snap_wasm.tl` | the follower's snapshot hooks without files; `cfs_header` takes a checked header into the follower |
+| `src-tl/cf/pg_defer.tl` | the write-back layer over the host's pages: commit every few blocks, each key written once |
+| `src-tl/cf/dev_wasm.tl` | what is left of pg_sim.tl's world on wasm (no device file, stats or diff file) |
+| `src-tl/cf/store_cfg_wasm.tl` | the store's caches at about half of store_cfg.tl (31 MiB) |
+| `CF_INGEST` (default `src-tl/cf/ingest_none.tl`) | the block ingest: `ig_init(start, boot)`, `ig_cfg(n)`, `ig_tick(now)`, `ig_fetched(len, now)`, `ig_rpc(len) -> 0/1` |
+| `CF_RPC` (default `src-tl/cf/rpc_none.tl`) | `rpc_full(len)`: methods nobody else answered |
+
+- **Snapshot bootstrap, no R2.** `POST /_tf/snap?chain=X&off=N`
+  (host/worker.js, admin) carries bytes of a TLSNAP02 snapshot; each
+  4 MiB of it is one `#snap` event (`"#snap"`, u64 offset, bytes), one
+  step and one transaction: the bytes go through cf/snap_import.tl into the
+  store's write path, the open import block commits (a partial root), the
+  parser's state (and a record cut by the event's end) is written to table
+  6, and the step's one `pg_sync` commits it all. The answer is
+  `{next, phase, block, accounts, slots, codes, err, steps, import_us,
+  chunks}`: an offset already in is skipped, one past `next` refused,
+  so `scripts/snap-upload.sh URL SNAPSHOT CHAIN` just sends from `next`
+  until phase 2 (the last chunk committed and the header's root matched;
+  the header is then the follower's parent and its finalization state) or
+  3 (refused: magic, trailer, code hash or root). Without the diff log
+  (no `BLOBS`) the host no longer keeps a copy of each write in JS.
+- **Blocks.** The ingest feeds the follower vector lines through
+  follow.tl's line feed: `K <extra>` once per boot, then per block
+  `B`, `Z <certificate>` and `R <block RLP>`, after `cfp_restore`
+  for the first block of a boot; each block commits into the store
+  (`cs_commit` with `cs_nosync`: rows written, no sync); then the
+  ingest's own record (table 8), `cfp_save()` and one `pg_sync` at each
+  commit (every few blocks, or when `cfp_flush_due()`); steps in between
+  write nothing to the host. Store commits are final (only the open block can be aborted), so
+  the ingest executes only blocks with a finalization certificate.
+- **State reads** (for the RPC, between blocks): `cs_account(addr20,
+  nonce_out, bal32, codehash32)`, `cs_sload(addr20, slot32, out32)`,
+  `cs_code(codehash32)` (a pointer, length `cs_code_len`),
+  `cs_exists`, `cs_has_storage`, `cs_cc`, `cs_head_num`,
+  `cs_head_root`.
+- **Memory.** 120 MiB declared, 28 MiB of it the arena (static globals
+  about 76 MiB, of which the store's 31 and the write-back table's 3.8;
+  measured below).
+
+    sh scripts/cf-full-core.sh                                  # target/cf/full.wasm
+    sh tests/cf/full_replay.sh                                  # offline gate (cf_full)
+    sh scripts/snap-upload.sh URL snap.bin CHAIN                # a snapshot into a deployed core
+    node tests/cf/full_host.mjs target/cf/full.wasm --db s.sqlite --snap snap.bin \
+        --lines blocks.txt                                      # a snapshot, then blocks (tests/cf/fetch_blocks.mjs)
+
+### What is real (full branch)
+
+Every number names the command that produced it, on the shared 5-core
+box with other lanes' jobs running (load 2 to 7), so timings are noisy.
+None of this has run on Cloudflare yet; "workerd" is wrangler 4.169.1's
+local runtime (DO SQLite as a local file).
+
+- **A fresh snapshot.** `tempo-snap.sh tempo-bin node_snapconv
+  snap-fresh.bin` (tempo 1.19.0): mainnet block 51,970,605 (manifest
+  tempo-4217-51970600), 365,139 accounts, 11,909,768 slots, 9,283 codes,
+  872,290,504 bytes, `root_ok=ok`; the download took 22 min 45 s to 81%,
+  then the box restarted and `tempo download` resumed the rest in 5 min
+  44 s (it skips finished archives); the conversion 106 s. Tempo now keeps
+  its last five snapshots about 10 minutes apart.
+- **Snapshot import, x86** (the STATE_FILES=cf follower, pg_sim file
+  device): the TLSNAP02 of block 49,882,120 (354,784 accounts, 10,531,181
+  slots, 9,049 codes, 780,883,864 B) in 30.3 to 33.8 s, 322 commits,
+  `snapshot_root=ok`, peak RSS 329 MiB. Rows left (the device log
+  scanned): accounts 354,784 (65.3 MB key + value), slots 10,531,181
+  (876.6 MB), codes 9,048 (55.7 MB), trie rows 3,826,902 (1,132.3 MB):
+  14.72 M rows, 2.13 GB; loaded into SQLite with host/worker.js's `pg`
+  table, a 2,537,172,992-byte file (172 B a row).
+- **Snapshot import, wasm** (`node tests/cf/full_host.mjs target/cf/full.wasm
+  --db F --snap S`, node:sqlite, a transaction per step): the same
+  snapshot in 187 4 MiB steps, 96.7 s of CPU in tf_step (129.9 ms a MiB,
+  SQLite writes included), median step 514 ms, the longest 3,993 ms,
+  14,960,628 rows written, root ok. The fresh one (load about 6): 208
+  steps, 232.8 s of CPU (279.8 ms a MiB), median step 1,035 ms, the
+  longest 2,298 ms, 16,522,728 rows written, root ok.
+- **Snapshot import, workerd** (`TF_NO_R2=1 TF_CORE=target/cf/full.wasm
+  PAGES=1856 scripts/cf-dev.sh`, then `scripts/snap-upload.sh
+  http://127.0.0.1:8795 snap-49882120.bin`): 187 steps, 343.1 s of core
+  time (1.8 s a 4 MiB step, the host's SQLite included), root ok, a DO
+  SQLite file of 2,524,491,776 B. The box restarted halfway (workerd
+  killed): the DO came back at its last committed step, next =
+  360,709,026, and the same command finished the import from there.
+- **Blocks after a snapshot, every check on.** x86: blocks
+  49,882,121..160 after the 49,882,120 snapshot (Z and R lines,
+  `tests/cf/fetch_blocks.mjs`), 40 of 40 all ok, fin=ok, 2,701 us a block;
+  per block 16.0 pg_get, 28.4 pg_put (11.7 KB), of them 21.9 trie rows
+  (12.1 KB) and 3.3 slots. wasm: the same 40 blocks, all ok, fin=ok,
+  22.65 ms of CPU a block at the median, 68.6 ms at p99, 30.9 rows written
+  and 18.6 read a block.
+- **Live, no witnesses.** The fresh snapshot imported into a SQLite file,
+  then the core built with the block-only ingest
+  (`CF_INGEST='src-tl/cf/badring.tl src-tl/cf/ingest.tl'`:
+  eth_getBlockByNumber with full transactions and
+  consensus_getFinalization only) under `full_host.mjs --live` against
+  https://rpc.tempo.xyz: the snapshot of 51,970,605 imported, then 2,400 s of following
+  from 51,970,606: 11,175 blocks to 51,981,780, every one ok (state root,
+  receipts root, bloom, gas, header, body, senders) with its certificate
+  verified (fin_ok 11,175), 0 bad, 0 rollbacks, 0 fetch errors, 33,027
+  upstream calls (74 MB). It closed the snapshot's gap (the head was
+  51,977,425 at 03:51 UTC, 6,820 blocks past it) at about 16 blocks a
+  second net and was at the head from 03:57 UTC on: the last 34 one-minute
+  samples all lag 0 blocks behind rpc.tempo.xyz's head, 660 to 983 ms
+  behind each block's timestamp. Step CPU p99 233.7 ms, the longest
+  857 ms; SQLite at the end 16.5 M rows, a 3,732,893,696-byte file
+  (911,351 pages, none free).
+- **Committing every few blocks** (`cf/pg_defer.tl`: puts and deletes
+  buffered in wasm memory, the last value per key, written once at the
+  ingest's commit; `cfp_flush_due()` when half full): 400 current blocks
+  (51,981,781..51,982,180) over that database (`full_host.mjs --lines
+  --defer K`), all ok: a commit every block 45.1 rows written a block and
+  25.2 ms of CPU (median), every 8 blocks 26.7 rows, every 64 blocks 14.3
+  rows and 22.2 ms; 12.5 rows read a block. A reboot re-executes the
+  blocks since the last commit (the gate restarts every 37 steps).
+- **Memory** (`#mem`). After the 49.88M run the heap ended at
+  87,175,168 B (83.1 MiB) and the arena used 23.9 MiB; after the live run
+  (a 116 MiB build, before the write-back table) 89,403,392 B (85.3 MiB)
+  and 24.5 MiB. The write-back table adds 3.8 MiB of heap, so the 120 MiB
+  default (28 MiB arena) leaves about 3 MiB of heap and 3.5 MiB of arena.
+- **Gate.** `sh tests/cf/full_replay.sh` (cf_full in scripts/test.sh): the
+  3840 vector snapshot and blocks 3841..4260, all ok; again with 997-byte
+  events sent twice and a fresh instance every 3 steps (140 reboots); a
+  commit every 16 blocks with a restart every 37 steps; and a flipped slot
+  byte refused.
+
+Limits, measured against Cloudflare's: a DO holds 10 GB and mainnet's
+state is 2.5 to 3.7 GB of SQLite; an import step is one 4 MiB event, 0.5 to 4 s of
+CPU, far under a request's 30 s; 120 MiB of wasm leaves about 8 MB of the
+isolate's 128 MB for JavaScript, so a snap-upload request carries one
+4 MiB event. Rows written cost: the import about 16.5 M rows once (about
+$16.5 at $1 a million); following, 45.1 rows a block committing every
+block and 14.3 every 64 (est. 7.2 M and 2.3 M a day at 160,000 blocks a
+day: about $7 and $2.3 a day past the included 50 M a month).
+
+Not yet: a deploy (the lead deploys); a block that writes more than 8,192
+accounts or 32,768 slots halts (the wasm store's pinned limits); the parallel snapshot import (one DO, one step
+at a time: about 4 to 6 minutes of CPU for 870 MB).

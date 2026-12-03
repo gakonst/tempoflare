@@ -9,7 +9,8 @@
 # bytes carried in the pages), every event sent twice, and a fresh
 # instance every 3 steps (an eviction: the store, the import and the
 # follower's parent come back from the pages alone). And a canary: one
-# byte of a slot value flipped, which the header's root check refuses.
+# byte of a slot value flipped, which the header's root check refuses; and
+# deferred commits (cf/pg_defer.tl) across restarts.
 set -eu
 core=${1:-target/cf/full.wasm}
 d=$(dirname "$0")
@@ -24,6 +25,13 @@ r=$(node "$d/full_host.mjs" "$core" $a --chunk 997 --dup --restart-every 3 | tai
 echo "$r" | tail -n 1 | grep -q '^full_host: ok, blocks 420 ok 0 bad' || { echo "full_replay: FAIL: $r" >&2; exit 1; }
 echo "$r" | head -n 1 | grep -q '"phase":2' || { echo "full_replay: FAIL: not ready" >&2; exit 1; }
 echo "full_replay: 997-byte events twice, a restart every 3 steps: snapshot root ok, 420 blocks ok"
+# deferred commits: a commit every 16 blocks (or when the write-back table
+# asks), a fresh instance every 37 steps, the feed back at the committed
+# head + 1 after each (the blocks not committed run again)
+# shellcheck disable=SC2086
+r=$(node "$d/full_host.mjs" "$core" $a --defer 16 --restart-every 37 | tail -n 1)
+echo "$r" | grep -q '^full_host: ok' || { echo "full_replay: FAIL (deferred): $r" >&2; exit 1; }
+echo "full_replay: a commit every 16 blocks, a restart every 37 steps: every block ok, the lost ones run again"
 # a slot value's last byte (the 3840 snapshot's first account's first slot ends at 1096 + 144 + 64)
 if node "$d/full_host.mjs" "$core" --snap "$V/mainnet_3840.snap.gz" --flip 1303 > /dev/null 2> "${TMPDIR:-/tmp}/full_flip.$$"; then
   echo "full_replay: FAIL: a flipped snapshot byte was not refused" >&2; exit 1
