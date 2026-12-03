@@ -63,6 +63,7 @@ const TF_ALARM_FETCHES = 1000; // FETCHes one alarm may start (each is a subrequ
 const TF_ALARM_TICKS = 10000; // TICKs one alarm runs at most
 const TF_DRAIN_MS = TF_FETCH_TIMEOUT_MS + 5000; // an alarm waits this long for its last fetches
 const TF_LOOP_MAX = 1000000; // /_tf/loop steps
+const TF_SNAP_EVENT = 4194304 - 13; // /_tf/snap: snapshot bytes per "#snap" event (one step each)
 
 // events and actions
 const EV_TICK = 1, EV_FETCHED = 2, EV_BLOB = 3, EV_RPC = 4;
@@ -388,6 +389,9 @@ class Core {
     this.st.wrote = true;
   }
   record(op, t, k, v) {
+    // without the diff log nothing reads the step's writes again: keep
+    // only the count (a snapshot import step writes about 100,000 rows)
+    if (!this.difflog) { this.st.diff.length++; return; }
     const kb = new Uint8Array(k);
     this.st.diff.push({ op, t, k: kb, v });
     this.st.dlen += 13 + kb.length + (v ? v.length : 0);
@@ -882,6 +886,7 @@ export class Chain extends DurableObject {
       return { n, c, status, statuses, h429, wall_ms: wall, bytes, ms_median: s[Math.floor(n / 2)], ms_min: s[0], ms_max: s[n - 1], colo };
     }
     if (path === '/_tf/snapshot') return this.snapshot();
+    if (path === '/_tf/snap') return this.snapIn(Number(q.off), body);
     if (path === '/_tf/sqlbench') {
       // raw DO SQLite, no wasm: n 32-byte upserts in one transactionSync
       // (one), each in its own (each), or autocommitted (auto)
@@ -895,6 +900,38 @@ export class Chain extends DurableObject {
       return { n, mode: q.mode };
     }
     return { error: 'no admin route ' + path };
+  }
+
+  // POST /_tf/snap?off=N: bytes [N, N + body) of a TLSNAP02 snapshot into
+  // the full-state core (src-tl/cf/full.tl), each TF_SNAP_EVENT of them a
+  // "#snap" event (u64 offset, bytes) in its own step and transaction.
+  // The core answers {next, phase, ...}: next is the offset it wants
+  // (an offset already in is skipped, one past it refused), phase 2 once
+  // the last chunk checked the header's state root, 3 when the snapshot
+  // was refused. A client sends chunks at next until phase is 2.
+  snapIn(off, body) {
+    assert(Number.isSafeInteger(off) && off >= 0, 'off');
+    const b = body instanceof Uint8Array ? body : new Uint8Array(body || 0);
+    let last = null;
+    const t0 = Date.now();
+    let steps = 0;
+    for (let o = 0; o < b.length || steps === 0; ) {
+      const n = Math.min(TF_SNAP_EVENT, b.length - o);
+      const ev = new Uint8Array(13 + n);
+      ev.set(enc.encode('#snap'), 0);
+      u64le(ev, 5, BigInt(off + o));
+      ev.set(b.subarray(o, o + n), 13);
+      const res = this.core.step(EV_RPC, ev);
+      steps++;
+      const reply = this.run(res);
+      if (reply === null) return { error: res.ok ? 'no reply' : res.err, at: off + o, steps };
+      last = JSON.parse(dec.decode(reply));
+      if (last.phase === 2 || last.phase === 3 || n === 0) break;
+      // the core wants another offset (a resend, or a gap): stop, the client resends from next
+      if (last.next !== off + o + n) break;
+      o += n;
+    }
+    return { ...last, steps, ms: Date.now() - t0 };
   }
 
   // A snapshot at the last committed seq: every page, read synchronously
@@ -1138,7 +1175,8 @@ export default {
     }
     if (url.pathname.startsWith('/_tf/')) {
       if (!admin(env, req)) return new Response('not found', { status: 404 });
-      const body = req.method === 'POST' ? await req.text() : '';
+      // /_tf/snap carries snapshot bytes: binary, not text
+      const body = req.method !== 'POST' ? '' : url.pathname === '/_tf/snap' ? new Uint8Array(await req.arrayBuffer()) : await req.text();
       let out;
       if (url.pathname.startsWith('/_tf/replica/')) {
         out = await env.REPLICA.get(env.REPLICA.idFromName(url.searchParams.get('name') || 'replica-local')).admin(url.pathname);

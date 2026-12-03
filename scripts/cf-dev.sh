@@ -9,6 +9,7 @@
 #   TOY_MEMORY=import scripts/cf-dev.sh   the toy imports tf.memory (host-owned)
 #   TF_CORE=path/to/core.wasm scripts/cf-dev.sh  a tl0c-built core
 #   TF_CONFIG='up=http://127.0.0.1:9000' ...     tf_init's config
+#   TF_NO_R2=1 ...                    no R2 binding (a deploy without TF_R2)
 #   TF_STATE=dir ...                  where workerd persists DO SQLite and R2
 #                                     (default target/cf/state; reused, so a
 #                                     restart keeps state)
@@ -22,6 +23,10 @@ app=${TF_APP:-$root/target/cf/app}
 state=${TF_STATE:-$root/target/cf/state}
 mkdir -p "$app" "$state"
 cp host/worker.js host/wrangler.toml "$app/"
+# TF_NO_R2=1: no BLOBS binding, as a deploy without TF_R2 (no diff log)
+if [ "${TF_NO_R2:-0}" = 1 ]; then
+    awk '/^\[\[r2_buckets\]\]/ { skip = 3 } skip > 0 { skip--; next } { print }' host/wrangler.toml > "$app/wrangler.toml"
+fi
 if [ -n "${TF_CORE:-}" ]; then
     cp "$TF_CORE" "$app/core.wasm"
 else

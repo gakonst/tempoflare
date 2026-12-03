@@ -9,6 +9,7 @@
 //
 //   node tests/cf/full_host.mjs CORE.wasm [--db FILE] [--snap FILE[.gz]] [--chunk BYTES]
 //       [--blocks FILE.rlp[.gz] | --lines FILE] [--restart-every N] [--dup] [--flip OFFSET] [--json FILE]
+//       [--keep] [--live SECONDS [--every S] --cfg 'rpc=URL\npoll_ms=250\nrole=chain\n']
 //
 // --blocks: RLP blocks back to back (tempolang's mainnet_*.rlp vectors),
 // each fed as "R <hex>"; --lines: vector lines (Z / R ...), a blank line
@@ -102,7 +103,7 @@ function boot() {
   new Uint8Array(memory.buffer).fill(0);
   const inst = new WebAssembly.Instance(mod, imports);
   x = inst.exports; u8 = new Uint8Array(memory.buffer);
-  const cfg = Buffer.from(opt('--cfg', 'start=0\nrole=chain\n'));
+  const cfg = Buffer.from(opt('--cfg', 'start=0\nrole=chain\n').replace(/\\n/g, '\n'));
   const ia = Number(x.tf_in());
   u8.set(cfg, ia);
   initing = true;
@@ -133,6 +134,28 @@ function step(kind, buf) {
   let reply = null;
   for (let i = 0; i < n;) { const k = out.readUInt32LE(i), l = out.readUInt32LE(i + 4); if (k === A_REPLY) reply = out.subarray(i + 8, i + 8 + l).toString('latin1'); i += 8 + l; }
   return { ok: true, reply, ns };
+}
+
+// step() with the decoded actions (FETCH, ALARM) as well, for --live.
+function stepActs(kind, buf) {
+  if (!x) boot();
+  u8.set(buf, Number(x.tf_in()));
+  st = { wrote: false, synced: false };
+  db.exec('BEGIN');
+  const t0 = process.hrtime.bigint();
+  let n, err = null;
+  try { n = Number(x.tf_step(BigInt(kind), BigInt(buf.length))); if (st.wrote && !st.synced) err = 'wrote without pg_sync'; }
+  catch (e) { err = String(e.message || e); }
+  const ns = Number(process.hrtime.bigint() - t0);
+  m.steps++;
+  if (err) { db.exec('ROLLBACK'); st = null; x = null; m.rollbacks++; return { ok: false, err, ns }; }
+  db.exec('COMMIT');
+  st = null;
+  const o = Number(x.tf_out());
+  const out = Buffer.from(u8.subarray(o, o + n));
+  const acts = [];
+  for (let i = 0; i < n;) { const k = out.readUInt32LE(i), l = out.readUInt32LE(i + 4); acts.push({ kind: k, bytes: out.subarray(i + 8, i + 8 + l) }); i += 8 + l; }
+  return { ok: true, acts, ns };
 }
 
 const q = (a, p) => { const s = [...a].sort((u, v) => u - v); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : null; };
@@ -220,6 +243,57 @@ if (blocks.length) {
   res.blocks = { fed: bns.length, ok, bad, fin, first, last: lastLine, cpu_ms_per_block_median: +(q(bns, 0.5) / 1e6).toFixed(2), cpu_ms_per_block_p99: +(q(bns, 0.99) / 1e6).toFixed(2), cpu_ms_total: +(cpu / 1e6).toFixed(1), rows_written_per_block: +((m.puts - puts0) / Math.max(1, bns.length)).toFixed(1), rows_read_per_block: +((m.gets - gets0) / Math.max(1, bns.length)).toFixed(1) };
   console.error('blocks: ' + JSON.stringify(res.blocks));
 }
+// ---- --live S: the host's alarm loop against the upstream for S seconds ----
+// TICK at each ALARM the core asked for, its FETCHes performed for real
+// (at most 16 in flight), each answer a FETCHED step; per-step CPU and
+// tf_status (the ingest's) every --every seconds and at the end.
+if (opt('--live')) {
+  const until = Date.now() + 1000 * Number(opt('--live'));
+  const every = 1000 * Number(opt('--every', 60));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let nextTick = Date.now(), inflight = 0;
+  const ready = [];
+  const live = { ticks: 0, fetched: 0, fetch_err: 0, bytes_down: 0, calls: 0, step_ns: [], rollbacks0: m.rollbacks };
+  const act = (r) => {
+    if (!r.ok) { console.error('live step rolled back: ' + r.err + ' | ' + m.logs.slice(-3).join(' | ')); return; }
+    live.step_ns.push(r.ns);
+    for (const a of r.acts || []) {
+      if (a.kind === 5) { nextTick = Number(a.bytes.readBigUInt64LE(0) / 1000000n); }
+      else if (a.kind === 1) {
+        const z = a.bytes.indexOf(0);
+        const url = a.bytes.subarray(0, z), body = a.bytes.subarray(z + 1);
+        if (inflight >= 16) continue;
+        inflight++;
+        const u = url.toString('latin1');
+        live.calls += (body.toString('latin1').match(/"method"/g) || []).length || 1;
+        fetch(u.split('#')[0], body.length ? { method: 'POST', headers: { 'content-type': 'application/json' }, body } : {}).then(async (res) => {
+          const b = Buffer.from(await res.arrayBuffer());
+          return [res.status, b];
+        }, () => [0, Buffer.alloc(0)]).then(([status, b]) => {
+          inflight--;
+          if (b.length + 8 + url.length > TF_IN_CAP) { status = 1; b = Buffer.alloc(0); }
+          if (status !== 200) live.fetch_err++;
+          live.bytes_down += b.length;
+          const ev = Buffer.alloc(8 + url.length + b.length);
+          ev.writeUInt32LE(status, 0); ev.writeUInt32LE(url.length, 4); url.copy(ev, 8); b.copy(ev, 8 + url.length);
+          ready.push(ev);
+        });
+      }
+    }
+  };
+  const status = () => { const s = step(EV_RPC, Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tf_status","params":[]}')); try { return JSON.parse(s.reply).result; } catch { return s.reply; } };
+  let lastReport = Date.now();
+  for (let fuel = 0; Date.now() < until && fuel < 1e8; fuel++) {
+    while (ready.length) { live.fetched++; act(stepActs(2, ready.shift())); }
+    if (Date.now() >= nextTick) { live.ticks++; const ev = Buffer.alloc(8); ev.writeBigUInt64LE(BigInt(Date.now()) * 1000000n); nextTick = Date.now() + 2000; act(stepActs(EV_TICK, ev)); }
+    if (Date.now() - lastReport >= every) { lastReport = Date.now(); console.error('live ' + new Date().toISOString() + ' ' + JSON.stringify(status())); }
+    await sleep(ready.length ? 0 : 5);
+  }
+  const ns = live.step_ns;
+  res.live = { seconds: Number(opt('--live')), ticks: live.ticks, fetched: live.fetched, fetch_err: live.fetch_err, calls: live.calls, bytes_down: live.bytes_down, rollbacks: m.rollbacks - live.rollbacks0, step_cpu_ms_median: +(q(ns, 0.5) / 1e6).toFixed(2), step_cpu_ms_p99: +(q(ns, 0.99) / 1e6).toFixed(2), step_cpu_ms_max: +(Math.max(0, ...ns) / 1e6).toFixed(1), cpu_s: +(ns.reduce((a, b) => a + b, 0) / 1e9).toFixed(2), status: status() };
+  console.error('live: ' + JSON.stringify(res.live));
+}
+
 const mem = step(EV_RPC, Buffer.from('#mem'));
 if (mem.ok && mem.reply) { const [h, a] = mem.reply.split(' ').map(Number); res.mem = { heap_next: h, arena_next: a, declared: min * 65536 }; }
 const stt = step(EV_RPC, Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tf_state","params":[]}'));
@@ -230,6 +304,6 @@ if (dbPath !== ':memory:') res.db_file_bytes = fs.statSync(dbPath).size;
 res.host = { steps: m.steps, rollbacks: m.rollbacks, boots: m.boots };
 if (opt('--json')) fs.writeFileSync(opt('--json'), JSON.stringify(res, null, 1));
 console.log(JSON.stringify(res));
-const pass = (!snapPath || res.snapshot.phase === 2) && bad === 0 && ok === Math.min(nmax, blocks.length);
+const pass = (!snapPath || res.snapshot.phase === 2) && bad === 0 && ok === Math.min(nmax, blocks.length) && (!res.live || res.live.rollbacks === 0);
 console.log('full_host: ' + (pass ? 'ok' : 'FAILED') + (blocks.length ? ', blocks ' + ok + ' ok ' + bad + ' bad' : ''));
 process.exit(pass ? 0 : 1);

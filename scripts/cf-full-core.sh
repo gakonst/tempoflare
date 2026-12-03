@@ -42,6 +42,6 @@ export CF_ARENA_MIB=${CF_ARENA_MIB:-28}
 STATE_FILES="${CF_STORE_CFG:-$S/cf/store_cfg_wasm.tl} $S/cf/dev_wasm.tl $S/cf/store.tl $S/cf/state_cf.tl $W/sf_exec.tl" \
 SNAP_FILES="$S/cf/snap_import.tl $S/cf/snap_wasm.tl $S/store/trie_async_stub.tl" \
 RPC_STATE_FILES="$S/node/rpc_state_full.tl $S/node/rpc_proof_disk3.tl" \
-  CF_AFTER="$S/cf/norpc.tl $S/cf/abi.tl $S/cf/json.tl $S/cf/follow.tl ${CF_INGEST:-$S/cf/ingest_none.tl} $S/cf/full.tl ${CF_RPC:-$S/cf/rpc_none.tl} $S/cf/step_full.tl $S/cf/full_wasm.tl" \
+  CF_AFTER="$S/cf/norpc.tl $S/cf/abi.tl $S/cf/json.tl $S/cf/follow.tl $S/cf/full.tl ${CF_INGEST:-$S/cf/ingest_none.tl} ${CF_RPC:-$S/cf/rpc_none.tl} $S/cf/step_full.tl $S/cf/full_wasm.tl" \
   sh scripts/node-follow/build.sh "$T/scripts/cf-tlc.sh" "$out" > /dev/null
 echo "cf-full-core: $out $(wc -c < "$out") bytes, memory $CF_MEM_MIB MiB, arena $CF_ARENA_MIB MiB" >&2

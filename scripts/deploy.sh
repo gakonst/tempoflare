@@ -11,6 +11,8 @@
 #                                         `npx wrangler@4.169.1 login`: deploy,
 #                                         set the admin token once, check
 #   sh scripts/deploy.sh check URL        GET /status and eth_blockNumber
+#   sh snap-upload.sh URL SNAPSHOT [CHAIN] (in the app directory) a TLSNAP02
+#                                         into a full-state core (scripts/cf-full-core.sh)
 #   sh scripts/deploy.sh [CORE.wasm]      app, then push (wrangler logged in here)
 #
 # Environment (app): TF_ACCOUNT the Cloudflare account id (required: wrangler
@@ -43,6 +45,7 @@ app() {
   cp "$root/host/worker.js" "$out/worker.js"
   cp "$core" "$out/core.wasm"
   cp "$0" "$out/deploy.sh"
+  cp "$root/scripts/snap-upload.sh" "$out/snap-upload.sh"
   # TF_CONFIG's lines as one TOML string
   cfg=$(printf '%s' "${TF_CONFIG:-}" | awk 'BEGIN { ORS = "" } NR > 1 { print "\\n" } { gsub(/["\\]/, ""); print }')
   {
