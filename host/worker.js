@@ -2081,7 +2081,7 @@ async function route(env, req, obj, raw) {
     if (o) return { status: 200, body: '{"jsonrpc":"2.0","id":' + JSON.stringify(obj.id ?? null) + ',"result":' + (await o.text()) + '}', src: 'r2' };
   }
   const upstream = env.TF_UPSTREAM_RPC || env.TF_RPC;
-  if (m === 'eth_sendRawTransaction' && upstream) {
+  if ((m === 'eth_sendRawTransaction' || m === 'eth_sendRawTransactionSync') && upstream) {
     const r = await fetch(upstream, { method: 'POST', body: raw, headers: { 'content-type': 'application/json' } });
     return { status: r.status, body: await r.text(), src: 'upstream' };
   }
@@ -2091,9 +2091,40 @@ async function route(env, req, obj, raw) {
     const r = await env.REPLICA.get(env.REPLICA.idFromName(name)).rpc(raw);
     return { ...r, src: 'replica' };
   }
+  if (m === 'eth_getStorageValues') return storageValues(env, obj);
   const t0 = Date.now();
   const r = await chain(env).rpc(raw);
   return { ...r, src: 'chain', do_ms: Date.now() - t0 };
+}
+
+// eth_getStorageValues({address: [slot, ...]}, block): one batch of
+// eth_getStorageAt to the Chain DO (one step), its answers regrouped.
+async function storageValues(env, obj) {
+  const id = JSON.stringify(obj.id ?? null);
+  const p = Array.isArray(obj.params) ? obj.params : [];
+  const want = p[0] && typeof p[0] === 'object' ? p[0] : null;
+  const bad = () => ({ status: 200, body: '{"jsonrpc":"2.0","id":' + id + ',"error":{"code":-32602,"message":"Invalid params"}}', src: 'edge' });
+  if (!want) return bad();
+  const reqs = [];
+  for (const [a, slots] of Object.entries(want)) {
+    if (!Array.isArray(slots)) return bad();
+    for (const k of slots) reqs.push({ jsonrpc: '2.0', id: reqs.length, method: 'eth_getStorageAt', params: [a, k, p[1] ?? 'latest'] });
+  }
+  if (reqs.length > 1000) return bad();
+  const r = reqs.length ? await chain(env).rpc(JSON.stringify(reqs)) : { body: '[]' };
+  const got = JSON.parse(r.body);
+  const byId = new Map((Array.isArray(got) ? got : [got]).map((x) => [x.id, x]));
+  const out = {};
+  let i = 0;
+  for (const [a, slots] of Object.entries(want)) {
+    out[a] = [];
+    for (const _ of slots) {
+      const x = byId.get(i++);
+      if (!x || x.error) return { status: 200, body: JSON.stringify({ jsonrpc: '2.0', id: obj.id ?? null, error: x ? x.error : { code: -32603, message: 'no answer' } }), src: 'chain' };
+      out[a].push(x.result);
+    }
+  }
+  return { status: 200, body: '{"jsonrpc":"2.0","id":' + id + ',"result":' + JSON.stringify(out) + '}', src: 'chain' };
 }
 
 // Where an RPC's time goes (server-timing on every answer): the edge's
