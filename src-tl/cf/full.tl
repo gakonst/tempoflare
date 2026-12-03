@@ -236,6 +236,7 @@ fn cfx_reply() -> u64 {
         if cfi_end() == 0 && cfs_header(bufaddr(cfi_hdr)) == 1 {
             cfx_phase = CFX_P_READY;
             cfp_save();
+            hs_mark(cfi_num);          // the state history starts at the snapshot (cf/hist.tl)
         } else {
             cfx_phase = CFX_P_BAD;
         }

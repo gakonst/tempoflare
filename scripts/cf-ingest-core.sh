@@ -15,5 +15,5 @@ case $out in /*) ;; *) out=$PWD/$out ;; esac
 mkdir -p "$(dirname "$out")"
 if [ -f "$R/scripts/tree.sh" ]; then T=$(sh "$R/scripts/tree.sh"); else T=$R; fi
 cd "$T"
-CF_TAIL="src-tl/cf/badring.tl src-tl/cf/ingest.tl tests/cf/ingest_step.tl" sh scripts/node-follow/build.sh "$T/scripts/cf-tlc.sh" "$out" > /dev/null
+CF_TAIL="src-tl/cf/badring.tl src-tl/cf/hist_none.tl src-tl/cf/ingest.tl tests/cf/ingest_step.tl" sh scripts/node-follow/build.sh "$T/scripts/cf-tlc.sh" "$out" > /dev/null
 echo "cf-ingest-core: $out $(wc -c < "$out") bytes, memory ${CF_MEM_MIB:-100} MiB" >&2

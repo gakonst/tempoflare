@@ -45,9 +45,13 @@ fn cff_init(p: u64, n: u64) -> u64 {
     // the store: one pg_sync a step, the step machine's (cs_nosync)
     cs_nosync = 1;
     ov_reset();
+    hs_on = 1;        // record the state history (src-tl/cf/hist.tl)
     cf_init();
     cfx_load();
     cfp_load();
+    if cfx_ready() == 1 {
+        hs_mark(cs_head_num);         // a store that recorded no history yet: from its head on
+    }
     fol_start();
     fo_line(bufaddr(fc_l_c), 6);
     fo_line(bufaddr(fc_l_e), 7);

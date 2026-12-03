@@ -37,6 +37,14 @@
     return 0;
 }
 
+// The ordered read (src-tl/cf/hist.tl): in table t, among keys whose first
+// pl bytes are the key's, the greatest key <= the key (dir 0) or the least
+// key > it (dir 1), written to op as u32 key length, key, value (at most oc
+// bytes); its length, or TF_NONE when there is none.
+@import("tf", "pg_seek") @total @span(kp, kl, op, oc) fn tfh_pg_seek(t: u64, kp: u64, kl: u64, pl: u64, dir: u64, op: u64, oc: u64) -> u64 {
+    return TF_NONE;
+}
+
 @export("tf_in") fn tfx_in() -> u64 {
     return tf_in();
 }

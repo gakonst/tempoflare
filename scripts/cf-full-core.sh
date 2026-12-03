@@ -39,11 +39,17 @@ elif grep -q '^var na_full_state' $S/exec/node_adapter.tl 2>/dev/null; then
 else
   echo 'fn sf_exec_full() -> u64 { return 0; }' > "$W/sf_exec.tl"
 fi
+# the RPC's state seam: with the JSON-RPC, blocks past the ring and state
+# at older blocks from the pages (cf/rpc_state_cf.tl, cf/rpc_proof_cf.tl
+# over cf/hist.tl); without it, tempolang's (never linked: cf-tlc.sh drops
+# node/rpc*.tl)
+RSF="$S/node/rpc_state_full.tl $S/node/rpc_proof_disk3.tl"
+if [ "${CF_NODE_RPC:-0}" = 1 ]; then RSF="$S/cf/rpc_state_cf.tl $S/cf/rpc_proof_cf.tl"; fi
 export CF_MEM_MIB=${CF_MEM_MIB:-120}
 export CF_ARENA_MIB=${CF_ARENA_MIB:-28}
-STATE_FILES="${CF_STORE_CFG:-$S/cf/store_cfg_wasm.tl} $S/cf/dev_wasm.tl $S/cf/pg_defer.tl $S/cf/store.tl $S/cf/state_cf.tl $W/sf_exec.tl" \
+STATE_FILES="${CF_STORE_CFG:-$S/cf/store_cfg_wasm.tl} $S/cf/dev_wasm.tl $S/cf/hist.tl $S/cf/pg_defer.tl $S/cf/store.tl $S/cf/state_cf.tl $W/sf_exec.tl" \
 SNAP_FILES="$S/cf/snap_import.tl $S/cf/snap_wasm.tl $S/store/trie_async_stub.tl" \
-RPC_STATE_FILES="$S/node/rpc_state_full.tl $S/node/rpc_proof_disk3.tl" \
+RPC_STATE_FILES="$RSF" \
   CF_AFTER="$S/cf/norpc.tl $S/cf/abi.tl $S/cf/json.tl $S/cf/follow.tl $S/cf/full.tl ${CF_INGEST:-$S/cf/ingest_none.tl} ${CF_RPC:-$S/cf/rpc_none.tl} $S/cf/step_full.tl $S/cf/full_wasm.tl" \
   sh scripts/node-follow/build.sh "$T/scripts/cf-tlc.sh" "$out" > /dev/null
 echo "cf-full-core: $out $(wc -c < "$out") bytes, memory $CF_MEM_MIB MiB, arena $CF_ARENA_MIB MiB" >&2

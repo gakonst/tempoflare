@@ -341,6 +341,12 @@ class Core {
           if (self.tap) self.tap.onPut(Number(t), -1);
           return 0n;
         },
+        // the ordered read (src-tl/cf/hist.tl): within the key's first pl
+        // bytes, the greatest key <= it (dir 0) or the least key > it
+        // (dir 1), as u32 key length, key, value
+        pg_seek(t, kp, kl, pl, dir, op, oc) {
+          return self.seek(t, kp, kl, pl, dir, op, oc);
+        },
         pg_sync() {
           assert(self.st, 'pg_sync outside a step');
           assert(!self.st.synced, 'pg_sync twice');
@@ -388,6 +394,28 @@ class Core {
     this.stats.boots++;
   }
 
+  // tf.pg_seek (src-tl/cf/hist.tl's state history): one ordered read of pg
+  seek(t, kp, kl, pl, dir, op, oc) {
+    const kb = new Uint8Array(this.key(t, kp, kl));
+    const pre = kb.slice(0, Math.min(Number(pl), kb.length));
+    const [oa, ocap] = span(this.u8, op, oc, 'pg_seek out');
+    let r;
+    if (dir === 0n) {
+      r = this.sql.exec('SELECT k, v FROM pg WHERE t = ? AND k <= ? AND k >= ? ORDER BY k DESC LIMIT 1', Number(t), kb.buffer, pre.buffer).toArray();
+    } else {
+      let hi = null;
+      for (let i = pre.length - 1; i >= 0; i--) if (pre[i] !== 255) { hi = pre.slice(0, i + 1); hi[i]++; break; }
+      r = hi ? this.sql.exec('SELECT k, v FROM pg WHERE t = ? AND k > ? AND k < ? ORDER BY k LIMIT 1', Number(t), kb.buffer, hi.buffer).toArray()
+        : this.sql.exec('SELECT k, v FROM pg WHERE t = ? AND k > ? ORDER BY k LIMIT 1', Number(t), kb.buffer).toArray();
+    }
+    if (!r.length) return -1n;
+    const k = new Uint8Array(r[0].k), v = new Uint8Array(r[0].v);
+    const n = 4 + k.length + v.length;
+    const b = new Uint8Array(n);
+    u32le(b, 0, k.length); b.set(k, 4); b.set(v, 4 + k.length);
+    this.u8.set(n <= ocap ? b : b.subarray(0, ocap), oa);
+    return BigInt(n);
+  }
   key(t, kp, kl) {
     assert(this.st || this.initing, 'page access outside a step');
     assert(t >= 0n && t < BigInt(TF_TABLES), 'table ' + t);

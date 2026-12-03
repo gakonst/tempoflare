@@ -2490,6 +2490,7 @@ fn ig_rpc(len: u64) -> u64 {
     }
     tf_rec_u8(34);
     br_status();
+    hs_status();                               // cf/hist.tl
     tf_rec_u8(',');
     tf_rec_u8(34);
     tf_rec_u8('l');

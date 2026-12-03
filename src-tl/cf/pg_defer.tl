@@ -109,6 +109,13 @@ var ov_puts: u64;                      // puts and deletes buffered
 }
 
 @trusted("the write-back table: slot indexes masked below OV_N, copies bounded by OV_KMAX and OV_VB") fn pg_get(t: u64, k: u64, kl: u64, vp: u64, vc: u64) -> u64 {
+    if hs_von == 1 && (t == CS_TA || t == CS_TS) {
+        // a historical view (cf/hist.tl): the value after hs_view's block
+        let hv = hs_get(t, k, kl, vp, vc);
+        if hv != HS_MISS {
+            return hv;
+        }
+    }
     if kl <= OV_KMAX && ov_n > 0 {
         let i = ov_find(t, k, kl);
         if ov_tab[i] != 0 && ov_vl[i] != OV_DEL - 1 {
@@ -165,6 +172,7 @@ var ov_puts: u64;                      // puts and deletes buffered
 }
 
 @trusted("the write-back table: slot indexes masked below OV_N, copies bounded by OV_KMAX and OV_VB") fn pg_put(t: u64, k: u64, kl: u64, v: u64, vl: u64) -> u64 {
+    hs_note(t, k, kl, v, vl, 0);              // cf/hist.tl: the value before
     if ov_room(kl, vl + 8) == 1 {
         return ov_put(t, k, kl, v, vl, 0);
     }
@@ -174,6 +182,7 @@ var ov_puts: u64;                      // puts and deletes buffered
 }
 
 @trusted("the write-back table: slot indexes masked below OV_N, copies bounded by OV_KMAX and OV_VB") fn pg_del(t: u64, k: u64, kl: u64) -> u64 {
+    hs_note(t, k, kl, 0, 0, 1);
     if ov_room(kl, 0) == 1 {
         return ov_put(t, k, kl, 0, 0, 1);
     }
@@ -184,6 +193,7 @@ var ov_puts: u64;                      // puts and deletes buffered
 
 // Every buffered key to the host once, then the host's sync.
 @trusted("the write-back table: slot indexes masked below OV_N, copies bounded by OV_KMAX and OV_VB") fn pg_sync() -> u64 {
+    hs_write();                                // cf/hist.tl's rows of the window
     let i = 0;
     let n = 0;
     while i < OV_N fuel OV_N {
@@ -213,7 +223,7 @@ var ov_puts: u64;                      // puts and deletes buffered
 // 1 when the next step must end with pg_sync (a write went straight to
 // the host) or the table is half full (flush before the next block).
 @total fn ov_due() -> u64 {
-    if ov_wt == 1 || ov_n >= OV_N / 4 || ov_vn >= OV_VB / 2 {
+    if ov_wt == 1 || ov_n >= OV_N / 4 || ov_vn >= OV_VB / 2 || hs_due() == 1 {
         return 1;
     }
     return 0;
@@ -229,5 +239,15 @@ var ov_puts: u64;                      // puts and deletes buffered
     ov_n = 0;
     ov_vn = 0;
     ov_wt = 0;
+    hs_reset();
     return 0;
+}
+
+// 1 when n more keys and b more value bytes, none over OV_VMAX - 8, fit
+// in the table without a flush (src-tl/cf/rpc.tl tfr_fetch's early write).
+@total fn ov_fits(n: u64, b: u64) -> u64 {
+    if ov_off == 1 || wadd(ov_n, n) >= OV_N / 2 || wadd(wadd(ov_vn, b), wmul(8, n)) > OV_VB {
+        return 0;
+    }
+    return 1;
 }

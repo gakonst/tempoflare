@@ -59,6 +59,17 @@ db.exec('CREATE TABLE IF NOT EXISTS pg (t INTEGER NOT NULL, k BLOB NOT NULL, v B
 const qGet = db.prepare('SELECT v FROM pg WHERE t = ? AND k = ?');
 const qPut = db.prepare('INSERT OR REPLACE INTO pg (t, k, v) VALUES (?, ?, ?)');
 const qDel = db.prepare('DELETE FROM pg WHERE t = ? AND k = ?');
+// tf.pg_seek's ordered reads (src-tl/cf/hist.tl): within a key prefix, the
+// greatest key <= k, or the least key > k
+const qSeekLe = db.prepare('SELECT k, v FROM pg WHERE t = ? AND k <= ? AND k >= ? ORDER BY k DESC LIMIT 1');
+const qSeekGt = db.prepare('SELECT k, v FROM pg WHERE t = ? AND k > ? AND k < ? ORDER BY k LIMIT 1');
+const qSeekGtAll = db.prepare('SELECT k, v FROM pg WHERE t = ? AND k > ? ORDER BY k LIMIT 1');
+// the least byte string above every string that starts with pre (null: none)
+function prefixEnd(pre) {
+  const e = Uint8Array.from(pre);
+  for (let i = e.length - 1; i >= 0; i--) if (e[i] !== 255) { e[i]++; return e.subarray(0, i + 1); }
+  return null;
+}
 
 const bytes = fs.readFileSync(corePath);
 const { min, max } = memPages(bytes);
@@ -97,6 +108,21 @@ const imports = { tf: {
     return 0n;
   },
   pg_sync: () => { if (!st || st.synced) throw new Error('pg_sync twice or outside a step'); st.synced = true; return 0n; },
+  pg_seek: (t, kp, kl, pl, dir, op, oc) => {
+    if (!st && !initing) throw new Error('pg_seek outside a step');
+    m.seeks = (m.seeks || 0) + 1;
+    const k = key(kp, kl);
+    const pre = k.subarray(0, Number(pl));
+    let r;
+    if (dir === 0n) r = qSeekLe.get(Number(t), k, pre);
+    else { const hi = prefixEnd(pre); r = hi ? qSeekGt.get(Number(t), k, hi) : qSeekGtAll.get(Number(t), k); }
+    if (!r) return -1n;
+    const n = 4 + r.k.length + r.v.length;
+    const b = Buffer.alloc(n);
+    b.writeUInt32LE(r.k.length, 0); b.set(r.k, 4); b.set(r.v, 4 + r.k.length);
+    u8.set(n <= Number(oc) ? b : b.subarray(0, Number(oc)), Number(op));
+    return BigInt(n);
+  },
 } };
 
 function boot() {
