@@ -1881,8 +1881,15 @@ fn ig_rpc(len: u64) -> u64 {
     }
     tf_rec_mem(bufaddr(ig_r_res), 10);
     if bn == 1 {
+        // the head the state reads answer at: the store's last block when
+        // it is past the ingest's own (blocks fed by "#lines", a boot
+        // before the first block), else the ingest's height
+        let hb = ig_cnt[8];
+        if cs_head_num > hb {
+            hb = cs_head_num;
+        }
         tf_rec_u8(34);
-        tf_rec_hex(ig_cnt[8]);
+        tf_rec_hex(hb);
         tf_rec_u8(34);
         tf_rec_u8('}');
         tf_rec_close();
