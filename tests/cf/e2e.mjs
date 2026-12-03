@@ -18,7 +18,7 @@
 //              is mid-way, then starts on the same state: everything
 //              committed is there and the follower carries on to the same
 //              hash
-//   imports    worker.js imports cloudflare:workers and ./core.wasm only
+//   imports    worker.js imports cloudflare:workers, cloudflare:sockets, ./core.wasm and ./p2p.wasm only
 //
 //   node tests/cf/e2e.mjs            (PORT=8821 by default)
 //   TF_CORE=core.wasm node tests/cf/e2e.mjs
@@ -122,10 +122,10 @@ const hex = (v) => '0x' + BigInt(v).toString(16);
 const expectHash = (n) => hex(fnvChain(Array.from({ length: n }, (_, i) => block(i + 1))));
 
 try {
-  // worker.js imports cloudflare:workers and the core, nothing else
+  // worker.js imports cloudflare:workers, cloudflare:sockets and the two tl0 modules, nothing else
   const src = readFileSync(root + 'host/worker.js', 'utf8');
   const imps = [...src.matchAll(/^\s*import\s.*?from\s+'([^']+)'/gm)].map((m) => m[1]);
-  ok('imports', imps.join(',') === 'cloudflare:workers,./core.wasm' && !/\brequire\(|\bimport\(/.test(src), 'worker.js imports ' + imps.join(', '));
+  ok('imports', imps.join(',') === 'cloudflare:workers,cloudflare:sockets,./core.wasm,./p2p.wasm' && !/\brequire\(|\bimport\(/.test(src), 'worker.js imports ' + imps.join(', '));
   rmSync(state, { recursive: true, force: true });
   console.log('e2e: wrangler dev up in ' + (await start()) + ' ms (port ' + PORT + ', upstream ' + upPort + ')');
 

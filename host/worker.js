@@ -4,9 +4,10 @@
 // single writer: an alarm-driven step loop over the DO's SQLite) and the
 // Replica DO (boots from an R2 snapshot, tails the diff log, answers reads).
 //
-// It imports cloudflare:workers and the core itself: Workers refuse to
-// compile wasm from bytes at run time, so the module comes in as a
-// CompiledWasm import. Nothing else, no npm package.
+// It imports cloudflare:workers, cloudflare:sockets (the Peer DO's outbound
+// TCP) and the two tl0 modules: Workers refuse to compile wasm from bytes at
+// run time, so the core (./core.wasm) and tempolang's p2p_fetch (./p2p.wasm)
+// come in as CompiledWasm imports. Nothing else, no npm package.
 //
 // The contract (README.md, "The host ABI" and "The ABI in detail"):
 //
@@ -28,7 +29,9 @@
 //     batch's end is written down before its put, so a re-ship after an
 //     eviction writes the same object and a replica never sees a gap.
 import { DurableObject } from 'cloudflare:workers';
+import { connect } from 'cloudflare:sockets';
 import core from './core.wasm';
+import p2pcore from './p2p.wasm';
 
 // ---- limits (the same numbers as src-tl/cf/abi.tl; tests/cf/run.sh checks) ----
 const TF_IN_CAP = 4194304;
@@ -750,6 +753,7 @@ export class Chain extends DurableObject {
   async alarm(maxTicks) {
     if (this.paused()) return; // /_tf/pause: no re-arm
     this.hstats.alarms++;
+    this.peerKeep();
     const t0 = Date.now();
     const end = t0 + num(this.env.TF_ALARM_BUDGET_MS, TF_ALARM_BUDGET_MS);
     const ticks = typeof maxTicks === 'number' ? Math.min(maxTicks, TF_ALARM_TICKS) : TF_ALARM_TICKS;
@@ -790,6 +794,21 @@ export class Chain extends DurableObject {
       this.track(this.ship());
       this.hstats.last_alarm = { at: new Date(t0).toISOString(), ms: Date.now() - t0, ticks: n, steps: this.core.stats.steps - steps0, rollbacks: this.core.stats.rollbacks - rb0, fetches: b.fetches, closed_by_budget: b.fetches >= b.max };
     }
+  }
+
+  // A "#p2p" event from the Peer DO (src-tl/cf/ingest.tl ig_p2p): one RPC
+  // step; its reply is "next=<n> fed=<k> p2p=<total>".
+  async p2pIn(body) {
+    const res = this.core.step(EV_RPC, enc.encode(body));
+    const reply = this.run(res);
+    return { reply: reply === null ? null : dec.decode(reply), err: res.ok ? null : res.err };
+  }
+
+  // The Peer DO kept running (TF_P2P=1 binds PEER), once an alarm.
+  peerKeep() {
+    if (!this.env.PEER || this.env.TF_P2P !== '1') return;
+    const id = this.env.PEER.idFromName(this.env.TF_CHAIN || 'chain');
+    this.track(this.env.PEER.get(id).ensure().catch((e) => { this.hstats.peer_error = String(e).slice(0, 200); }));
   }
 
   // JSON-RPC from the edge: one request body, one RPC step.
@@ -1113,6 +1132,577 @@ function chain(env, name) {
 }
 
 // A height from a core's or upstream's JSON: a number, "0x..." or decimal.
+// ---- the Peer DO: blocks and certificates from Tempo's p2p network ----
+//
+// tempolang's p2p_fetch (net/p2p_fetch.tl, built by scripts/cf-p2p-core.sh
+// with tlc build0 wasm) dials Tempo nodes over RLPx and speaks eth/68 and
+// tempo/1: each NewFinalization a peer gossips names a block, whose header
+// and body it fetches, and it prints node/fetch.sh lines (B, Z, R). Its
+// syscalls are this shim's, on cloudflare:sockets (outbound TCP): the
+// blocking ones (connect, poll, read, nanosleep) return promises, which
+// JSPI (WebAssembly.Suspending / promising) waits on, so the blocking tl0
+// client runs unchanged. Each block with its own certificate goes to the
+// Chain DO as a "#p2p" event (src-tl/cf/ingest.tl ig_p2p), which feeds it
+// to the follower only when it is the next block: every block is still
+// executed and checked there, and the RPC poll stays as the fallback.
+// The Peer DO runs in its own worker (deploy.sh TF_P2P=1: <name>-peer), so
+// its 64 MiB module never shares an isolate with the Chain DO's 120 MiB.
+const TP_HOLD = 256;               // blocks held for the Chain DO
+const TP_PUSH_BYTES = 3500000;     // one "#p2p" event at most (under TF_IN_CAP)
+const TP_ALARM_MS = 10000;         // the watchdog
+const TP_CONNECT_MS = 4000;        // a dial's TCP connect
+const TP_TIMES = 512;              // per-block timings kept
+const TP_LOG = 64;
+const TP_PEERS_ARG = 4000;         // p2p_fetch reads at most 4095 bytes of PEERS
+const TP_BEHIND = 64;              // p2p_fetch this far behind the Chain DO: restarted at its next
+const TP_PROBE_PAR = 6;            // Workers: 6 connections open at once per invocation
+const TP_PROBE_MS = 2500;
+const TP_PROBE_TTL_MS = 3600000;
+const TP_WATCH_N = 4;              // heights one watch poll asks
+const TP_SCORE_N = 24;             // blocks a session is scored over
+const TP_EXPLORE_MS = 1800000;     // the open peers are tried this long
+const TP_SWITCH_MS = 50;           // a scored peer this much faster is switched to
+const TP_BACKOFF_MS = 60000;       // no dial this long after every peer refused twice (doubling)
+const TP_BACKOFF_MAX_MS = 3600000;
+
+class TpExit { constructor(c) { this.code = c; } }
+
+// One run of p2p_fetch: its instance, sockets and output lines.
+class P2pRun {
+  constructor(args, onLine, onErr) {
+    this.argv = args.map((a) => enc.encode(a));
+    this.onLine = onLine;
+    this.onErr = onErr;
+    this.socks = new Map();
+    this.nextFd = 10;
+    this.out = '';
+    this.err = '';
+    this.mem = null;
+    this.stats = { connects: 0, connect_fail: 0, tx_bytes: 0, rx_bytes: 0, polls: 0, suspends: 0 };
+  }
+  u8() { return new Uint8Array(this.mem.buffer); }
+  dv() { return new DataView(this.mem.buffer); }
+  wait(s, ms) {
+    if (s.q.length || s.closed) return true;
+    this.stats.suspends++;
+    return new Promise((res) => {
+      const to = ms >= 0 ? setTimeout(() => { s.w = null; res(false); }, ms) : null;
+      s.w = () => { if (to) clearTimeout(to); s.w = null; res(true); };
+    });
+  }
+  async pump(s) {
+    try {
+      const rd = s.so.readable.getReader();
+      for (;;) {
+        const { value, done } = await rd.read();
+        if (done) break;
+        if (value && value.length) { s.q.push(value); this.stats.rx_bytes += value.length; if (s.w) s.w(); }
+      }
+    } catch {}
+    s.closed = true;
+    if (s.w) s.w();
+  }
+  connect(s, host, port) {
+    this.stats.connects++;
+    return new Promise((res) => {
+      let so;
+      try { so = connect({ hostname: host, port }); } catch { this.stats.connect_fail++; res(-111n); return; }
+      const to = setTimeout(() => { this.stats.connect_fail++; try { so.close(); } catch {} res(-110n); }, TP_CONNECT_MS);
+      so.opened.then(() => {
+        clearTimeout(to);
+        s.so = so;
+        s.wr = so.writable.getWriter();
+        this.pump(s);
+        res(0n);
+      }, () => { clearTimeout(to); this.stats.connect_fail++; res(-111n); });
+    });
+  }
+  lines(buf, txt, cb) {
+    buf += txt;
+    for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) { cb(buf.slice(0, i)); buf = buf.slice(i + 1); }
+    return buf;
+  }
+  // Linux x86-64 syscall numbers, as net/sock.tl and rt.tl make them.
+  sys(n, a, b, c) {
+    if (this.kill) throw new TpExit(99); // Peer.stop(): the run ends at its next syscall
+    switch (Number(n)) {
+      case 41: { const fd = this.nextFd++; this.socks.set(fd, { q: [], closed: false, w: null }); return BigInt(fd); }
+      case 42: {
+        const s = this.socks.get(Number(a)); if (!s) return -9n;
+        const m = this.u8(), p = Number(b);
+        return this.connect(s, m[p + 4] + '.' + m[p + 5] + '.' + m[p + 6] + '.' + m[p + 7], (m[p + 2] << 8) | m[p + 3]);
+      }
+      case 44: {
+        const s = this.socks.get(Number(a));
+        if (!s || !s.wr || s.closed) return -32n;
+        const k = Number(c);
+        this.stats.tx_bytes += k;
+        s.wr.write(this.u8().slice(Number(b), Number(b) + k)).catch(() => { s.closed = true; if (s.w) s.w(); });
+        return c;
+      }
+      case 7: {
+        this.stats.polls++;
+        const p = Number(a), s = this.socks.get(this.dv().getInt32(p, true));
+        if (!s) return -9n;
+        const done = (ok) => { if (!ok) return 0n; this.dv().setInt16(p + 6, 1, true); return 1n; };
+        const r = this.wait(s, Number(BigInt.asIntN(64, c)));
+        return r === true ? done(true) : r.then(done);
+      }
+      case 0: {
+        const fd = Number(a);
+        if (fd === 0) return 0n;
+        const s = this.socks.get(fd); if (!s) return -9n;
+        const take = () => {
+          const m = this.u8(), cap = Number(c);
+          let k = 0;
+          while (s.q.length && k < cap) {
+            const x = s.q[0], t = Math.min(x.length, cap - k);
+            m.set(x.subarray(0, t), Number(b) + k);
+            k += t;
+            if (t === x.length) s.q.shift(); else s.q[0] = x.subarray(t);
+          }
+          return BigInt(k);
+        };
+        if (s.q.length || s.closed) return take();
+        const r = this.wait(s, -1);
+        return r === true ? take() : r.then(take);
+      }
+      case 1: {
+        const txt = dec.decode(this.u8().subarray(Number(b), Number(b) + Number(c)));
+        if (Number(a) === 1) this.out = this.lines(this.out, txt, this.onLine);
+        else this.err = this.lines(this.err, txt, this.onErr);
+        return c;
+      }
+      case 3: {
+        const s = this.socks.get(Number(a));
+        if (s) { s.closed = true; try { if (s.so) s.so.close(); } catch {} this.socks.delete(Number(a)); }
+        return 0n;
+      }
+      case 228: {
+        const t = BigInt(Date.now()) * 1000000n;
+        this.dv().setBigUint64(Number(b), t / 1000000000n, true);
+        this.dv().setBigUint64(Number(b) + 8, t % 1000000000n, true);
+        return 0n;
+      }
+      case 318: {
+        const m = this.u8();
+        for (let o = 0; o < Number(b); o += 65536) crypto.getRandomValues(m.subarray(Number(a) + o, Number(a) + Math.min(Number(b), o + 65536)));
+        return b;
+      }
+      case 35: {
+        const p = Number(a), ms = Number(this.dv().getBigUint64(p, true)) * 1000 + Number(this.dv().getBigUint64(p + 8, true)) / 1e6;
+        return new Promise((r) => setTimeout(() => r(0n), ms));
+      }
+      case 60: case 231: throw new TpExit(Number(a & 255n));
+      case 1000: case 1002: case 1003: case 1004: case 13: case 14: case 72: return 0n;
+      default: return -38n;
+    }
+  }
+  async run() {
+    const self = this;
+    const imports = { sys: {
+      syscall6: new WebAssembly.Suspending((n, a, b, c) => self.sys(n, a, b, c)),
+      argc: () => BigInt(self.argv.length),
+      argv: (i, dest, cap) => {
+        const s = self.argv[Number(i)];
+        if (!s || s.length > Number(cap)) return -1n;
+        self.u8().set(s, Number(dest));
+        return BigInt(s.length);
+      },
+      rdtsc: () => BigInt(Date.now()) * 1000000n,
+    } };
+    const inst = await WebAssembly.instantiate(p2pcore, imports);
+    this.mem = inst.exports.memory;
+    try { return Number((await WebAssembly.promising(inst.exports._start)()) & 255n); }
+    catch (e) { if (e instanceof TpExit) return e.code; throw e; }
+    finally { for (const s of this.socks.values()) { try { if (s.so) s.so.close(); } catch {} } this.socks.clear(); }
+  }
+}
+
+// A block's timestamp in ms from its raw RLP (an R line's hex): Tempo's
+// header is [general gas limit, shared gas limit, millis part, [the
+// Ethereum header: ..., timestamp at 11, ...], ...]. 0 when malformed.
+function rawTsMs(hex) {
+  const b = (i) => parseInt(hex.substr(2 + 2 * i, 2), 16);
+  // [offset of the payload, its length] of the item at i
+  const item = (i) => {
+    const c = b(i);
+    if (c < 0x80) return [i, 1];
+    if (c < 0xb8) return [i + 1, c - 0x80];
+    if (c < 0xc0) { const l = c - 0xb7; let n = 0; for (let k = 1; k <= l; k++) n = n * 256 + b(i + k); return [i + 1 + l, n]; }
+    if (c < 0xf8) return [i + 1, c - 0xc0];
+    const l = c - 0xf7; let n = 0; for (let k = 1; k <= l; k++) n = n * 256 + b(i + k); return [i + 1 + l, n];
+  };
+  const uint = (i) => { const [o, n] = item(i); let v = 0; for (let k = 0; k < n; k++) v = v * 256 + b(o + k); return v; };
+  const next = (i) => { const [o, n] = item(i); return o + n; };
+  try {
+    let p = item(0)[0];            // the block list
+    p = item(p)[0];                // the Tempo header list
+    const p1 = next(p), p2 = next(p1);
+    const millis = uint(p2);
+    let q = item(next(p2))[0];     // the Ethereum header list
+    for (let k = 0; k < 11; k++) q = next(q);
+    const v = uint(q) * 1000 + millis;
+    return Number.isFinite(v) ? v : 0;
+  } catch { return 0; }
+}
+
+// enode://<128 hex>@a.b.c.d:port (IPv4 only, as p2p_fetch takes them)
+function enodes(list) {
+  return list.map((e) => String(e).replace(/\?.*$/, '')).filter((e) => /^enode:\/\/[0-9a-f]{128}@\d+\.\d+\.\d+\.\d+:\d+$/.test(e));
+}
+
+export class Peer extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.runP = null;
+    this.run = null;
+    this.blocks = new Map();      // n -> {lines, t}
+    this.times = new Map();       // n -> {ts, rpc, p2p, fed} (seen())
+    this.logs = [];
+    this.cur = null;              // the block being read: {n, lines}
+    this.chainNext = 0;
+    this.pushing = false;
+    this.again = false;
+    this.peers = [];              // this run's PEERS, in order
+    this.st = { runs: 0, exits: [], last_n: 0, blocks: 0, with_cert: 0, pushes: 0, push_ms: 0, fed: 0, skipped: 0, push_errors: 0, ups: 0, drops: 0, last_error: null, started: null, t0: Date.now() };
+    ctx.blockConcurrencyWhile(async () => {
+      if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + 1000);
+    });
+  }
+  chain() { return this.env.CHAIN.get(this.env.CHAIN.idFromName(this.env.TF_CHAIN || 'chain')); }
+  log(s) { this.logs.push(new Date().toISOString().slice(11, 23) + ' ' + s); if (this.logs.length > TP_LOG) this.logs.shift(); }
+
+  // The peers to dial: peers.tempo.xyz's list (TF_P2P_PEERS_URL) or
+  // TF_P2P_PEERS, the ones that came up before first. TF_P2P_PROBE=1 also
+  // puts first those that answered a TCP connect (probed at most once an
+  // hour, TP_PROBE_PAR at a time); off by default: to a reth node a connect
+  // closed without an auth is a failed session.
+  async peerList() {
+    let list = enodes((this.env.TF_P2P_PEERS || '').split(',').filter(Boolean));
+    if (!list.length && this.env.TF_P2P_PEERS_URL) {
+      try {
+        const j = await (await fetch(this.env.TF_P2P_PEERS_URL, { signal: AbortSignal.timeout(10000) })).json();
+        list = enodes(j[this.env.TF_P2P_NET || '4217'] || []);
+      } catch (e) { this.log('peers: ' + e); }
+    }
+    const good = (await this.ctx.storage.get('good')) || [];
+    let probe = (await this.ctx.storage.get('probe')) || { at: 0, ms: 0, of: list.length, open: [], rtt: [] };
+    if (this.env.TF_P2P_PROBE === '1' && (Date.now() - probe.at > TP_PROBE_TTL_MS || !probe.open.length)) {
+      const open = [], t0 = Date.now();
+      const q = list.slice();
+      await Promise.all(Array.from({ length: TP_PROBE_PAR }, async () => {
+        for (let e = q.shift(); e; e = q.shift()) {
+          const [h, p] = e.slice(137).split(':');
+          const t = Date.now();
+          try {
+            const so = connect({ hostname: h, port: Number(p) });
+            const ok = await Promise.race([so.opened.then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), TP_PROBE_MS))]);
+            try { so.close(); } catch {}
+            if (ok) open.push([e, Date.now() - t]);
+          } catch {}
+        }
+      }));
+      open.sort((a, b) => a[1] - b[1]);
+      probe = { at: Date.now(), ms: Date.now() - t0, of: list.length, open: open.map((x) => x[0]), rtt: open.map((x) => x[1]) };
+      await this.ctx.storage.put('probe', probe);
+      this.log('probe: ' + open.length + ' of ' + list.length + ' open in ' + probe.ms + ' ms');
+    }
+    const scores = (await this.ctx.storage.get('scores')) || {};
+    const ranked = Object.keys(scores).sort((a, b) => scores[a] - scores[b]);
+    const out = [];
+    let bytes = 0;
+    for (const e of [...(this.prefer ? [this.prefer] : []), ...ranked, ...good, ...probe.open, ...list]) {
+      if (out.includes(e) || out.length >= 32 || bytes + e.length + 1 > TP_PEERS_ARG) continue;
+      out.push(e);
+      bytes += e.length + 1;
+    }
+    return out;
+  }
+
+  async start() {
+    if (this.runP || (this.until && Date.now() < this.until)) return;
+    this.runP = (async () => {
+      try {
+        const r = await this.chain().p2pIn('#p2p\n');
+        const m = /next=(\d+)/.exec(r.reply || '');
+        if (m) this.chainNext = Number(m[1]);
+        // A Chain DO not ready (importing its snapshot): the peers are
+        // still followed from upstream's finalized head, to time them,
+        // and a Chain DO still catching up (over the RPC: tempo/1 gossips only
+        // new certificates, and the ingest takes no block without its own)
+        // has the peers followed from the head, so their blocks are there
+        // when it arrives
+        let first = this.chainNext;
+        let head = 0;
+        for (let k = 0; k < 3 && !head; k++) {
+          head = (await this.rpcHead()) || this.rpcN || 0;
+          if (!head) await new Promise((r) => setTimeout(r, 1000));
+        }
+        if (!first || head > first + TP_BEHIND) first = head;
+        if (!first) { this.log('no start: chain ' + (r.reply || r.err)); return; }
+        this.peers = await this.peerList();
+        if (!this.peers.length) { this.log('no peers'); return; }
+        const args = ['p2p_fetch', (this.env.TF_P2P_GENESIS || '-').replace(/^0x/, ''), this.env.TF_P2P_NET || '4217', this.env.TF_P2P_FORKS || '-', String(first), this.peers.join(','), '0', '0', this.env.TF_P2P_BATCH || '16'];
+        this.st.runs++;
+        this.st.started = new Date().toISOString();
+        this.fails = 0;
+        this.run = new P2pRun(args, (l) => this.line(l), (l) => this.note(l));
+        this.log('run ' + this.st.runs + ' from ' + first + ' over ' + this.peers.length + ' peers');
+        const code = await this.run.run();
+        this.st.exits.push(code);
+        this.log('exit ' + code);
+      } catch (e) {
+        this.st.last_error = String(e && e.stack ? e.stack : e).slice(0, 500);
+        this.log('run: ' + this.st.last_error.slice(0, 200));
+      } finally {
+        if (this.st.exits.length > 16) this.st.exits.shift();
+        this.run = null;
+        this.runP = null;
+        this.sess = null;
+        if (this.again2) { this.again2 = false; setTimeout(() => this.start(), 50); }
+      }
+    })();
+  }
+
+  // p2p_fetch's notes (stderr): the peers that came up are kept for next time.
+  note(l) {
+    const up = /^p2p: up peer=(\d+)/.exec(l);
+    if (up) {
+      this.st.ups++;
+      this.fails = 0;
+      this.backoff = 0;
+      const e = this.peers[Number(up[1])];
+      this.sess = { e, lags: [], at: Date.now() };
+      // the peer tried did not come up (another one did): the next one now
+      if (this.prefer && e !== this.prefer) {
+        (this.failed = this.failed || new Set()).add(this.prefer);
+        this.prefer = null;
+        this.choose(true);
+      }
+      if (e) this.ctx.storage.get('good').then((g) => { g = (g || []).filter((x) => x !== e); g.unshift(e); return this.ctx.storage.put('good', g.slice(0, 16)); }).catch(() => {});
+    }
+    if (l.startsWith('p2p: drop')) {
+      this.st.drops++;
+      // every peer refused in turn, twice: the run stops and the next waits
+      // (TP_BACKOFF_MS, doubling to TP_BACKOFF_MAX_MS), since reth nodes
+      // count failed sessions against the address that makes them
+      this.fails = (this.fails || 0) + 1;
+      if (this.fails >= 2 * Math.max(1, this.peers.length) && this.run) {
+        this.backoff = Math.min(TP_BACKOFF_MAX_MS, (this.backoff || TP_BACKOFF_MS / 2) * 2);
+        this.until = Date.now() + this.backoff;
+        this.st.backoffs = (this.st.backoffs || 0) + 1;
+        this.log('every peer refused twice: no dial for ' + this.backoff + ' ms');
+        this.stop();
+      }
+    }
+    this.log(l);
+  }
+
+  // Its blocks (stdout): B, then Z when it holds the block's own
+  // certificate, then R.
+  line(l) {
+    const c = l.charCodeAt(0);
+    if (c === 66) { this.cur = { n: Number(l.split(' ')[1]), lines: [l], z: false }; this.st.last_n = this.cur.n; return; }
+    if (!this.cur) return;
+    this.cur.lines.push(l);
+    if (c === 90) this.cur.z = true;
+    if (c !== 82) return;
+    const b = this.cur;
+    this.cur = null;
+    this.st.blocks++;
+    if (!b.z) return; // only blocks with their own certificate go to the Chain DO (it would skip the rest)
+    this.st.with_cert++;
+    b.t = Date.now();
+    const x = this.seen(b.n);
+    x.p2p = b.t;
+    const r = b.lines[b.lines.length - 1];
+    if (!x.ts) x.ts = rawTsMs(r.slice(2));
+    if (this.sess && x.ts) this.sess.lags.push(b.t - x.ts);
+    this.blocks.set(b.n, b);
+    for (const k of this.blocks.keys()) { if (this.blocks.size <= TP_HOLD) break; this.blocks.delete(k); }
+    this.push();
+  }
+
+  // The held blocks from the Chain DO's next on, one event at a time.
+  async push() {
+    if (this.pushing) { this.again = true; return; }
+    this.pushing = true;
+    try {
+      for (let fuel = 0; fuel < 64; fuel++) {
+        this.again = false;
+        for (const k of this.blocks.keys()) if (k < this.chainNext) this.blocks.delete(k);
+        const send = [];
+        let bytes = 5;
+        for (let n = this.chainNext; this.blocks.has(n); n++) {
+          const b = this.blocks.get(n), sz = b.lines.reduce((s, x) => s + x.length + 1, 0);
+          if (send.length && bytes + sz > TP_PUSH_BYTES) break;
+          send.push(b);
+          bytes += sz;
+        }
+        if (!send.length) break;
+        const t0 = Date.now();
+        const r = await this.chain().p2pIn('#p2p\n' + send.map((b) => b.lines.join('\n')).join('\n') + '\n');
+        const t1 = Date.now();
+        this.st.pushes++;
+        this.st.push_ms += t1 - t0;
+        const m = /next=(\d+) fed=(\d+)/.exec(r.reply || '');
+        if (!m) { this.st.push_errors++; this.log('push: ' + (r.err || r.reply)); break; }
+        const next = Number(m[1]), fed = Number(m[2]);
+        this.st.fed += fed;
+        this.st.skipped += send.length - fed;
+        for (const b of send) if (b.n < next && fed > 0) this.seen(b.n).fed = t1;
+        this.chainNext = next;
+        if (!fed && !this.again) break;
+      }
+    } catch (e) {
+      this.st.push_errors++;
+      this.log('push: ' + e);
+    } finally {
+      this.pushing = false;
+    }
+  }
+
+  // Per block: its timestamp (ms), when upstream's JSON-RPC first named it
+  // finalized (rpc), when p2p_fetch had it whole with its own certificate
+  // (p2p) and when the Chain DO answered the push that fed it (fed), all
+  // on this DO's clock.
+  seen(n) {
+    let x = this.times.get(n);
+    if (!x) {
+      x = { ts: 0, rpc: 0, rpcu: 0, p2p: 0, fed: 0 };
+      this.times.set(n, x);
+      for (const k of this.times.keys()) { if (this.times.size <= TP_TIMES) break; this.times.delete(k); }
+    }
+    return x;
+  }
+  // Upstream's finalized head (TF_RPC), its number; its timestamp noted.
+  async rpcHead() {
+    if (!this.env.TF_RPC) return 0;
+    try {
+      const r = await fetch(this.env.TF_RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"eth_getBlockByNumber","params":["finalized",false]}', signal: AbortSignal.timeout(3000) });
+      const b = (await r.json()).result;
+      const n = Number(b.number), t = Date.now();
+      for (let k = Math.max(this.rpcN || n, n - 32) + 1; k < n; k++) if (!this.seen(k).rpc) this.seen(k).rpc = t;
+      const x = this.seen(n);
+      if (!x.rpc) x.rpc = t;
+      x.ts = Number(b.timestamp) * 1000 + Number(b.timestampMillisPart || 0);
+      this.rpcN = Math.max(this.rpcN || 0, n);
+      this.st.rpc_polls = (this.st.rpc_polls || 0) + 1;
+      return n;
+    } catch (e) { this.st.rpc_errors = (this.st.rpc_errors || 0) + 1; this.st.rpc_error = String(e).slice(0, 120); return 0; }
+  }
+  // TF_P2P_WATCH_MS > 0: what the RPC poll could see, timed on this DO's
+  // clock: consensus_getFinalization for the block after the last one it
+  // answered, asked that often for an alarm's span (the ingest's own poll
+  // asks the same, src-tl/cf/ingest.tl ig_send), so each block's rpc time
+  // is when upstream first served its certificate, to within that period.
+  async watch(ms) {
+    const every = num(this.env.TF_P2P_WATCH_MS, 0);
+    if (!every || !this.env.TF_RPC) return;
+    if (!this.rpcN) this.rpcN = (await this.rpcHead()) || 0;
+    for (const end = Date.now() + ms; this.rpcN && Date.now() < end;) {
+      const t = Date.now(), n = this.rpcN + 1;
+      try {
+        // the next TP_WATCH_N heights at once, so a slow answer never leaves it behind
+        const body = JSON.stringify(Array.from({ length: TP_WATCH_N }, (_, k) => ({ jsonrpc: '2.0', id: k, method: 'consensus_getFinalization', params: [{ height: n + k }] })));
+        const r = await fetch(this.env.TF_RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(3000) });
+        const a = await r.json();
+        const now = Date.now();
+        this.st.rpc_polls = (this.st.rpc_polls || 0) + 1;
+        let top = 0;
+        // the certificate came after the previous poll's answer: rpcu bounds how late this saw it
+        for (const x of Array.isArray(a) ? a : []) if (x && x.result) { const h = n + Number(x.id); const y = this.seen(h); if (!y.rpc) { y.rpc = now; y.rpcu = now - (this.lastPoll || 0); } top = Math.max(top, h); }
+        this.lastPoll = now;
+        if (top) { this.rpcN = top; continue; } // the next ones at once
+      } catch (e) { this.st.rpc_errors = (this.st.rpc_errors || 0) + 1; this.st.rpc_error = String(e).slice(0, 120); }
+      await new Promise((r) => setTimeout(r, Math.max(1, every - (Date.now() - t))));
+    }
+  }
+
+  // Peer choice: tempo/1 has one session's certificates, so how late they
+  // come is the peer's (a validator's own, or a follower's after it
+  // imported). Each session's median of (block whole here - its timestamp)
+  // over TP_SCORE_N blocks is the peer's score. With TF_P2P_EXPLORE=1,
+  // while peers the probe found open are unscored (TP_EXPLORE_MS from the
+  // first run), the next one is tried; the run moves to a scored peer
+  // TP_SWITCH_MS faster. Off by default: each try is a session dropped,
+  // and reth nodes stopped accepting this node's sessions after about 50.
+  async choose(force) {
+    const s = this.sess;
+    const scores = (await this.ctx.storage.get('scores')) || {};
+    let v = null;
+    if (s && s.lags.length >= TP_SCORE_N) {
+      v = s.lags.slice().sort((a, b) => a - b)[s.lags.length >> 1];
+      scores[s.e] = v;
+      await this.ctx.storage.put('scores', scores);
+    } else if (!force) return;
+    const probe = (await this.ctx.storage.get('probe')) || { open: [] };
+    this.exploreT0 = this.exploreT0 || Date.now();
+    this.failed = this.failed || new Set();
+    const todo = probe.open.filter((e) => !(e in scores) && !this.failed.has(e) && (!s || e !== s.e));
+    const best = Object.keys(scores).sort((a, b) => scores[a] - scores[b])[0];
+    let to = null;
+    if (todo.length && this.env.TF_P2P_EXPLORE === '1' && Date.now() - this.exploreT0 < TP_EXPLORE_MS) to = todo[0];
+    else if (best && s && best !== s.e && v !== null && scores[best] + TP_SWITCH_MS < v) to = best;
+    if (!to) return;
+    this.prefer = to;
+    this.log((s ? 'peer ' + s.e.slice(137) + (v !== null ? ' median ' + v + ' ms' : '') + ': ' : '') + 'try ' + to.slice(137) + (to === best ? ' (best, ' + scores[best] + ' ms)' : ''));
+    this.stop(true);
+  }
+
+  // The watchdog, every TP_ALARM_MS: p2p_fetch running and not far behind
+  // the Chain DO (which the RPC fallback may have moved past it).
+  async alarm() {
+    const t0 = Date.now();
+    try {
+      if (this.env.TF_P2P !== '0') {
+        if (this.run) {
+          const r = await this.chain().p2pIn('#p2p\n');
+          const m = /next=(\d+)/.exec(r.reply || '');
+          if (m) this.chainNext = Number(m[1]);
+          if (this.st.last_n && this.st.last_n + TP_BEHIND < this.chainNext) { this.log('behind ' + this.st.last_n + ': restart at ' + this.chainNext); this.stop(); }
+          else await this.choose();
+        }
+        await this.start();
+        this.push();
+        await this.watch(TP_ALARM_MS - 500);
+      }
+    } finally {
+      // from this alarm's start: the watch spans the alarm, so the next one follows it at once
+      await this.ctx.storage.setAlarm(Math.max(Date.now() + 100, t0 + TP_ALARM_MS));
+    }
+  }
+  stop(again) {
+    if (!this.run) return;
+    this.again2 = !!again;
+    this.run.kill = true;
+    for (const s of this.run.socks.values()) { s.closed = true; try { if (s.so) s.so.close(); } catch {} if (s.w) s.w(); }
+  }
+
+  // From the Chain DO's alarm: the run kept alive.
+  async ensure() {
+    if (this.env.TF_P2P !== '0') await this.start();
+    return { running: !!this.run, chain_next: this.chainNext };
+  }
+
+  // /_tf/p2p: the run's counters, its sockets' bytes and (times=1) the
+  // per-block timings [n, timestamp, rpc, p2p, fed, rpcu] (seen()).
+  async stats(q) {
+    const probe = await this.ctx.storage.get('probe');
+    const out = { ...this.st, running: !!this.run, chain_next: this.chainNext, held: this.blocks.size, peers: this.peers.length, sock: this.run ? this.run.stats : null, probe: probe ? { at: new Date(probe.at).toISOString(), ms: probe.ms, of: probe.of, open: probe.open.length, rtt_ms: probe.rtt.slice(0, 8) } : null, good: ((await this.ctx.storage.get('good')) || []).length, failed: this.failed ? this.failed.size : 0, session: this.sess ? { peer: this.sess.e.slice(137), blocks: this.sess.lags.length } : null, scores: Object.fromEntries(Object.entries((await this.ctx.storage.get('scores')) || {}).map(([e, v]) => [e.slice(137), v])), logs: this.logs };
+    if (q && q.times) out.times = [...this.times].map(([n, x]) => [n, x.ts, x.rpc, x.p2p, x.fed, x.rpcu]);
+    if (q && q.restart) this.stop();
+    // forget=1: the probe, the peers' scores and the ones that came up
+    if (q && q.forget) { await this.ctx.storage.delete(['probe', 'scores', 'good']); this.failed = new Set(); this.exploreT0 = 0; }
+    // abort=1: the instance dropped (a deploy does not replace an object
+    // its own alarm keeps busy); the next alarm starts the new code
+    if (q && q.abort) setTimeout(() => this.ctx.abort('tf: peer restart'), 100);
+    return out;
+  }
+}
+
+
 function height(v) {
   if (typeof v === 'number' && Number.isSafeInteger(v)) return v;
   if (typeof v === 'string' && /^(0x[0-9a-fA-F]{1,15}|[0-9]{1,15})$/.test(v)) return Number(v);
@@ -1208,7 +1798,10 @@ export default {
       // /_tf/snap carries snapshot bytes: binary, not text
       const body = req.method !== 'POST' ? '' : url.pathname === '/_tf/snap' ? new Uint8Array(await req.arrayBuffer()) : await req.text();
       let out;
-      if (url.pathname.startsWith('/_tf/replica/')) {
+      if (url.pathname === '/_tf/p2p') {
+        if (!env.PEER) return new Response('no PEER binding', { status: 404 });
+        out = await env.PEER.get(env.PEER.idFromName(env.TF_CHAIN || 'chain')).stats(Object.fromEntries(url.searchParams));
+      } else if (url.pathname.startsWith('/_tf/replica/')) {
         out = await env.REPLICA.get(env.REPLICA.idFromName(url.searchParams.get('name') || 'replica-local')).admin(url.pathname);
       } else {
         out = await chain(env, url.searchParams.get('chain')).admin(url.pathname, Object.fromEntries(url.searchParams), body);

@@ -1886,7 +1886,7 @@ fn ig_fetched(len: u64, now: u64) -> u64 {
     if wait == 2 || (got > 0 && ig_head >= ig_next) {
         return ig_send(now);
     }
-    tf_emit_alarm(wadd(now, ig_poll_ns));
+    tf_emit_alarm(wadd(now, ig_poll_at(now)));
     return 0;
 }
 
@@ -2003,6 +2003,9 @@ fn ig_init(start: u64, boot: u64) -> u64 {
     ig_ctime = tf_now();
     ig_cblocks = 1;
     ig_cms = 30000000000;
+    ig_p2pn = 0;
+    ig_p2p_at = 0;
+    ig_p2p_poll_ns = IG_P2P_POLL_NS;
     ig_load();
     fo_line(bufaddr(ig_l_c), 6);
     fo_line(bufaddr(ig_l_e), 7);
@@ -2034,7 +2037,168 @@ fn ig_cfg(n: u64) -> u64 {
     if cm >= 100 && cm <= 600000 {
         ig_cms = wmul(cm, 1000000);
     }
+    let pp = tf_cfg_num(n, bufaddr(ig_s_p2pp), 11, 0);
+    if pp >= 20 && pp <= 600000 {
+        ig_p2p_poll_ns = wmul(pp, 1000000);
+    }
     return 0;
+}
+
+// ---- blocks from peers ("#p2p") ----
+//
+// The host's Peer DO (host/worker.js) runs tempolang's p2p_fetch
+// (net/p2p_fetch.tl, scripts/cf-p2p-core.sh) on devp2p eth/68 and tempo/1
+// and hands the Chain DO its vector lines as an RPC event: "#p2p\n", then
+// per block "B <n> 0x<hash> <ntx>", "Z <certificate hex>" (when a peer
+// gossiped that block's own certificate) and "R 0x<raw block hex>". A
+// block is fed to the follower exactly as a fetched one is (the same B, Z
+// and R lines, so the same checks: header hash, parent link, body,
+// transactions root, senders, certificate, execution, state root,
+// receipts, bloom, gas) and only when it is the ingest's next block, has
+// its own certificate and the follower holds the epoch's identity (the
+// proven boundary block, ig_id_need); anything else is skipped, and the poll
+// fetches it. A block fed here invalidates the fetch in flight (ig_gen),
+// so its late answer is dropped, and while peers deliver (the last one
+// under IG_P2P_FRESH_NS ago) the poll at the tip waits p2p_poll_ms=
+// (default 2000) instead of poll_ms=: the RPC is the fallback. The reply
+// is "next=<ig_next> fed=<blocks fed> p2p=<blocks fed from peers ever>".
+const IG_P2P_POLL_NS = 2000000000;
+const IG_P2P_FRESH_NS = 5000000000;
+var ig_s_p2p: [u8; 5] = "#p2p\n";
+var ig_s_p2pp: [u8; 11] = "p2p_poll_ms";
+var ig_p2pn: u64;                      // blocks fed from peers (this boot)
+var ig_p2p_at: u64;                    // the last one (ns)
+var ig_p2p_poll_ns: u64;
+var ig_p2ph: [u8; 32];                 // the B line's hash
+var ig_s_pnext: [u8; 5] = "next=";
+var ig_s_pfed: [u8; 5] = " fed=";
+var ig_s_pp2p: [u8; 5] = " p2p=";
+
+// The poll's delay at the tip: p2p_poll_ms= while peers deliver.
+fn ig_poll_at(now: u64) -> u64 {
+    if ig_p2p_at != 0 && now < wadd(ig_p2p_at, IG_P2P_FRESH_NS) && ig_p2p_poll_ns > ig_poll_ns {
+        return ig_p2p_poll_ns;
+    }
+    return ig_poll_ns;
+}
+
+// A hex digit's value, 16 when it is not one.
+@total fn ig_nib(c: u64) -> u64 {
+    if c >= '0' && c <= '9' {
+        return c - '0';
+    }
+    if c >= 'a' && c <= 'f' {
+        return c - 'a' + 10;
+    }
+    if c >= 'A' && c <= 'F' {
+        return c - 'A' + 10;
+    }
+    return 16;
+}
+
+// "0x" and 64 hex digits at tf_in[o..e) into ig_p2ph: 1 when well formed.
+fn ig_p2p_hash(o: u64, e: u64) -> u64 {
+    if wadd(o, 66) > e || tf_in8(o) != '0' || tf_in8(wadd(o, 1)) != 'x' {
+        return 0;
+    }
+    let i = 0;
+    while i < 32 fuel 32 {
+        let h = ig_nib(tf_in8(wadd(o, 2 + 2 * i)));
+        let l = ig_nib(tf_in8(wadd(o, 3 + 2 * i)));
+        if h > 15 || l > 15 {
+            return 0;
+        }
+        ig_p2ph[i] = h * 16 + l;
+        i = i + 1;
+    }
+    return 1;
+}
+
+fn ig_p2p_reply(fed: u64) -> u64 {
+    if tf_rec_open(TF_ACT_REPLY) == 0 {
+        return 1;
+    }
+    tf_rec_mem(bufaddr(ig_s_pnext), 5);
+    tf_rec_dec(ig_next);
+    tf_rec_mem(bufaddr(ig_s_pfed), 5);
+    tf_rec_dec(fed);
+    tf_rec_mem(bufaddr(ig_s_pp2p), 5);
+    tf_rec_dec(ig_p2pn);
+    tf_rec_close();
+    return 1;
+}
+
+// A "#p2p" event of len bytes: its blocks fed when each is the next one.
+fn ig_p2p(len: u64, now: u64) -> u64 {
+    if ig_ready == 0 && ig_begin() == 0 {
+        return ig_p2p_reply(0);
+    }
+    let fed = 0;
+    let take = 0;                      // in a B line's block that is ig_next
+    let n = 0;
+    let bo = 0;
+    let be = 0;
+    let zo = 0;
+    let ze = 0;
+    let o = 5;
+    let it = 0;
+    while o < len && it < TF_IN_CAP fuel TF_IN_CAP {
+        it = it + 1;
+        let e = tf_cfg_end(o, len);
+        let c = tf_in8(o);
+        if c == 'B' && wadd(o, 2) < e {
+            take = 0;
+            zo = 0;
+            ze = 0;
+            if ig_cnt[15] == 0 && ig_id_need() == 0 {
+                if cfp_flush_due() == 1 {
+                    ig_commit(now, 1);
+                }
+                n = ig_udec(wadd(o, 2), e);
+                if n == ig_next && ig_up < e && ig_p2p_hash(wadd(ig_up, 1), e) == 1 {
+                    take = 1;
+                    bo = o;
+                    be = e;
+                }
+            }
+        } else if c == 'Z' && take == 1 {
+            zo = o;
+            ze = e;
+        } else if c == 'R' && take == 1 && ze > zo {
+            take = 0;
+            if ig_par == 1 {
+                ig_par = 0;
+                cfp_restore(n);
+            }
+            fo_line_in(bo, wsub(be, bo));
+            fo_line_in(zo, wsub(ze, zo));
+            fo_line_in(o, wsub(e, o));
+            let nb = ig_drain();
+            mem_copy(bufaddr(ig_last_hash), bufaddr(ig_p2ph), 32);
+            ig_next = wadd(n, 1);
+            ig_cnt[0] = ig_next;
+            ig_raw_reset(ig_next);
+            if n > ig_head {
+                ig_head = n;
+            }
+            if nb > 0 && ig_lastok == 0 && ig_stop_bad == 1 {
+                ig_cnt[15] = n;
+            }
+            ig_unc = wadd(ig_unc, 1);
+            ig_p2pn = wadd(ig_p2pn, 1);
+            fed = wadd(fed, 1);
+            ig_commit(now, 0);
+        }
+        o = wadd(e, 1);
+    }
+    if fed > 0 {
+        ig_p2p_at = now;
+        // the poll's answer in flight is for blocks fed here: dropped
+        ig_gen = wadd(ig_gen, 1);
+        ig_ft = 0;
+        tf_emit_alarm(wadd(now, ig_poll_at(now)));
+    }
+    return ig_p2p_reply(fed);
 }
 
 // ---- RPC ----
@@ -2042,8 +2206,8 @@ var ig_k_method: [u8; 6] = "method";
 var ig_m_status: [u8; 9] = "tf_status";
 var ig_m_bn: [u8; 15] = "eth_blockNumber";
 var ig_r_res: [u8; 10] = ",\"result\":";
-const IG_SNN = 200;
-var ig_s_names: [u8; 200] = "ok,bad,err,fin_ok,fin_desc,blocks,txs,import_us,next,head,lag_blocks,lag_ms,last_txs,posts,calls,raw_txs,stopped,wcap,uncommitted,fin_us_avg,fin_us_max,id_epoch,id_verified,id_bad,id_us_avg,id_us_max,";
+const IG_SNN = 204;
+var ig_s_names: [u8; 204] = "ok,bad,err,fin_ok,fin_desc,blocks,txs,import_us,next,head,lag_blocks,lag_ms,last_txs,posts,calls,raw_txs,stopped,wcap,uncommitted,fin_us_avg,fin_us_max,id_epoch,id_verified,id_bad,id_us_avg,id_us_max,p2p,";
 var ig_s_idsrc: [u8; 13] = "\"id_source\":\"";
 var ig_s_anchor: [u8; 6] = "anchor";
 var ig_s_chain: [u8; 5] = "chain";
@@ -2153,6 +2317,9 @@ fn ig_rpc(len: u64) -> u64 {
     if len >= 5 && tf_in_eq(0, bufaddr(ig_s_fin), 5) == 1 {
         return ig_finb(len);
     }
+    if len >= 5 && tf_in_eq(0, bufaddr(ig_s_p2p), 5) == 1 {
+        return ig_p2p(len, tf_now());
+    }
     cj_set(len);
     let root = cj_ws(0);
     let m = cj_get(root, bufaddr(ig_k_method), 6);
@@ -2216,7 +2383,7 @@ fn ig_rpc(len: u64) -> u64 {
     }
     tf_rec_u8(34);
     let k = 0;
-    while k < 26 fuel 26 {
+    while k < 27 fuel 27 {
         ig_name(k);
         let v = 0;
         if k <= 6 {
@@ -2260,8 +2427,10 @@ fn ig_rpc(len: u64) -> u64 {
             if ig_id_nv > 0 {
                 v = ig_id_us / ig_id_nv;
             }
-        } else {
+        } else if k == 25 {
             v = ig_id_usmax;
+        } else {
+            v = ig_p2pn;
         }
         tf_rec_dec(v);
         k = k + 1;

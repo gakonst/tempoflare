@@ -14,6 +14,8 @@ through a recording proxy. `tests/cf/replay.mjs` holds the wasm core to it.
 | `  first` | the first block |
 | `follow_<start>_<n>.bin.gz` | a recorded live run of the core itself (`follow_host.mjs --record`), for `follow_replay.sh` |
 | `ingest_ids_2042_2406.bin.gz` | the boundary blocks of epochs 2042..2405 (`eth_getBlockByNumber(b, false)`) and their certificates (`consensus_getFinalization`, without its `block`), `node tests/cf/fetch_ids.mjs 2042 2406 OUT`, for `ingest_id.sh` and `ingest_replay.sh` |
+| `ingest_ids_2406_2411.bin.gz` | the same for epochs 2406..2410 (`fetch_ids.mjs 2406 2411 OUT`), so `p2p_feed.mjs` proves epoch 2411's identity |
+| `p2p_52089302_59.txt.gz` | tempolang's p2p_fetch (scripts/cf-p2p-core.sh, under node with JSPI) on mainnet's p2p network from 52,089,302: 59 blocks, 53 of them with their own tempo/1 certificate (B, Z, R lines), after a K line (epoch 2411's boundary block's extra data, unused); for `p2p_feed.mjs` |
 
 A blk line's `us=` and `lag_ms=` are wall times: lines are compared up to
 `us=`. The block hash in it covers the header, so its state root, receipts
