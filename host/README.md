@@ -109,6 +109,8 @@ set none or a step rolled back. Steps stay one at a time inside
 |---|---|
 | `POST /` | JSON-RPC (one or a batch of up to 100), routed as in the table above |
 | `GET /status` | the core's `tf_status` (one RPC step on the Chain DO) with `height` as a number, upstream's latest and finalized heights (one batched request to `TF_RPC`), `lag_finalized` and `lag_latest`, and the host's stats (steps, rollbacks, last error, TICKs, fetches, budget drops, the last alarm's ticks, steps, fetches and ms) |
+| `GET /` | the homepage (host/ui, below) when the worker has its `ASSETS` binding; else one line of text |
+| `GET /blocks?since=N` | the block probe (below): the Chain DO's last blocks past N with what each cost on Cloudflare, read-only, no admin token, no step |
 | `GET /blob/<key>` | an R2 object (only with R2) |
 | `GET /_tf/blocks` | public, read-only: the last per-block timing records (below) |
 | `/_tf/p2p` | admin: the Peer DO's counters, sockets, probe, peer scores and logs; `times=1` its per-block timings `[n, timestamp, rpc, p2p, fed, rpcu]`, `forget=1`, `restart=1`, `abort=1` |
@@ -173,6 +175,60 @@ GET /status  ->  { ..., "import_us": <the last block's step in us>, "e2e": {
 `reads` is keyed by Durable Object (`chain` today), so shards can add
 their own entries next to it. Records live in the DO's memory only: an
 eviction or a deploy starts the ring again.
+
+## The block probe and the homepage
+
+`BlockProbe` (host/worker.js) wraps the Chain DO's `core.step` and counts,
+for every block the core executes, what it cost on Cloudflare: the fetch the
+step answered (host, calls, parts, bytes, status, 429 retries, ms from the
+FETCH to its answer, pacing included), the step's `pg_get` (hits, bytes),
+`pg_put`/`pg_del` and the rows SQLite reported, bytes in and out, the alarm
+it ran in, the batch commit that made it durable, and every check's verdict
+from the core's own `blk` log line. Fixed rings (256 blocks, 32 commits, 32
+alarms, 2,048 samples a stage), nothing written to storage; a failure of the
+probe is counted (`probe_errors`) and never touches a step.
+
+The clock: Workers move `Date.now()` only when I/O completes, not during
+synchronous work and not in a timer (a 0 ms timer after a 1 s import step
+read 0 ms on Cloudflare). A step is timed from its start (the fetch's
+answer) to the moment `ctx.storage.sync()` resolves after it; for a
+committing step that includes the commit's durability (3 of 5 replicas).
+
+`GET /blocks` answers
+
+| Field | What |
+|---|---|
+| `chain`, `colo`, `edge_colo` | the Chain DO's name, its colo (cdn-cgi/trace from the DO, once), the colo that served this request |
+| `db_bytes`, `r2`, `replicas`, `commit_blocks` | `sql.databaseSize`, whether R2 is bound, replica DOs (0), `commit_blocks=` |
+| `host` | the host's stats (steps, rollbacks, alarms, ticks, fetches, subrequests, calls, statuses, 429 retries, pacing) |
+| `totals` | since this object started: steps by kind, blocks, bad, rollbacks, commits, pg_get/put/del, rows read and written, bytes in and out |
+| `pending` | blocks executed since the last commit |
+| `e2e` | `{window, ms: {fetch, step, verified, batch_wait, commit_step, durable}}`, each `{p50, p90, p99, max, n}` in ms (the names /status's `e2e.ms` uses) |
+| `blocks[]` | `{n, hash, txs, ok, checks: {link, hdr, ..., fin, code}, lag_ms, t, alarm, src: {kind: "rpc", host, tag, status, bytes, ms, calls, parts, tries}, step: {k, in_b, out_b, gets, hits, get_b, puts, put_b, dels, rows_read, rows_written, wrote, ms}, commit, ms: {fetch, step, verified, batch_wait, commit_step, durable}}`; `step` is shared by the k blocks one step ran, `ms.step` is its time over k |
+| `commits[]`, `alarms[]` | the last batch commits (`{seq, from, to, blocks, rows_written, puts, put_b, dels, step_ms}`) and alarms |
+
+The stages: `fetch` the FETCH to its answer; `step` the wasm step that
+decoded the block, verified its certificate, executed it, read its pages
+and checked its roots (one synchronous step, so not split further);
+`verified` the answer to the end of that step; `batch_wait` from there to
+the commit step; `commit_step` the commit step and its durability;
+`durable` the answer to durable. A block from a p2p peer would carry
+`src.kind = "p2p"` and the homepage shows a peer DO in place of the fetch.
+
+The homepage (`host/ui`, React on Tempo's product design system
+`@tempoxyz/ds`) polls `/blocks` every second and `/status` every 5 s, reads
+rpc.tempo.xyz's head from the browser, and every 10 s compares our
+`eth_getBlockByNumber` at our head with rpc.tempo.xyz's field by field. It
+shows our head against upstream's and the lag, the counters (verified since
+import, bad blocks, rollbacks), the e2e stages (`/status`'s `e2e.ms` when
+the host has it, else the probe's), each recent block's checks, and the
+Cloudflare path of the latest (or a selected) block: the DO alarm, the
+upstream subrequest, the wasm step and its checks, DO SQLite reads, the
+batch commit and DO storage, with R2 and replicas when bound, replayed
+stage by stage as blocks arrive. `sh scripts/ui-build.sh` builds it into
+`host/ui/dist` (committed, so a deploy needs no npm); `scripts/deploy.sh
+app` ships it as the worker's static assets (`[assets]`, binding `ASSETS`,
+`run_worker_first`, so `POST /` stays JSON-RPC).
 
 ## Configuration (wrangler vars)
 
