@@ -809,7 +809,7 @@ the real store).
 | `src-tl/cf/snap_wasm.tl` | the follower's snapshot hooks without files; `cfs_header` takes a checked header into the follower |
 | `src-tl/cf/pg_defer.tl` | the write-back layer over the host's pages: commit every few blocks, each key written once |
 | `src-tl/cf/dev_wasm.tl` | what is left of pg_sim.tl's world on wasm (no device file, stats or diff file) |
-| `src-tl/cf/store_cfg_wasm.tl` | the store's caches at about half of store_cfg.tl (31 MiB) |
+| `src-tl/cf/store_cfg_wasm.tl` | the store's caches at about a third of store_cfg.tl (20 MiB), room for the JSON-RPC |
 | `CF_INGEST` (default `src-tl/cf/ingest_none.tl`) | the block ingest: `ig_init(start, boot)`, `ig_cfg(n)`, `ig_tick(now)`, `ig_fetched(len, now)`, `ig_rpc(len) -> 0/1` |
 | `CF_RPC` (default `src-tl/cf/rpc_none.tl`) | `rpc_full(len)`: methods nobody else answered |
 
@@ -842,7 +842,7 @@ the real store).
   `cs_exists`, `cs_has_storage`, `cs_cc`, `cs_head_num`,
   `cs_head_root`.
 - **Memory.** 120 MiB declared, 28 MiB of it the arena (static globals
-  about 76 MiB, of which the store's 31 and the write-back table's 3.8;
+  about 65 MiB, of which the store's 20 and the write-back table's 3.8;
   measured below).
 
     sh scripts/cf-full-core.sh                                  # target/cf/full.wasm
@@ -939,5 +939,13 @@ block and 14.3 every 64 (est. 7.2 M and 2.3 M a day at 160,000 blocks a
 day: about $7 and $2.3 a day past the included 50 M a month).
 
 Not yet: a deploy (the lead deploys); a block that writes more than 8,192
-accounts or 32,768 slots halts (the wasm store's pinned limits); the parallel snapshot import (one DO, one step
+accounts or 16,384 slots halts (the wasm store's pinned limits); the parallel snapshot import (one DO, one step
 at a time: about 4 to 6 minutes of CPU for 870 MB).
+
+The store's caches were then cut to 20 MiB (store_cfg_wasm.tl: slots
+32,768, trie rows 4,096, journal 3 MiB, 16,384 slots a block) to leave room
+for the JSON-RPC: over the same 400 blocks (committing every 64) 27.35 ms of
+CPU a block against 27.51, the same 14.3 rows written, and the heap at boot
+70,385,664 B against 81,920,000. The 49,882,120 snapshot imports in 1,331
+commits with 102.6 s of CPU (137.7 ms a MiB), root ok, a 2.53 GB SQLite
+file, and its next 40 blocks all ok.
