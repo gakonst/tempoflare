@@ -750,8 +750,11 @@ logs and the rest) linked into the core, not a new call path.
   36.0 MiB with the first sizing, 426.5 MiB of statics with none). In lane
   C's full-state core (scripts/cf-full-core.sh, measured at CF_MEM_MIB=130
   under tests/cf/full_host.mjs): heap end 91,172,864 bytes without the RPC
-  and 100,876,288 with it (+9.25 MiB), arena +0.7 MiB; at its 120 MiB it
-  does not fit until the store's caches give up about 10 MiB.
+  and 100,876,288 with it (+9.25 MiB), arena +0.7 MiB. With the store's
+  caches at 20 MiB (lane C's 300342f) it fits the core's 120 MiB (28 MiB
+  arena): over the 49,882,120 snapshot and 40 blocks, heap end 79,638,528
+  without the RPC and 89,341,952 with it (+9.25 MiB), below the arena's
+  start at 96,468,992.
 - **The full-state core's hooks.** CF_NODE_RPC=1 CF_RPC=src-tl/cf/rpc_full.tl
   with its CF_AFTER tail (cf-tlc.sh swaps norpc.tl for rpc.tl there);
   step_full.tl calls `tfr_boot()` after the follower starts and `tfr_flush()`
@@ -775,6 +778,7 @@ same block (results after JSON normalization, errors by code):
 | the wasm core (cf-rpc-core.sh), mainnet genesis and blocks 1..39, under rpc_host.mjs | 39 | 92 of 92, and 92 of 92 from a fresh instance over the same tables |
 | the same core under host/worker.js in local workerd (wrangler 4.169.1 dev), blocks fed through /_tf/rpc, requests at / | 39 | 92 of 92 (x-tf-source: chain), and 92 of 92 after /_tf/restart |
 | lane C's full-state core with the RPC (merge on branch laneD-int-C), its full_host.mjs (pages in node:sqlite), the 3840 snapshot as "#snap" events and 420 blocks | 4,260 | 59 of 59; 59 of 59 from a fresh instance; 59 of 59 with a commit every 16 blocks and a restart every 37 steps |
+| lane C's full-state core with the RPC at its 120 MiB (store caches at 20 MiB), the 781 MB snapshot of block 49,882,120 as "#snap" events (102 s), blocks to 49,882,160 with deferred commits (--defer 64) | 49,882,160 | 286 of 286 (eth_call 112/112); RPC step CPU median 0.054 ms, max 5.24 ms |
 
 The offline gate (`sh tests/cf/rpc_replay.sh`, cf_rpc in scripts/test.sh, 11 s)
 runs the wasm and x86 rows at 39 and 4,260 against the recorded answers
