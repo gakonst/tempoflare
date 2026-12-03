@@ -135,7 +135,7 @@ app() {
     echo '[vars]'
     echo "TF_RPC = \"${TF_RPC:-https://rpc.tempo.xyz}\""
     echo "TF_START = \"${TF_START:-}\""
-    echo "TF_CONFIG = \"$cfg\""
+    printf 'TF_CONFIG = "%s"\n' "$cfg" # printf: dash's echo would turn the \n into newlines
     echo "TF_CHAIN = \"${TF_CHAIN:-chain}\""
     echo "TF_MEMORY_PAGES = \"$pages\""
     echo "TF_ALARM_BUDGET_MS = \"${TF_ALARM_BUDGET_MS:-20000}\""
