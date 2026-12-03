@@ -1105,7 +1105,7 @@ export class Chain extends DurableObject {
   stats() {
     const ob = this.core.sql.exec('SELECT COUNT(*) AS n FROM tf_outbox').toArray()[0].n;
     this.hstats.rate = Math.round(this.rate ?? 0);
-    return { ...this.core.stats, sql: this.core.sql.counts(), ...this.hstats, seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size, paused: this.paused(), next_alarm: this.nextAlarm ? new Date(this.nextAlarm).toISOString() : null };
+    return { ...this.core.stats, sql: this.core.sql.counts(), ...this.hstats, seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size, paused: this.paused(), db_bytes: this.ctx.storage.sql.databaseSize, next_alarm: this.nextAlarm ? new Date(this.nextAlarm).toISOString() : null };
   }
 
   // GET /status: the core's tf_status (one RPC step) and the host's stats.
