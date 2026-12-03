@@ -22,9 +22,12 @@ produced it or the file it comes from; (est.) marks arithmetic.
    the last commit. It reads the head row and executes them again, and
    gets the same state, because the blocks are final and execution is
    deterministic.
-4. **One Chain DO per chain.** Mainnet's state is 2.8 to 3.4 GB of DO
-   SQLite (est.) against a 10 GB limit. No sharding, no read replicas, no R2
-   diff log by default. Each has a trigger below that would add it.
+4. **One Chain DO per chain, for now.** Mainnet's state measured 2.52 GB
+   of DO SQLite at block 49,882,120 and 3.73 GB at 51,970,605 (full-state
+   core in local workerd), against a 10 GB limit. No sharding, no read
+   replicas and no R2 diff log by default. Each has a trigger below, and the
+   size trigger is close: at the last two weeks' pace, 7.5 GB is about 6
+   weeks away (est.).
 5. **Bounded everywhere.** Fixed caches in wasm memory, a dirty-set budget
    that forces a commit instead of halting, the snapshot imported in
    resumable chunks of at most one event (4 MiB), and the DST extended to
@@ -126,6 +129,13 @@ the top of every trie. The included 50 M rows are per account and shared
 with every other object, so the dollar column is an upper bound on what
 W saves, not a bill.
 
+The full-state core confirms the model with real rows: with every pg_put
+and pg_del buffered per key in wasm memory and written once at the commit
+(src-tl/cf/pg_defer.tl: 8,192 slots and 3 MiB of values, a flush due at a
+quarter full), 400 mainnet blocks 51,981,781..51,982,180 wrote 45.1 rows a
+block committing every block, 26.7 every 8 and 14.3 every 64, and its CPU
+was 25.2 ms a block at one block a commit and 22.2 ms at 64.
+
 The rule, for the core (src-tl/cf/store.tl and the step machine):
 
 - **Commit when** W = 64 blocks have executed since the last commit, or the
@@ -185,12 +195,23 @@ A hex Patricia trie of n random keys has 0.32 to 0.38 branch rows per key
 | C | 8,890+ codes | ~55 MB |
 | total | | **2.8 to 3.4 GB of 10 GB**, 3.6 to 4.4 times the TLSNAP02 |
 
-Growth: the TLSNAP02 went 733 to 781 MB over the 1,007,621 blocks from
-48,874,499 to 49,882,120 (about 6.3 days), and accounts 348,743 to 612,793.
-At 3.6 to 4.4 times, that is 170 to 210 MB of SQLite in those 6.3 days (est.), and 7.5
-GB (3/4 of the limit, the control plane's pressure point) in roughly 4 to 6
-months at that pace (est.). Accounts grew 76% in that week, so the pace may
-not hold: the trigger is a measurement, not this estimate.
+**Measured since** (the full-state core with the write-back layer
+src-tl/cf/pg_defer.tl, importing TLSNAP02 in resumable 4 MiB steps in
+local workerd): the 49,882,120 snapshot imported to 2,524,491,776 B of DO
+SQLite in 14.7 M rows (172 B a row on average, 3.2 times the TLSNAP02),
+under the estimate above, which assumed the synthetic chain's 364 B trie
+rows. The 51,970,605 snapshot plus about 11,000 followed blocks came to
+3.73 GB. The import survived a restart of the machine in the middle (it
+resumed at byte 360,709,026 and the root matched).
+
+Growth: 2.52 to 3.73 GB over about 2.1 M blocks (49,882,120 to about
+51,981,600, about 13.1 days at 0.54 s) is about 92 MB a day (est.). At that
+pace 7.5 GB (3/4 of the limit, the control plane's pressure point) is
+about 41 days after 51,970,605 and 10 GB about 68 days (est., linear). That
+is faster than the snapshot alone suggests (733 to 781 MB over the 6.3 days
+before 49,882,120, with accounts going from 348,743 to 612,793), and part of
+the 3.73 GB may be the followed blocks' free pages rather than live state;
+the trigger is the measured databaseSize, not this estimate.
 
 **Why not shard by trie subtree now.** With shard DOs owning subtrees and
 the Chain DO ordering blocks, every cache miss during execution becomes a
@@ -206,7 +227,9 @@ single object also keeps the block's commit atomic for free.
 
 **Trigger.** databaseSize (ctx.storage.sql.databaseSize, which the host
 should report in tf_status) at 7.5 GB, or projected to reach it within 8
-weeks. Then, in order: shrink the N table (it is about 60% of the bytes,
+weeks. By the growth above the projection already meets that, so the first
+step starts now: report databaseSize daily, separate free pages
+(PRAGMA freelist_count) from live rows, and then, in order: shrink the N table (it is about 60% of the bytes,
 est.: rows that embed only child hashes and not leaf keys, fewer levels
 stored), delete dead incarnations in batches of at most 20,000 rows a step,
 and only then shard, with the Chain DO keeping the hot set and prefetching
@@ -292,8 +315,8 @@ nanocode-sim's mutations, on the world seams the cf DSTs already use.
 
 Production: none of the numbers ran on Cloudflare. The mainnet write sets
 are 600 quiet blocks (0.45 transactions a block); a busier chain writes
-more rows a block and deduplicates differently. Mainnet's trie row sizes and
-its SQLite size need the TLSNAP02 import, which needs the snapshot. The
-re-execution cost of a full-state core is estimated from the witness core's.
+more rows a block and deduplicates differently. The SQLite sizes are local
+workerd's databaseSize, not production's. The replay estimate uses the
+witness core's 32.7 ms a block; the full-state core measured 22.2 to 25.2 ms.
 DO-to-DO round-trip latency was not measured (local workerd runs every
 object in one process).
