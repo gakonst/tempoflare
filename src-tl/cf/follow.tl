@@ -173,6 +173,7 @@ fn fo_run(n: u64) -> u64 {
     let t = get_tag();
     if t != 0 {
         fol_tag(t);
+        tfr_after_line();
     }
     return 0;
 }
