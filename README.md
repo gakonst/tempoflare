@@ -1342,7 +1342,7 @@ set-up, not the node (tempoflare-full measured 47 to 76 ms p50 with a kept
 connection, rpc.tempo.xyz 82 to 97 ms).
 
 Open: debug_trace* and trace_* (tempolang's tracer needs its capture ring
-and 32 MiB of staging; the core has about 3.8 MiB of heap left, so tracing
+and 32 MiB of staging; the core has about 3.7 MiB of heap left, so tracing
 needs its own object: a replica fed by the diff log that runs a tracing
 build over the same history); eth_getProof answers unavailable (the store
 keeps only the head's trie); eth_simulateV1 and eth_callMany; archive
