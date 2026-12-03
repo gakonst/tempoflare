@@ -353,6 +353,76 @@ state but a commit record, so it needs no state store, R2 or replicas.
     node tests/cf/follow_host.mjs target/cf/follow.wasm --live --behind 250 --blocks 200 \
         --restart-every 60 --dup --shuffle            # live mainnet under a node host like the Chain DO
 
+## The block ingest (ingest branch)
+
+The full-state core's input, without witnesses: `src-tl/cf/ingest.tl`
+(prefixes `ig_`, `ir_`) asks the upstream only for what any Ethereum
+JSON-RPC serves: `eth_blockNumber`, `eth_getBlockByNumber(n, true)` and
+`consensus_getFinalization({height})`, and, only for a transaction whose
+JSON it cannot re-encode (a 0x76 with a key authorization or an AA
+authorization list), `eth_getRawTransactionByBlockNumberAndIndex`. No
+`eth_getProof`, no traces, no `debug_*`. The upstream is `rpc=`
+(https://rpc.tempo.xyz in the configs here).
+
+- **Blocks rebuilt from JSON.** Tempo's header (general and shared gas
+  limits, the millisecond part, the Ethereum header, the consensus context)
+  and every transaction type (legacy, 0x1, 0x2, 0x4, 0x76 with secp256k1,
+  P256, WebAuthn, keychain and configurable-account signatures; a
+  secp256k1 v tried as 27 + parity, then as the parity) are RLP-encoded
+  again. Before the follower sees a block, keccak(header) must equal the
+  block's hash and keccak(envelope) every transaction's hash; a block that
+  fails is never fed (`err`, retried after a backoff). The follower then
+  verifies the certificate against that hash, links the block to its
+  parent, executes it and checks the roots, bloom and gas.
+- **Finalized only, block by block.** One fetch in flight: the head, then
+  blocks from `next` (up to 8 a fetch while behind, `ahead=`) with their
+  certificates; a block is applied once its certificate exists, so there is
+  nothing to roll back at the tip. At the tip the next poll waits
+  `poll_ms=` (default 250). A block counted bad stops the ingest
+  (`stopped` in tf_status) unless `stop_bad=0`: the store's commits are
+  irreversible.
+- **Embedding.** The full-state core (`src-tl/cf/full.tl`) gives
+  `cfx_ready`, `cs_head_num`, `cfp_restore` and `cfp_save` and calls
+  `ig_init`, `ig_cfg`, `ig_tick`, `ig_fetched` and `ig_rpc`; each step
+  that imported blocks commits once: the ingest's record (table 8, key `i`:
+  counters, last hash, the bad-block ring), `cfp_save()`, `pg_sync()`.
+  `scripts/cf-ingest-core.sh` builds a test core with no store
+  (`tests/cf/ingest_step.tl`), which checks header, body, transactions
+  root, senders and certificate but cannot execute (exec and state na).
+- **tf_status**: height, hash, ok, bad, err, fin_ok, fin_desc, blocks, txs,
+  import_us, next, head, lag_blocks (the upstream's head minus the height),
+  lag_ms, last_txs, posts, calls, raw_txs, stopped, wcap, bad_fields,
+  bad_last, last.
+
+Measured (the test core under the node host on the shared box, live
+https://rpc.tempo.xyz):
+
+- **Rebuild** (`node tests/cf/ingest_rlp.mjs target/cf/ingest.wasm
+  <JSON of 3,000 recent blocks>`): 1,234 blocks with transactions
+  (51,971,589..51,974,588), every header hashing to its block's hash; 1,543
+  transactions, 1,537 rebuilt from the JSON with their hashes, the 6 with a
+  key authorization left for the raw fetch (in that range: 1,281 0x76, 193
+  0x2, 66 legacy, 3 0x4).
+- **Live at the tip** (`node tests/cf/follow_host.mjs target/cf/ingest.wasm
+  --live --behind 2 --blocks 3600 --cfg stop_bad=0`): 3,600 blocks
+  51,977,085..51,980,684 in 1,933.9 s (1.861 blocks/s, the chain's pace),
+  2,017 txs, err 0, fin_ok 3,600, header, body, transactions root and
+  senders ok in all 3,600, 1 transaction fetched raw. From the block's
+  timestamp to its import: median 839 ms, p90 984, p99 1,077, max 2,301 (the
+  first block); lag_blocks (head minus height when imported) median 0, p99
+  0, max 2. Upstream: 1.51 POSTs, 4.53 calls and 7,258 bytes a block. Core
+  CPU a block median 34.8 ms, p99 80.4 (no execution in this core).
+- **Offline gate** (`sh tests/cf/ingest_replay.sh`, `cf_ingest` in
+  scripts/test.sh): the rebuild over 24 recorded blocks with every type
+  above, then a recorded 24-block window (51,972,210.., 4 blocks with key
+  authorizations, 6 raw transactions) replayed plain and with every answer
+  twice, shuffled, and a restart after each of the first 6 FETCHED steps.
+
+Every core's tf_status also shows `bad_fields` (per verdict field, hdr
+through fin, the blocks whose value was not ok) and `bad_last` (the last 8
+bad blocks), kept in the commit record (`src-tl/cf/badring.tl`, gate
+`cf_bad`: a tampered certificate is counted fin=bad and survives restarts).
+
 ## Status
 
 See "What is real" below, updated as each piece lands with the command that
