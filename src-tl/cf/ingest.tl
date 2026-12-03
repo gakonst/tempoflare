@@ -61,7 +61,10 @@ const IG_T = 8;                        // the record's pg table
 const IG_CN = 16;                      // counters in the record
 const IG_RECH = 128;                   // the last hash's offset in the record
 const IG_RECB = 160;                   // the bad ring's offset (BR_RECN bytes)
-const IG_RECN = 376;
+const IG_RECN0 = 376;                  // the record before the identity's fields (still read)
+const IG_RECI = 376;                   // the identity's offset: epoch, verified, source, bad, then its 96 bytes
+const IG_RECN = 504;
+const IG_KMAX = 32;                    // boundary blocks a fetch asks for while proving the identity (1 + 2 x 32 calls)
 const IR_CAP = 1048576;                // a block's RLP (vectors.tl RAW_CAP in wasm-tf)
 const IR_DEPTH = 8;
 const IG_RBCAP = 1048576;              // raw transactions of the block at ig_next
@@ -828,7 +831,12 @@ var ig_ntx: u64;
 // transactions missing (ig_mi[0 .. ig_mn), to fetch raw; with raw 0 none
 // are looked up).
 var ig_herr: u64;                      // 1 malformed, 2 header hash, 3 uncles, 4 too big
-fn ig_build(b: u64, num: u64, raw: u64) -> u64 {
+
+// The header of the block JSON at b rebuilt into ir_b (inside the block's
+// open list): 0 when keccak(header) is the block's hash (ig_bh), else 1
+// (ig_herr). Transactions are not read, so eth_getBlockByNumber(n, false)
+// answers too.
+fn ig_bhdr(b: u64) -> u64 {
     ir_reset();
     ig_herr = 0;
     if ig_w32(ig_get(b, K_HASH), bufaddr(ig_bh)) == 0 {
@@ -888,6 +896,13 @@ fn ig_build(b: u64, num: u64, raw: u64) -> u64 {
     keccak256(mem_sl(bufaddr(ir_b), IR_CAP, h0, hl), hl, bufaddr(ig_got_h));
     if mem_eq(bufaddr(ig_got_h), bufaddr(ig_bh), 32) == 0 {
         ig_herr = 2;
+        return 1;
+    }
+    return 0;
+}
+
+fn ig_build(b: u64, num: u64, raw: u64) -> u64 {
+    if ig_bhdr(b) != 0 {
         return 1;
     }
     // the transactions
@@ -1052,7 +1067,7 @@ fn ig_line_r() -> u64 {
 // ---- the counters and the record (table IG_T, key "i") ----
 var ig_cnt: [u64; 16];                 // next, ok, bad, err, fin_ok, fin_desc, blocks, txs, last, last_us, last_txs, last_lag_ms, posts, calls, raw_txs, stopped
 var ig_last_hash: [u8; 32];
-var ig_rec: [u8; 376];                 // IG_RECN
+var ig_rec: [u8; 504];                 // IG_RECN
 var ig_key: [u8; 1] = "i";
 var ig_line: [u8; 1024];
 var ig_linen: u64;
@@ -1206,6 +1221,7 @@ fn ig_one_line(s: u64, e: u64) -> u64 {
 }
 
 fn ig_save() -> u64 {
+    ig_id_sync();
     let r = bufaddr(ig_rec);
     let i = 0;
     while i < IG_CN fuel IG_CN {
@@ -1214,6 +1230,11 @@ fn ig_save() -> u64 {
     }
     mem_copy(mem_sl(r, IG_RECN, IG_RECH, 32), bufaddr(ig_last_hash), 32);
     br_save(mem_sl(r, IG_RECN, IG_RECB, BR_RECN));
+    tf_put_le64(mem_sl(r, IG_RECN, IG_RECI, 8), ig_ide);
+    tf_put_le64(mem_sl(r, IG_RECN, IG_RECI + 8, 8), ig_idn);
+    tf_put_le64(mem_sl(r, IG_RECN, IG_RECI + 16, 8), ig_ids);
+    tf_put_le64(mem_sl(r, IG_RECN, IG_RECI + 24, 8), ig_idbad);
+    mem_copy(mem_sl(r, IG_RECN, IG_RECI + 32, 96), bufaddr(ig_idb), 96);
     pg_put(IG_T, bufaddr(ig_key), 1, r, IG_RECN);
     tfr_flush();
     cfp_save();
@@ -1230,7 +1251,11 @@ fn ig_load() -> u64 {
         i = i + 1;
     }
     br_reset();
-    if n == IG_RECN {
+    ig_ide = NFIN_ANCHOR_EPOCH;
+    ig_idn = 0;
+    ig_ids = 0;
+    ig_idbad = 0;
+    if n == IG_RECN || n == IG_RECN0 {
         i = 0;
         while i < IG_CN fuel IG_CN {
             ig_cnt[i] = tf_le64(mem_sl(r, IG_RECN, 8 * i, 8));
@@ -1238,6 +1263,17 @@ fn ig_load() -> u64 {
         }
         mem_copy(bufaddr(ig_last_hash), mem_sl(r, IG_RECN, IG_RECH, 32), 32);
         br_load(mem_sl(r, IG_RECN, IG_RECB, BR_RECN));
+    }
+    // the last proven identity (a record from before it has none: proven again from the anchor)
+    if n == IG_RECN {
+        ig_idn = tf_le64(mem_sl(r, IG_RECN, IG_RECI + 8, 8));
+        ig_idbad = tf_le64(mem_sl(r, IG_RECN, IG_RECI + 24, 8));
+        if tf_le64(mem_sl(r, IG_RECN, IG_RECI + 16, 8)) == 1 {
+            ig_ide = tf_le64(mem_sl(r, IG_RECN, IG_RECI, 8));
+            ig_ids = 1;
+            mem_copy(bufaddr(ig_idb), mem_sl(r, IG_RECN, IG_RECI + 32, 96), 96);
+            nfin_set(ig_ide, bufaddr(ig_idb));
+        }
     }
     return 0;
 }
@@ -1254,7 +1290,18 @@ var ig_wmax: u64;
 var ig_poll_ns: u64;
 var ig_bo: u64;
 var ig_hold: u64;
-var ig_kneed: u64;                     // the follower has no identity yet: ask the boundary block first
+var ig_kneed: u64;                     // the fetch in flight proves the identity (boundary blocks, no blocks)
+var ig_ide: u64;                       // the epoch whose identity is proven (from the anchor's epoch on)
+var ig_idn: u64;                       // boundary blocks proven (by the walk, or followed)
+var ig_ids: u64;                       // ig_ide's identity: 0 the anchor (nfin_anchor), 1 from the chain (ig_idb)
+var ig_idbad: u64;                     // boundary blocks refused (header hash, certificate, outcome)
+var ig_idb: [u8; 96];                  // ig_ide's identity when from the chain
+var ig_kw: u64;                        // boundary blocks the walk's fetch in flight asked for
+var ig_kc: [u8; 4096];                 // a boundary block's certificate
+var ig_id_us: u64;                     // the walk's certificate checks: total and largest (us, this instance)
+var ig_id_usmax: u64;
+var ig_id_nv: u64;
+var ig_kbo: u64;                       // the backoff after a refused boundary (doubles: a 200 answer does not reset it)
 var ig_ready: u64;                     // started (the store was ready)
 var ig_start: u64;
 var ig_stop_bad: u64;
@@ -1344,15 +1391,44 @@ fn ig_send(now: u64) -> u64 {
     ig_call(1, bufaddr(ig_l_bn), 15);
     tf_rec_mem(bufaddr(ig_l_empty), 2);
     tf_rec_u8('}');
+    ig_kneed = ig_id_need();
     if ig_kneed == 1 {
-        let e = ig_next / IG_EPOCH;
-        let b = 0;
-        if e != 0 {
-            b = wsub(wmul(e, IG_EPOCH), 1);
+        // the walk: boundary blocks ig_ide + 1 .. with their certificates (ids 200000 + 2k, 200001 + 2k), no blocks
+        let kw = wsub(ig_next / IG_EPOCH, ig_ide);
+        if kw > ig_wcap {
+            kw = ig_wcap;
         }
-        ig_call(2, bufaddr(ig_l_gbn), 20);
-        ig_num(b, bufaddr(ig_l_false), 8);
-        tf_rec_u8('}');
+        if kw > IG_KMAX {
+            kw = IG_KMAX;
+        }
+        if kw == 0 {
+            kw = 1;
+        }
+        let k = 0;
+        while k < kw && k < IG_KMAX fuel IG_KMAX {
+            let bn = wsub(wmul(wadd(wadd(ig_ide, k), 1), IG_EPOCH), 1);
+            ig_call(wadd(200000, wmul(2, k)), bufaddr(ig_l_gbn), 20);
+            ig_num(bn, bufaddr(ig_l_false), 8);
+            tf_rec_u8('}');
+            ig_call(wadd(200001, wmul(2, k)), bufaddr(ig_l_fin), 25);
+            tf_rec_mem(bufaddr(ig_l_height), 11);
+            tf_rec_dec(bn);
+            tf_rec_mem(bufaddr(ig_l_hend), 2);
+            tf_rec_u8('}');
+            k = k + 1;
+        }
+        w = kw;
+        ig_kw = kw;
+        ig_rawq = 0;
+        tf_rec_u8(']');
+        if tf_rec_close() == 1 {
+            ig_ft = now;
+            ig_w = w;
+            ig_cnt[12] = wadd(ig_cnt[12], 1);
+            ig_cnt[13] = wadd(ig_cnt[13], ig_calls);
+        }
+        tf_emit_alarm(wadd(now, IG_RETRY_NS));
+        return 0;
     }
     let j = 0;
     while j < w && j < IG_WMAX fuel IG_WMAX {
@@ -1496,6 +1572,181 @@ fn ig_over_burst(len: u64) -> u64 {
     return 0;
 }
 
+// ---- the identity ----
+// A certificate is checked against the network identity (BLS group key) of
+// its epoch, which the DKG outcome in the extra data of the epoch's
+// boundary block (the last block of the epoch before) gives. The trust
+// root is the identity compiled into node/fin.tl for presto (nfin_anchor,
+// from epoch NFIN_ANCHOR_EPOCH). Nothing from the upstream is learned
+// until it is proven: for each epoch e from the last proven one up to the
+// next block's, the boundary block (e + 1) * IG_EPOCH - 1 is fetched with
+// its certificate; its header rebuilt from the JSON must hash to its hash,
+// and its certificate must verify (nfin_verify) against e's proven
+// identity; only then is its outcome learned (the follower's K line) as
+// e + 1's. The last proven (epoch, identity) is kept in the record, so a
+// boot proves only the boundaries since the last commit. While following,
+// the follower learns the next epoch's outcome from the boundary block it
+// verified and executed (ig_id_sync picks it up).
+
+// ig_ide forward to the next block's epoch when the follower learned its identity.
+fn ig_id_sync() -> u64 {
+    let ep = ig_next / IG_EPOCH;
+    if ep <= ig_ide {
+        return 0;
+    }
+    let s = nfin_find(ep);
+    if s >= NFIN_SLOTS {
+        return 0;
+    }
+    mem_copy(bufaddr(ig_idb), mem_sl(nfin_idsp(), NFIN_IDB, 96 * s, 96), 96);
+    ig_ide = ep;
+    ig_ids = 1;
+    ig_idn = wadd(ig_idn, 1);
+    return 1;
+}
+
+// 1 when the next block's epoch has no proven identity yet (presto only:
+// the anchor's chain).
+fn ig_id_need() -> u64 {
+    ig_id_sync();
+    if nfin_chain != 4217 {
+        return 0;
+    }
+    let ep = ig_next / IG_EPOCH;
+    if ep > ig_ide && ep > NFIN_ANCHOR_EPOCH {
+        return 1;
+    }
+    return 0;
+}
+
+// The bare (or 0x) hex certificate at o into ig_kc: its length, 0 if malformed.
+fn ig_kcert(o: u64) -> u64 {
+    let s = cj_hex_bare(o);
+    let n = cj_hn;
+    if s == TF_NONE {
+        s = cj_hex(o);
+        n = cj_hn;
+    }
+    if s == TF_NONE || n == 0 || n % 2 != 0 || n / 2 > 4095 {
+        return 0;
+    }
+    let k = 0;
+    while k < n / 2 && k < 4096 fuel 4096 {
+        let hi = cj_hexv(cj_c(wadd(s, 2 * k)));
+        let lo = cj_hexv(cj_c(wadd(s, 2 * k + 1)));
+        if hi > 15 || lo > 15 {
+            return 0;
+        }
+        ig_kc[k] = hi * 16 + lo;
+        k = k + 1;
+    }
+    return n / 2;
+}
+
+// Boundary k of the walk's answer, block bn = (e + 1) * IG_EPOCH - 1: 0
+// proven and its outcome learned as e + 1's, 1 not answered (again after a
+// backoff), 3 refused (never learned).
+fn ig_bnd(root: u64, k: u64, e: u64, bn: u64, st: u64) -> u64 {
+    let b = cj_result(root, wadd(200000, wmul(2, k)));
+    let f = cj_result(root, wadd(200001, wmul(2, k)));
+    if b == TF_NONE || f == TF_NONE || cj_num(ig_get(b, K_NUMBER)) != bn {
+        ig_ferr(3, st, bn);
+        return 1;
+    }
+    if ig_bhdr(b) != 0 {
+        ig_ferr(8, st, bn);
+        return 3;
+    }
+    let cn = ig_kcert(ig_get(f, K_CERT));
+    if cn == 0 {
+        ig_ferr(9, st, bn);
+        return 3;
+    }
+    // the follower's round order kept: a walk behind the rounds it already verified
+    // (an identity it could not learn while following) checks against nothing older
+    let s0 = nfin_seen;
+    let e0 = nfin_r_epoch;
+    let v0 = nfin_r_view;
+    if s0 == 1 && e0 >= e {
+        nfin_seen = 0;
+    }
+    let t0 = fol_now_us();
+    let v = nfin_verify(mem_sl(bufaddr(ig_kc), 4096, 0, cn), cn, bufaddr(ig_bh), bn, IG_EPOCH);
+    let dt = wsub(fol_now_us(), t0);
+    ig_id_us = wadd(ig_id_us, dt);
+    ig_id_nv = wadd(ig_id_nv, 1);
+    if dt > ig_id_usmax {
+        ig_id_usmax = dt;
+    }
+    if s0 == 1 && (nfin_seen == 0 || e0 > nfin_r_epoch || (e0 == nfin_r_epoch && v0 > nfin_r_view)) {
+        nfin_seen = 1;
+        nfin_r_epoch = e0;
+        nfin_r_view = v0;
+    }
+    if v != 0 {
+        ig_ferr(9, st, bn);
+        return 3;
+    }
+    // proven: the block is the chain's; its outcome is the next epoch's identity
+    let x = cj_hex(ig_get(b, K_EXTRA));
+    if x == TF_NONE || cj_hn >= IN_CAP - 3 {
+        ig_ferr(9, st, bn);
+        return 3;
+    }
+    ig_line_hex('K', x, cj_hn);
+    ig_drain();
+    let s = nfin_find(wadd(e, 1));
+    if s >= NFIN_SLOTS || nfin_o_epoch != wadd(e, 1) {
+        ig_ferr(9, st, bn);
+        return 3;
+    }
+    mem_copy(bufaddr(ig_idb), mem_sl(nfin_idsp(), NFIN_IDB, 96 * s, 96), 96);
+    ig_ide = wadd(e, 1);
+    ig_ids = 1;
+    ig_idn = wadd(ig_idn, 1);
+    return 0;
+}
+
+// The walk's answer: its boundaries in order, each proven before the next.
+fn ig_walk(root: u64, st: u64, now: u64) -> u64 {
+    ig_kneed = 0;
+    let r = 0;
+    let k = 0;
+    let got = 0;
+    while k < ig_kw && k < IG_KMAX fuel IG_KMAX {
+        let e = ig_ide;
+        let bn = wsub(wmul(wadd(e, 1), IG_EPOCH), 1);
+        r = ig_bnd(root, k, e, bn, st);
+        if r != 0 {
+            break;
+        }
+        got = got + 1;
+        k = k + 1;
+    }
+    if r == 3 {
+        ig_idbad = wadd(ig_idbad, 1);
+    }
+    // what was proven is committed (with nothing else pending: blocks run since
+    // the last commit are committed with their own), so a boot goes on from it
+    if (got > 0 || r == 3) && ig_unc == 0 {
+        ig_save();
+    }
+    if r == 3 {
+        ig_bo = ig_kbo;
+        ig_backoff(now);
+        ig_kbo = ig_bo;
+        return 0;
+    }
+    if r != 0 {
+        return ig_backoff(now);
+    }
+    ig_kbo = 0;
+    if ig_wcap < ig_wmax {
+        ig_wcap = wadd(ig_wcap, 1);
+    }
+    return ig_send(now);
+}
+
 // Block j of the answer (number n): rebuilt and fed. 0 imported, 1 not
 // available yet (no block or no certificate), 2 waiting for raw
 // transactions, 3 an error (logged, counted).
@@ -1632,15 +1883,7 @@ fn ig_fetched(len: u64, now: u64) -> u64 {
         ig_head = hd;
     }
     if ig_kneed == 1 {
-        let kb = cj_result(root, 2);
-        let x = cj_hex(ig_get(kb, K_EXTRA));
-        if x == TF_NONE || cj_hn >= IN_CAP - 3 {
-            ig_ferr(3, st, ig_next);
-            return ig_backoff(now);
-        }
-        ig_line_hex('K', x, cj_hn);
-        ig_drain();
-        ig_kneed = 0;
+        return ig_walk(root, st, now);
     }
     let got = 0;
     let wait = 0;
@@ -1781,7 +2024,12 @@ fn ig_init(start: u64, boot: u64) -> u64 {
     ig_w = 0;
     ig_bo = 0;
     ig_hold = 0;
-    ig_kneed = 1;
+    ig_kneed = 0;
+    ig_kw = 0;
+    ig_id_us = 0;
+    ig_id_usmax = 0;
+    ig_id_nv = 0;
+    ig_kbo = 0;
     ig_ready = 0;
     ig_par = 1;
     ig_rawq = 0;
@@ -1833,13 +2081,17 @@ var ig_k_method: [u8; 6] = "method";
 var ig_m_status: [u8; 9] = "tf_status";
 var ig_m_bn: [u8; 15] = "eth_blockNumber";
 var ig_r_res: [u8; 10] = ",\"result\":";
-var ig_s_names: [u8; 130] = "ok,bad,err,fin_ok,fin_desc,blocks,txs,import_us,next,head,lag_blocks,lag_ms,last_txs,posts,calls,raw_txs,stopped,wcap,uncommitted,";
+const IG_SNN = 200;
+var ig_s_names: [u8; 200] = "ok,bad,err,fin_ok,fin_desc,blocks,txs,import_us,next,head,lag_blocks,lag_ms,last_txs,posts,calls,raw_txs,stopped,wcap,uncommitted,fin_us_avg,fin_us_max,id_epoch,id_verified,id_bad,id_us_avg,id_us_max,";
+var ig_s_idsrc: [u8; 13] = "\"id_source\":\"";
+var ig_s_anchor: [u8; 6] = "anchor";
+var ig_s_chain: [u8; 5] = "chain";
 var ig_s_rlp: [u8; 5] = "#rlp\n";
 
 fn ig_name(k: u64) -> u64 {
     let i = 0;
     let n = 0;
-    while i < 130 && n < k fuel 130 {
+    while i < IG_SNN && n < k fuel IG_SNN {
         if ig_s_names[i] == ',' {
             n = n + 1;
         }
@@ -1847,7 +2099,7 @@ fn ig_name(k: u64) -> u64 {
     }
     tf_rec_u8(',');
     tf_rec_u8(34);
-    while i < 130 && ig_s_names[i] != ',' fuel 130 {
+    while i < IG_SNN && ig_s_names[i] != ',' fuel IG_SNN {
         tf_rec_u8(ig_s_names[i]);
         i = i + 1;
     }
@@ -1885,10 +2137,60 @@ fn ig_rlp(len: u64) -> u64 {
     return 1;
 }
 
-// tf_status, eth_blockNumber and the #rlp feed: 1 when it wrote the REPLY.
+// "#fin\n{"k": K, "number": n, "hash": "0x..", "certificate": ".."}": the
+// certificate checked K times (at most 10,000) against its epoch's identity,
+// as a block's is (the identity's line table cached), the follower's round
+// order kept as it was: "<ok> <bad>". For host/worker.js /_tf/finbench,
+// which times it across I/O (a Durable Object's clock does not move during
+// compute, so the core's own now() cannot).
+var ig_s_fin: [u8; 5] = "#fin\n";
+var ig_k_k: [u8; 1] = "k";
+fn ig_finb(len: u64) -> u64 {
+    cj_set(len);
+    let o = cj_ws(5);
+    let k = cj_num(cj_get(o, bufaddr(ig_k_k), 1));
+    if k == TF_NONE || k > 10000 {
+        k = 0;
+    }
+    let num = cj_num(ig_get(o, K_NUMBER));
+    let cn = ig_kcert(ig_get(o, K_CERT));
+    let ok = 0;
+    let bad = 0;
+    if num != TF_NONE && cn > 0 && ig_w32(ig_get(o, K_HASH), bufaddr(ig_bh)) == 1 {
+        let s0 = nfin_seen;
+        let e0 = nfin_r_epoch;
+        let v0 = nfin_r_view;
+        let i = 0;
+        while i < k && i < 10000 fuel 10000 {
+            nfin_seen = 0;
+            if nfin_verify(mem_sl(bufaddr(ig_kc), 4096, 0, cn), cn, bufaddr(ig_bh), num, IG_EPOCH) == 0 {
+                ok = ok + 1;
+            } else {
+                bad = bad + 1;
+            }
+            i = i + 1;
+        }
+        nfin_seen = s0;
+        nfin_r_epoch = e0;
+        nfin_r_view = v0;
+    }
+    if tf_rec_open(TF_ACT_REPLY) == 0 {
+        return 1;
+    }
+    tf_rec_dec(ok);
+    tf_rec_u8(' ');
+    tf_rec_dec(bad);
+    tf_rec_close();
+    return 1;
+}
+
+// tf_status, eth_blockNumber, the #rlp feed and #fin: 1 when it wrote the REPLY.
 fn ig_rpc(len: u64) -> u64 {
     if len >= 5 && tf_in_eq(0, bufaddr(ig_s_rlp), 5) == 1 {
         return ig_rlp(len);
+    }
+    if len >= 5 && tf_in_eq(0, bufaddr(ig_s_fin), 5) == 1 {
+        return ig_finb(len);
     }
     cj_set(len);
     let root = cj_ws(0);
@@ -1960,7 +2262,7 @@ fn ig_rpc(len: u64) -> u64 {
     }
     tf_rec_u8(34);
     let k = 0;
-    while k < 19 fuel 19 {
+    while k < 26 fuel 26 {
         ig_name(k);
         let v = 0;
         if k <= 6 {
@@ -1984,12 +2286,40 @@ fn ig_rpc(len: u64) -> u64 {
             v = ig_cnt[k - 1];
         } else if k == 17 {
             v = ig_wcap;
-        } else {
+        } else if k == 18 {
             v = ig_unc;
+        } else if k == 19 {
+            // the follower's certificate checks of blocks (this instance)
+            let nf = wadd(n_fin_ok, n_fin_bad);
+            if nf > 0 {
+                v = fin_us / nf;
+            }
+        } else if k == 20 {
+            v = fin_us_max;
+        } else if k == 21 {
+            v = ig_ide;
+        } else if k == 22 {
+            v = ig_idn;
+        } else if k == 23 {
+            v = ig_idbad;
+        } else if k == 24 {
+            if ig_id_nv > 0 {
+                v = ig_id_us / ig_id_nv;
+            }
+        } else {
+            v = ig_id_usmax;
         }
         tf_rec_dec(v);
         k = k + 1;
     }
+    tf_rec_u8(',');
+    tf_rec_mem(bufaddr(ig_s_idsrc), 13);
+    if ig_ids == 1 {
+        tf_rec_mem(bufaddr(ig_s_chain), 5);
+    } else {
+        tf_rec_mem(bufaddr(ig_s_anchor), 6);
+    }
+    tf_rec_u8(34);
     br_status();
     tf_rec_u8(',');
     tf_rec_u8(34);

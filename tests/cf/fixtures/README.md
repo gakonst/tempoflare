@@ -13,6 +13,7 @@ through a recording proxy. `tests/cf/replay.mjs` holds the wasm core to it.
 | `  follow.out` | the follower's output: TXG and blk lines, and the summary (all_ok=5, fin_ok=5) |
 | `  first` | the first block |
 | `follow_<start>_<n>.bin.gz` | a recorded live run of the core itself (`follow_host.mjs --record`), for `follow_replay.sh` |
+| `ingest_ids_2042_2406.bin.gz` | the boundary blocks of epochs 2042..2405 (`eth_getBlockByNumber(b, false)`) and their certificates (`consensus_getFinalization`, without its `block`), `node tests/cf/fetch_ids.mjs 2042 2406 OUT`, for `ingest_id.sh` and `ingest_replay.sh` |
 
 A blk line's `us=` and `lag_ms=` are wall times: lines are compared up to
 `us=`. The block hash in it covers the header, so its state root, receipts

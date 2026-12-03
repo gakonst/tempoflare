@@ -82,7 +82,9 @@ other core.
 Admin routes (`TF_ADMIN=1`, set only by cf-dev.sh): `/_tf/stats`,
 `/_tf/rpc` (straight to the Chain DO), `/_tf/tick`, `/_tf/loop?n=`,
 `/_tf/sqlbench?mode=one|each|auto&n=`, `/_tf/r2bench?n=&size=`,
-`/_tf/snapshot`, `/_tf/replica/stats?name=`.
+`/_tf/snapshot`, `/_tf/replica/stats?name=`, `/_tf/finbench?k=&reps=` (the
+ingest core's certificate check k times in one step, timed across I/O;
+README.md, "The network identity").
 
 ## The alarm loop
 

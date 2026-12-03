@@ -8,6 +8,8 @@
 #                               rpc.tempo.xyz's recorded answers (offline)
 #   E2E=1 sh scripts/test.sh    also the workerd end-to-end (npx wrangler)
 #   LIVE=1 sh scripts/test.sh   also the follower core over 200 live mainnet blocks
+#   VALNET=1 sh scripts/test.sh also the Validator DO core in a localnet of native
+#                               tempolang validators (tests/cf/valnet/gate.sh)
 set -eu
 R=$(cd "$(dirname "$0")/.." && pwd)
 # the follower and state cores, built before the tree is laid (scripts/cf-follow-core.sh
@@ -26,6 +28,8 @@ FR=$R/target/cf/full-rpc.wasm
 if sh "$R/scripts/cf-full-rpc-core.sh" "$FR" > "$R/target/cf-full-rpc-core.log" 2>&1; then fr=ok; else fr="FAIL: $(tail -n 3 "$R/target/cf-full-rpc-core.log" | tr '\n' ' ')"; rm -f "$FR"; fi
 RC=$R/target/cf/rpc.wasm
 if sh "$R/scripts/cf-rpc-core.sh" "$RC" > "$R/target/cf-rpc-core.log" 2>&1; then rc=ok; else rc="FAIL: $(tail -n 3 "$R/target/cf-rpc-core.log" | tr '\n' ' ')"; rm -f "$RC"; fi
+VC=$R/target/cf/val.wasm
+if sh "$R/scripts/cf-val-core.sh" "$VC" > "$R/target/cf-val-core.log" 2>&1; then vc=ok; else vc="FAIL: $(tail -n 3 "$R/target/cf-val-core.log" | tr '\n' ' ')"; rm -f "$VC"; fi
 T=$(sh "$R/scripts/tree.sh")
 cd "$T"
 fail=0
@@ -53,5 +57,9 @@ g cf_rpc_core sh -c "echo 'cf-rpc-core: $rc'; test '$rc' = ok"
 g cf_rpc sh tests/cf/rpc_replay.sh "$RC"
 g cf_full_rpc_core sh -c "echo 'cf-full-rpc-core: $fr'; test '$fr' = ok"
 g cf_full_rpc sh tests/cf/full_rpc_replay.sh "$FR"
+g cf_ingest_id sh tests/cf/ingest_id.sh "$IC"
+g cf_val_core sh -c "echo 'cf-val-core: $vc'; test '$vc' = ok"
+g cf_val sh tests/cf/val_smoke.sh "$VC"
+if [ "${VALNET:-0}" = 1 ]; then g valnet sh tests/cf/valnet/gate.sh "$VC"; fi
 if [ "${E2E:-0}" = 1 ]; then g e2e sh -c 'TF_CORE=$PWD/target/cf/toy-tl.wasm node tests/cf/e2e.mjs'; fi
 exit $fail

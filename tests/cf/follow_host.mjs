@@ -136,14 +136,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // that many FETCHED steps: an eviction mid-window), record (FILE: every
 // FETCHED answer by request, gzipped for .gz, for the offline gate), replay
 // (FILE: those answers, call by call, instead of the network: the core may
-// batch its calls differently from the recording); tamperFin (N: in a replay,
+// batch its calls differently from the recording; FILE,FILE..: several
+// recordings, a later one's answer winning); tamperFin (N: in a replay,
 // block N's certificate with one signature byte flipped), replayNull (in a
-// replay, a call the recording lacks is answered null instead of dropped).
+// replay, a call the recording lacks is answered null instead of dropped);
+// patch (fn(replay, callKey): edits the replayed answers, tests/cf/ingest_id.mjs);
+// until (fn(status): stop once it returns true); pages (FILE: the pg tables
+// to start from, as savePages wrote them); savePages (FILE: the pg tables at
+// the end, as JSON {table: {key hex: value hex}}).
 // tables (a Map of the pg tables, kept across instances), onLog (every log
 // line) and onFetch (url, request body, response body, status) let a caller
 // (tests/cf/state_host.mjs) measure the store and the fetches.
 export async function follow(path, opts) {
   const tables = opts.tables || new Map();
+  if (opts.pages) for (const [t, kv] of Object.entries(JSON.parse(fs.readFileSync(opts.pages, 'utf8')))) tables.set(+t, new Map(Object.entries(kv).map(([k, v]) => [k, Buffer.from(v, 'hex')])));
   const mk = async () => {
     const c = await makeCore(path, { tables, log: (s) => { const h = /^heap \w+ \d+ left (\d+)/.exec(s); if (h && +h[1] < m.heapLeftMin) m.heapLeftMin = +h[1]; if (opts.onLog) opts.onLog(s); if (opts.verbose) process.stderr.write('log: ' + s + '\n'); } });
     if (c.init('rpc=' + opts.rpc + '\nstart=' + opts.start + '\n' + (opts.cfg ? opts.cfg.replace(/,/g, '\n') + '\n' : '') + 'role=chain\n') !== 0) throw new Error('tf_init failed');
@@ -159,9 +165,9 @@ export async function follow(path, opts) {
   // replay: the recorded answers per url fragment (boot.gen.i differs per run: keyed by the request body)
   const replay = new Map();
   const callKey = (q) => q.method + ' ' + JSON.stringify(q.params);
-  if (opts.replay) {
-    let b = fs.readFileSync(opts.replay);
-    if (opts.replay.endsWith('.gz')) b = zlib.gunzipSync(b);
+  if (opts.replay) for (const rf of opts.replay.split(',')) {
+    let b = fs.readFileSync(rf);
+    if (rf.endsWith('.gz')) b = zlib.gunzipSync(b);
     for (let o = 0; o < b.length;) {
       const kn = b.readUInt32LE(o); const k = b.subarray(o + 4, o + 4 + kn).toString(); o += 4 + kn;
       const n = b.readUInt32LE(o); const ev = b.subarray(o + 4, o + 4 + n); o += 4 + n;
@@ -175,6 +181,9 @@ export async function follow(path, opts) {
       const byId = new Map(resp.map((x) => [x.id, x]));
       for (const q of req) { const a = byId.get(q.id); if (a && a.result !== undefined) replay.set(callKey(q), a.result); }
     }
+  }
+  if (opts.replay) {
+    if (opts.patch) opts.patch(replay, callKey);
     // the finalized head pinned to the window's last block, so a replay asks for what was recorded
     // tamperFin: block N's finalization certificate with one byte of its signature flipped (its fin verdict must be bad)
     if (opts.tamperFin) {
@@ -296,8 +305,9 @@ export async function follow(path, opts) {
       }
     }
     s = s2;
-    if (s.height >= target) break;
+    if (opts.until ? opts.until(s) : s.height >= target) break;
   }
+  if (opts.savePages) fs.writeFileSync(opts.savePages, JSON.stringify(Object.fromEntries([...tables].map(([t, kv]) => [t, Object.fromEntries([...kv].map(([k, v]) => [k, Buffer.from(v).toString('hex')]))]))));
   if (recBufs) { const all = Buffer.concat(recBufs); fs.writeFileSync(opts.record, opts.record.endsWith('.gz') ? zlib.gzipSync(all, { level: 9 }) : all); }
   let mem = null;
   { const r = c.step(TF_EV_RPC, Buffer.from('#mem')); if (r.acts && r.acts.length) mem = r.acts[0].bytes.toString(); }
@@ -317,7 +327,7 @@ async function liveMain() {
   let start = opt('--start');
   if (!start) { const j = await rpcCall(rpc, { jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: ['finalized', false] }); start = Number(j.result.number) - Number(opt('--behind', 50)); }
   const blocks = Number(opt('--blocks', 10));
-  const r = await follow(core, { rpc, start: Number(start), blocks, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), restartSteps: Number(opt('--restart-steps', 0)), cfg: opt('--cfg'), record: opt('--record'), replay: opt('--replay'), tamperFin: Number(opt('--tamper-fin', 0)), replayNull: has('--replay-null'), verbose: has('--verbose'), progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
+  const r = await follow(core, { rpc, start: Number(start), blocks, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), restartSteps: Number(opt('--restart-steps', 0)), cfg: opt('--cfg'), record: opt('--record'), replay: opt('--replay'), tamperFin: Number(opt('--tamper-fin', 0)), replayNull: has('--replay-null'), pages: opt('--pages'), savePages: opt('--save-pages'), verbose: has('--verbose'), progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
   console.log(JSON.stringify({ start: Number(start), status: r.status, summary: r.summary }, null, 1));
   const st = r.status || {};
   // every block imported with every check ok (fetch errors the core retried, err, are allowed)

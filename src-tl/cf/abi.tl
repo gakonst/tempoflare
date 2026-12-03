@@ -63,6 +63,13 @@ const TF_ACT_BLOB_PUT = 2;              // key NUL bytes
 const TF_ACT_BLOB_GET = 3;              // key
 const TF_ACT_REPLY = 4;                 // bytes: the answer to this step's RPC
 const TF_ACT_ALARM = 5;                 // u64 ns, absolute on now()'s clock
+// The Validator DO's connections (src-tl/cf/peers_cf.tl): a peer's byte
+// stream, one WebSocket of the host's tunnel per TCP connection.
+const TF_EV_CONN_OPEN = 5;              // [u32 conn]
+const TF_EV_CONN_DATA = 6;              // [u32 conn][bytes]
+const TF_EV_CONN_CLOSE = 7;             // [u32 conn]
+const TF_ACT_CONN_SEND = 6;             // [u32 conn][bytes]
+const TF_ACT_CONN_CLOSE = 7;            // [u32 conn]
 
 // Tables of the toy follower (src-tl/cf/toy.tl, and tests/cf/toycore.mjs's
 // hand-written wasm toy, which shares 1 and 2); a table id is 0..15.
@@ -363,7 +370,7 @@ var tf_over: u64;                       // the open record ran out of room
 // Opens a record of the kind: 1, or 0 when one is open, the kind is not an
 // action, or the header does not fit.
 @total fn tf_rec_open(kind: u64) -> u64 {
-    if tf_rec != TF_NONE || kind < TF_ACT_FETCH || kind > TF_ACT_ALARM {
+    if tf_rec != TF_NONE || kind < TF_ACT_FETCH || kind > TF_ACT_CONN_CLOSE {
         return 0;
     }
     let n = tf_outn;

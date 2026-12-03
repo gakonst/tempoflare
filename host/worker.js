@@ -68,6 +68,9 @@ const TF_SNAP_EVENT = 4194304 - 13; // /_tf/snap: snapshot bytes per "#snap" eve
 // events and actions
 const EV_TICK = 1, EV_FETCHED = 2, EV_BLOB = 3, EV_RPC = 4;
 const A_FETCH = 1, A_BLOB_PUT = 2, A_BLOB_GET = 3, A_REPLY = 4, A_ALARM = 5;
+// the Validator DO's connections (src-tl/cf/abi.tl TF_EV_CONN_*, TF_ACT_CONN_*)
+const EV_CONN_OPEN = 5, EV_CONN_DATA = 6, EV_CONN_CLOSE = 7;
+const A_CONN_SEND = 6, A_CONN_CLOSE = 7;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -177,7 +180,7 @@ function decodeActions(out) {
     assert(acts.length < TF_ACTIONS_MAX, 'over TF_ACTIONS_MAX actions');
     assert(o + 8 <= out.length, 'action header past the end');
     const kind = rd32(out, o), len = rd32(out, o + 4);
-    assert(kind >= A_FETCH && kind <= A_ALARM, 'action kind ' + kind);
+    assert(kind >= A_FETCH && kind <= A_CONN_CLOSE, 'action kind ' + kind);
     assert(o + 8 + len <= out.length, 'action body past the end');
     const bytes = out.subarray(o + 8, o + 8 + len);
     if (kind === A_ALARM) assert(len === 8, 'ALARM is 8 bytes');
@@ -1148,6 +1151,7 @@ export class Chain extends DurableObject {
     }
     if (path === '/_tf/clock') return this.clockProbe(q);
     if (path === '/_tf/snapshot') return this.snapshot();
+    if (path === '/_tf/finbench') return this.finbench(q, body);
     if (path === '/_tf/snap') return this.snapIn(Number(q.off), body);
     if (path === '/_tf/sqlbench') {
       // raw DO SQLite, no wasm: n 32-byte upserts in one transactionSync
@@ -1187,6 +1191,28 @@ export class Chain extends DurableObject {
       out[k + '_' + Object.keys(out).length] = [Date.now() - d0, Date.now() - a];
     }
     return out;
+  }
+
+  // POST /_tf/finbench?k=&reps= with body {"number", "hash", "certificate"} (a
+  // block's, as consensus_getFinalization answers): the core's certificate
+  // check k times in one RPC step ("#fin", src-tl/cf/ingest.tl). Date.now()
+  // moves only across I/O here, so each step is bracketed by an awaited
+  // scheduler.wait(1), and the same step with k = 0 is the baseline.
+  async finbench(q, body) {
+    const k = Math.max(1, Math.min(Number(q.k || 100), 10000)), reps = Math.max(1, Math.min(Number(q.reps || 3), 20));
+    const o = JSON.parse(body);
+    const one = async (n) => {
+      await scheduler.wait(1);
+      const t0 = Date.now();
+      const r = this.run(this.core.step(EV_RPC, enc.encode('#fin\n' + JSON.stringify({ number: o.number, hash: o.hash, certificate: o.certificate, k: n }))));
+      await scheduler.wait(1);
+      return { ms: Date.now() - t0, reply: r && dec.decode(r) };
+    };
+    const base = [], ms = [];
+    let reply = null;
+    for (let i = 0; i < reps; i++) { base.push((await one(0)).ms); const r = await one(k); ms.push(r.ms); reply = r.reply; }
+    const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+    return { k, reps, base_ms: base, k_ms: ms, reply, us_per_check: Math.round((med(ms) - med(base)) * 1000 / k) };
   }
 
   // POST /_tf/snap?off=N: bytes [N, N + body) of a TLSNAP02 snapshot into
@@ -1468,6 +1494,10 @@ export default {
       if (!o) return new Response('not found', { status: 404 });
       return new Response(o.body, { headers: { 'cache-control': 'public, max-age=31536000, immutable', etag: o.httpEtag } });
     }
+    if (url.pathname.startsWith('/_tf/val/') && env.VALIDATOR) {
+      if (!admin(env, req)) return new Response('not found', { status: 404 });
+      return env.VALIDATOR.get(env.VALIDATOR.idFromName(url.searchParams.get('name') || env.TF_CHAIN || 'validator')).fetch(req);
+    }
     if (url.pathname.startsWith('/_tf/')) {
       if (!admin(env, req)) return new Response('not found', { status: 404 });
       // /_tf/snap carries snapshot bytes: binary, not text
@@ -1499,3 +1529,159 @@ export default {
     return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json', 'x-tf-source': r.src } });
   },
 };
+
+// ---- the Validator DO: a Simplex validator (scripts/cf-val-core.sh) ----
+//
+// The core is tempolang's voting validator (drivers/sx_validator.tl) as a
+// step machine over connections (src-tl/cf/peers_cf.tl): a Durable Object
+// cannot accept TCP, so each TCP connection of a peer reaches it as one
+// WebSocket of a tunnel (tests/cf/valnet/bridge.mjs) at /_tf/val/conn.
+// Every WebSocket is a connection id: CONN_OPEN, a CONN_DATA per message,
+// CONN_CLOSE; the core's CONN_SEND and CONN_CLOSE actions go back on it.
+// The core's ALARM is its loop's next turn (tick_ms, 50 ms): a setTimeout
+// while the object is awake, with a storage alarm a few seconds on as the
+// watchdog that wakes it. The validator's keys come from the secret
+// TF_VAL_CONFIG (tf_init's key=value lines), never from vars.
+const VAL_WATCHDOG_MS = 5000;
+const VAL_RING = 4096; // step and timer samples kept for /_tf/val/status
+function valQuantiles(a) {
+  if (!a.length) return null;
+  const s = [...a].sort((x, y) => x - y);
+  const q = (p) => s[Math.min(s.length - 1, Math.floor(p * s.length))];
+  return { n: s.length, p50: +q(0.5).toFixed(3), p90: +q(0.9).toFixed(3), p99: +q(0.99).toFixed(3), max: +s[s.length - 1].toFixed(3) };
+}
+export class Validator extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.core = new Core(ctx, { ...env, TF_CONFIG: env.TF_VAL_CONFIG || '' }, 'chain');
+    this.conns = new Map();
+    this.next = 1;
+    this.timer = null;
+    this.due = 0;
+    this.watch = 0;
+    this.samples = { step: {}, late: [], alarm_late: [] };
+    this.boot_at = Date.now();
+    // the core's vote and finalization lines ("V <kind> <view> w=<ms>",
+    // "F <view> <digest>"), kept for /_tf/val/votes beside the log ring
+    this.votes = [];
+    const logs = [], votes = this.votes;
+    this.core.logs = {
+      push(x) { const t = x.slice(13); if (t.startsWith('V ') || t.startsWith('F ')) { votes.push(Date.now() + ' ' + t.trim()); if (votes.length > VAL_RING) votes.shift(); } return logs.push(x); },
+      shift() { return logs.shift(); },
+      slice(a, b) { return logs.slice(a, b); },
+      get length() { return logs.length; },
+    };
+  }
+  keep(a, v) { a.push(v); if (a.length > VAL_RING) a.shift(); }
+  run(kind, payload) {
+    const t0 = Date.now();
+    const r = this.core.step(kind, payload);
+    const st = (this.samples.step[kind] ||= []);
+    this.keep(st, Date.now() - t0);
+    if (!r.ok) { this.arm(Date.now() + 1000); return null; }
+    let reply = null, alarm = null;
+    for (const a of r.actions) {
+      if (a.kind === A_CONN_SEND) {
+        const ws = this.conns.get(rd32(a.bytes, 0));
+        if (ws) { try { ws.send(a.bytes.slice(4)); } catch { this.drop(rd32(a.bytes, 0), false); } }
+      } else if (a.kind === A_CONN_CLOSE) {
+        this.drop(rd32(a.bytes, 0), false);
+      } else if (a.kind === A_ALARM) {
+        alarm = Number(rd64(a.bytes, 0) / 1000000n);
+      } else if (a.kind === A_REPLY) {
+        reply = dec.decode(a.bytes);
+      }
+    }
+    if (alarm !== null) this.arm(alarm);
+    return reply;
+  }
+  arm(at) {
+    if (this.timer) clearTimeout(this.timer);
+    this.due = at;
+    this.timer = setTimeout(() => this.tick(), Math.max(0, at - Date.now()));
+    const now = Date.now();
+    if (now > this.watch - VAL_WATCHDOG_MS / 2) {
+      this.watch = now + VAL_WATCHDOG_MS;
+      this.ctx.storage.setAlarm(this.watch);
+    }
+  }
+  tick() {
+    this.timer = null;
+    if (this.due) this.keep(this.samples.late, Date.now() - this.due);
+    const b = new Uint8Array(8);
+    u64le(b, 0, nowNs());
+    this.run(EV_TICK, b);
+  }
+  async alarm() {
+    if (this.watch) this.keep(this.samples.alarm_late, Date.now() - this.watch);
+    this.watch = 0;
+    this.tick();
+  }
+  conn(kind, id, data) {
+    const b = new Uint8Array(4 + (data ? data.length : 0));
+    u32le(b, 0, id);
+    if (data) b.set(data, 4);
+    this.run(kind, b);
+  }
+  drop(id, tell) {
+    const ws = this.conns.get(id);
+    if (!ws) return;
+    this.conns.delete(id);
+    try { ws.close(1000, 'closed'); } catch {}
+    if (tell) this.conn(EV_CONN_CLOSE, id, null);
+  }
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === '/_tf/val/conn') {
+      if (req.headers.get('upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      const id = this.next++;
+      this.conns.set(id, server);
+      // the connection opens in the core at its first bytes: a tunnel keeps
+      // WebSockets open ahead of the TCP connections they will carry (a
+      // WebSocket to a Durable Object takes about 0.9 s to open, longer
+      // than a dialing validator waits for the handshake)
+      let opened = false;
+      server.addEventListener('message', (e) => {
+        const d = typeof e.data === 'string' ? enc.encode(e.data) : new Uint8Array(e.data);
+        if (!opened) { opened = true; this.conn(EV_CONN_OPEN, id, null); }
+        for (let o = 0; o < d.length; o += TF_IN_CAP - 4) this.conn(EV_CONN_DATA, id, d.subarray(o, o + TF_IN_CAP - 4));
+      });
+      const gone = () => { if (this.conns.delete(id) && opened) this.conn(EV_CONN_CLOSE, id, null); };
+      server.addEventListener('close', gone);
+      server.addEventListener('error', gone);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === '/_tf/val/status') {
+      if (!this.core.ex) this.tick();
+      const core = this.run(EV_RPC, enc.encode('{"jsonrpc":"2.0","id":1,"method":"tfv_status"}'));
+      const step = {};
+      for (const [k, a] of Object.entries(this.samples.step)) step[k] = valQuantiles(a);
+      return Response.json({
+        at: new Date().toISOString(), up_s: Math.round((Date.now() - this.boot_at) / 1000), conns: this.conns.size,
+        core: core ? JSON.parse(core) : null, host: this.core.stats, step_ms: step,
+        tick_late_ms: valQuantiles(this.samples.late), alarm_late_ms: valQuantiles(this.samples.alarm_late),
+        logs: this.core.logs.slice(-24),
+      });
+    }
+    if (url.pathname === '/_tf/val/votes') return Response.json(this.votes);
+    if (url.pathname === '/_tf/val/reset') {
+      // a fresh core (a new devnet run): every connection dropped, the
+      // validator booted again from tf_init alone
+      for (const id of [...this.conns.keys()]) this.drop(id, false);
+      this.core.ex = null;
+      this.samples = { step: {}, late: [], alarm_late: [] };
+      this.votes.length = 0;
+      this.boot_at = Date.now();
+      this.tick();
+      return Response.json({ ok: !!this.core.ex, host: this.core.stats });
+    }
+    if (url.pathname === '/_tf/val/start') {
+      if (!this.core.ex) this.tick();
+      return Response.json({ ok: !!this.core.ex, host: this.core.stats });
+    }
+    return new Response('not found', { status: 404 });
+  }
+}
+
