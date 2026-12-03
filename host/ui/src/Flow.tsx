@@ -66,7 +66,7 @@ export function Flow(props: { block: Block; probe: Probe; follow: boolean }) {
           <h3 {...styles.title()}>{x.title}</h3>
           <p {...styles.sub()}>{x.sub}</p>
           <p {...styles.time()}>
-            {x.time == null ? x.timeLabel : ms(x.time)}
+            {x.time == null ? (x.key === 'wasm' || x.key === 'fetch' ? 'measuring' : x.timeLabel) : ms(x.time)}
             {x.time != null && <span {...styles.unit()}> {x.timeLabel}</span>}
           </p>
           <dl {...styles.lines()}>
