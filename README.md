@@ -851,6 +851,7 @@ the real store).
   measured below).
 
     sh scripts/cf-full-core.sh                                  # target/cf/full.wasm
+    sh scripts/cf-full-rpc-core.sh                              # target/cf/full-rpc.wasm: the deployed core (ingest + JSON-RPC)
     sh tests/cf/full_replay.sh                                  # offline gate (cf_full)
     sh scripts/snap-upload.sh URL snap.bin CHAIN                # a snapshot into a deployed core
     node tests/cf/full_host.mjs target/cf/full.wasm --db s.sqlite --snap snap.bin \
@@ -1008,7 +1009,8 @@ logs and the rest) linked into the core, not a new call path.
   C's full-state core (scripts/cf-full-core.sh, measured at CF_MEM_MIB=130
   under tests/cf/full_host.mjs): heap end 91,172,864 bytes without the RPC
   and 100,876,288 with it (+9.25 MiB), arena +0.7 MiB; at its 120 MiB it
-  does not fit until the store's caches give up about 10 MiB.
+  does not fit until the store's caches give up about 10 MiB, which
+  store_cfg_wasm.tl's 20 MiB caches did (below: "The deployed core").
 - **The full-state core's hooks.** CF_NODE_RPC=1 CF_RPC=src-tl/cf/rpc_full.tl
   with its CF_AFTER tail (cf-tlc.sh swaps norpc.tl for rpc.tl there);
   step_full.tl calls `tfr_boot()` after the follower starts and `tfr_flush()`
@@ -1032,6 +1034,9 @@ same block (results after JSON normalization, errors by code):
 | the wasm core (cf-rpc-core.sh), mainnet genesis and blocks 1..39, under rpc_host.mjs | 39 | 92 of 92, and 92 of 92 from a fresh instance over the same tables |
 | the same core under host/worker.js in local workerd (wrangler 4.169.1 dev), blocks fed through /_tf/rpc, requests at / | 39 | 92 of 92 (x-tf-source: chain), and 92 of 92 after /_tf/restart |
 | lane C's full-state core with the RPC (merge on branch laneD-int-C), its full_host.mjs (pages in node:sqlite), the 3840 snapshot as "#snap" events and 420 blocks | 4,260 | 59 of 59; 59 of 59 from a fresh instance; 59 of 59 with a commit every 16 blocks and a restart every 37 steps |
+| the deployed core (scripts/cf-full-rpc-core.sh, 120 MiB), the same feed (tests/cf/full_rpc_replay.sh) | 4,260 | 59 of 59, after a restart and with deferred commits and restarts |
+| the deployed core, the 781 MB TLSNAP02 of block 49,882,120 imported as "#snap" events, blocks to 49,882,160 | 49,882,160 | 286 of 286 (eth_call 112) |
+| the deployed core after 600 s live on mainnet (below), a fresh instance over its pages | 51,994,031 | 142 of 142 (eth_getBlockByNumber 34, eth_call 54) |
 
 The offline gate (`sh tests/cf/rpc_replay.sh`, cf_rpc in scripts/test.sh, 11 s)
 runs the wasm and x86 rows at 39 and 4,260 against the recorded answers
@@ -1039,8 +1044,53 @@ runs the wasm and x86 rows at 39 and 4,260 against the recorded answers
 RPC steps in the wasm core under rpc_host.mjs (node 24, the shared box):
 median 0.05 to 0.09 ms, the slowest 3.7 to 16 ms, over 92 requests.
 
-Not yet: a fetching full-state core to run it live (the deployed state core
-links no RPC, and its witness state cannot answer eth_call); state at older
-blocks; the edge's R2 cache of immutable answers (the core writes no
-rpc/ keys); eth_sendRawTransaction stays the edge's forward to
-TF_UPSTREAM_RPC.
+Not yet: state at older blocks; the edge's R2 cache of immutable answers
+(the core writes no rpc/ keys); eth_sendRawTransaction stays the edge's
+forward to TF_UPSTREAM_RPC.
+
+### The deployed core: full state, block ingest and JSON-RPC
+
+`scripts/cf-full-rpc-core.sh` (`target/cf/full-rpc.wasm`) is
+scripts/cf-full-core.sh with `CF_NODE_RPC=1 CF_RPC=src-tl/cf/rpc_full.tl
+CF_INGEST="src-tl/cf/badring.tl src-tl/cf/ingest.tl"`: one Chain DO core
+that follows mainnet from its own SQLite state with every check on and
+answers the JSON-RPC at its head. The ingest writes the RPC's records
+(`tfr_flush`) before each commit's pg_sync and commits at least every 256
+blocks (the RPC's queue); step_full.tl reads them back at boot
+(`tfr_boot`); `eth_blockNumber` is the store's head. Its store format is
+the full-state core's: the same tables 1..6 and 8, plus the RPC's table 7,
+so a chain that ran the core without the RPC continues from its pages.
+
+- **Memory.** 120 MiB declared (1,920 pages, min = max), the arena 28 MiB
+  (it starts at 96,468,992). The store's caches at 20 MiB
+  (src-tl/cf/store_cfg_wasm.tl: slots 32,768, trie rows 4,096, a 3 MiB
+  journal, 16,384 slots a block; the snapshot import commits at half of
+  each pinned limit, 8,192 slots in 1,024 sets of 32) make room for the
+  RPC's 9.25 MiB. Where the heap ends (`#mem`, under
+  tests/cf/full_host.mjs): without the RPC 93,401,088 B with the old
+  caches and 81,866,752 with these (400 blocks over a mainnet database);
+  with the RPC 90,423,296 after the same 400 blocks and after 600 s live,
+  91,570,176 after the 49,882,120 snapshot import, 40 blocks and 286
+  requests (eth_call included): at least 4.67 MiB of heap left. The arena
+  ends at most at 122,327,840 (3.34 MiB left).
+- **Throughput** (tests/cf/full_host.mjs --lines, the 400 blocks
+  51,981,781..51,982,180 over a copy of a database at 51,981,780, ms of
+  core CPU a block on average, commit every block / every 64): old caches
+  without the RPC 25.59 / 24.97, the 20 MiB caches 25.22 / 25.56, with the
+  RPC 26.35 / 25.40; rows read 12.5 a block in all; rows written 45.1 /
+  14.3 without the RPC, 48.1 / 16.2 with it (its table 7 records).
+- **Live** (`node tests/cf/full_host.mjs target/cf/full-rpc.wasm --db
+  <copy of the database at 51,981,780> --keep --live 600 --cfg
+  'rpc=https://rpc.tempo.xyz\npoll_ms=250\ncommit_blocks=64'`): 12,298
+  blocks 51,981,781..51,994,078 in 600 s, every one ok with its
+  certificate, 0 bad, 0 fetch errors, 0 rollbacks, at the head (lag 0
+  blocks, 639 to 797 ms behind the block's timestamp) in the samples from 06:18 UTC on;
+  step CPU median 23.4 ms, p99 902 ms (32-block steps while catching up).
+  Then a fresh instance over those pages answered 142 of 142 requests like
+  rpc.tempo.xyz at its committed head 51,994,031, and the same core
+  followed on for 90 s from there (re-executing the 47 blocks after the
+  last commit) to 51,994,361, lag 0.
+- **Gates.** `sh tests/cf/full_rpc_replay.sh` (cf_full_rpc in
+  scripts/test.sh); the store DST runs at these sizes too
+  (tests/cf_store/run.sh's dstw).
+
