@@ -178,7 +178,7 @@ async function cmp() {
     if (got.result && want.result && typeof got.result === 'object' && typeof want.result === 'object') {
       const g = norm(got.result), w = norm(want.result);
       for (const k of new Set([...Object.keys(g), ...Object.keys(w)])) {
-        if (JSON.stringify(g[k]) !== JSON.stringify(w[k])) console.log('  field ' + k + ': node ' + JSON.stringify(g[k]).slice(0, 200) + ' ref ' + JSON.stringify(w[k]).slice(0, 200));
+        if (JSON.stringify(g[k]) !== JSON.stringify(w[k])) console.log('  field ' + k + ': node ' + String(JSON.stringify(g[k])).slice(0, 200) + ' ref ' + String(JSON.stringify(w[k])).slice(0, 200));
       }
     }
   }
