@@ -6,6 +6,8 @@
 #                               follower, the block ingest (offline)
 #   E2E=1 sh scripts/test.sh    also the workerd end-to-end (npx wrangler)
 #   LIVE=1 sh scripts/test.sh   also the follower core over 200 live mainnet blocks
+#   VALNET=1 sh scripts/test.sh also the Validator DO core in a localnet of native
+#                               tempolang validators (tests/cf/valnet/gate.sh)
 set -eu
 R=$(cd "$(dirname "$0")/.." && pwd)
 # the follower and state cores, built before the tree is laid (scripts/cf-follow-core.sh
@@ -20,6 +22,8 @@ FU=$R/target/cf/full.wasm
 if sh "$R/scripts/cf-full-core.sh" "$FU" > "$R/target/cf-full-core.log" 2>&1; then fu=ok; else fu="FAIL: $(tail -n 3 "$R/target/cf-full-core.log" | tr '\n' ' ')"; rm -f "$FU"; fi
 IC=$R/target/cf/ingest.wasm
 if sh "$R/scripts/cf-ingest-core.sh" "$IC" > "$R/target/cf-ingest-core.log" 2>&1; then ic=ok; else ic="FAIL: $(tail -n 3 "$R/target/cf-ingest-core.log" | tr '\n' ' ')"; rm -f "$IC"; fi
+VC=$R/target/cf/val.wasm
+if sh "$R/scripts/cf-val-core.sh" "$VC" > "$R/target/cf-val-core.log" 2>&1; then vc=ok; else vc="FAIL: $(tail -n 3 "$R/target/cf-val-core.log" | tr '\n' ' ')"; rm -f "$VC"; fi
 T=$(sh "$R/scripts/tree.sh")
 cd "$T"
 fail=0
@@ -43,5 +47,8 @@ g cf_bad sh tests/cf/bad_ring.sh "$SC"
 g cf_ingest_core sh -c "echo 'cf-ingest-core: $ic'; test '$ic' = ok"
 g cf_ingest sh tests/cf/ingest_replay.sh "$IC"
 g cf_ingest_id sh tests/cf/ingest_id.sh "$IC"
+g cf_val_core sh -c "echo 'cf-val-core: $vc'; test '$vc' = ok"
+g cf_val sh tests/cf/val_smoke.sh "$VC"
+if [ "${VALNET:-0}" = 1 ]; then g valnet sh tests/cf/valnet/gate.sh "$VC"; fi
 if [ "${E2E:-0}" = 1 ]; then g e2e sh -c 'TF_CORE=$PWD/target/cf/toy-tl.wasm node tests/cf/e2e.mjs'; fi
 exit $fail

@@ -519,6 +519,35 @@ through fin, the blocks whose value was not ok) and `bad_last` (the last 8
 bad blocks), kept in the commit record (`src-tl/cf/badring.tl`, gate
 `cf_bad`: a tampered certificate is counted fin=bad and survives restarts).
 
+## The validator (consensus branch)
+
+docs/CONSENSUS.md in full. The Validator DO (host/worker.js class Validator,
+deployed with TF_VALIDATOR=1) runs tempolang's voting Simplex validator
+(drivers/sx_validator.tl, its build list src-tl/tests/sx_validator.files)
+as a wasm-tf core, scripts/cf-val-core.sh: src-tl/cf/peers_cf.tl gives
+net/peers.tl's API over the host's connections (each peer's TCP
+connection one WebSocket of a tunnel, authenticated inside the core with
+commonware's SAKE handshake and CUPS records), src-tl/cf/val_step.tl runs
+the validator's main loop as steps. The ABI gains CONN_OPEN, CONN_DATA and
+CONN_CLOSE events (5, 6, 7) and CONN_SEND and CONN_CLOSE actions (6, 7).
+patches/tempolang/0001 (the resolver keeps 2 blocks for peers in a
+wasm-tf build, not 64 of 8 MiB) applies to a private copy of
+net/resolver.tl until tempolang has it.
+
+In tempolang's tests/node/tlnet localnet (7 slots, 5 live, a quorum exactly)
+with four native full-state validators and slot 6 on Cloudflare
+(https://tempoflare-consv.gakonst.workers.dev, edge SEA; bash
+tests/cf/valnet/cf.sh URL 180): 102 heights finalized in 167 s, every one
+with the DO's finalize vote, through two DKG reshares (epochs 0, 1, 2, the
+DO entering each with its new share), 1,060 votes BLS-checked by the DO (0
+bad), 0 rollbacks; a proposal to its finalization at the natives 425 ms at
+p50 (294 ms with the same core in local workerd). A DO reset mid-run (as an
+eviction would) stalled the network: the validator does not journal to DO
+SQLite yet. Gates: cf_val (tests/cf/val_smoke.sh: boot as slot 6, refuse
+another slot's share) and, with VALNET=1, tests/cf/valnet/gate.sh (the
+localnet with the core under node: 44 heights, all with slot 6's vote,
+epoch 1 with a share).
+
 ## Status
 
 See "What is real" below, updated as each piece lands with the command that

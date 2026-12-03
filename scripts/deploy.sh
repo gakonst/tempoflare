@@ -23,6 +23,10 @@
 # replicas or edge reads; the follower needs none), TF_ALARM_BUDGET_MS and
 # TF_ALARM_FETCHES (one alarm's wall time and subrequests), TF_CPU_MS (the
 # worker's CPU limit per invocation, paid plan; unset: the plan's default).
+# TF_VALIDATOR=1 binds the Validator DO (VALIDATOR, class Validator: the
+# Simplex validator core of scripts/cf-val-core.sh at /_tf/val/*); its
+# tf_init lines (keys) are the secret TF_VAL_CONFIG, set apart with
+# wrangler secret put.
 # The admin token (x-tf-admin for /_tf/*) lives in ~/.tempoflare-admin-token
 # on the push machine (mode 600, made by the first push) and in the worker
 # as the secret TF_ADMIN_TOKEN; it is never printed.
@@ -67,6 +71,14 @@ app() {
     echo '[[migrations]]'
     echo 'tag = "v1"'
     echo 'new_sqlite_classes = ["Chain", "Replica"]'
+    if [ "${TF_VALIDATOR:-0}" = 1 ]; then
+      echo '[[durable_objects.bindings]]'
+      echo 'name = "VALIDATOR"'
+      echo 'class_name = "Validator"'
+      echo '[[migrations]]'
+      echo 'tag = "v2"'
+      echo 'new_sqlite_classes = ["Validator"]'
+    fi
     if [ -n "${TF_R2:-}" ]; then
       echo '[[r2_buckets]]'
       echo 'binding = "BLOBS"'

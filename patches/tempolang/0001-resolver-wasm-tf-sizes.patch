@@ -1,0 +1,39 @@
+From 9f556a382361989d85a553eb412bc5d4c358dfe9 Mon Sep 17 00:00:00 2001
+From: Georgios Konstantopoulos <17802178+gakonst@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:15:02 +0000
+Subject: [PATCH] feat(net): the resolver keeps 2 blocks for peers in a wasm-tf
+ build
+
+---
+ src-tl/net/resolver.tl | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/src-tl/net/resolver.tl b/src-tl/net/resolver.tl
+index 3afbf1883..e79b890b2 100644
+--- a/src-tl/net/resolver.tl
++++ b/src-tl/net/resolver.tl
+@@ -115,7 +115,9 @@ const RV_INF = 3;
+ const RV_TMO = 2000;
+ const RV_RETRY = 100;
+ const RV_AGE = 30000;
+-const RV_NS = 64;
++// blocks kept to answer peers (2 in a wasm-tf build: the Validator DO's
++// 128 MB isolate holds 2 of RV_BMAX, not 64)
++const RV_NS = 64 - TL_WASM_TF * (64 - 2);
+ // block bytes: node/propose.tl PR_CAP, as net/bstore.tl BS_BMAX
+ const RV_BMAX = 8388608;
+ // certificate bytes kept (without the tag): 3 varints, 32, 96
+@@ -367,8 +369,8 @@ const RV_TXN = 8388928;
+ const RV_NBUFN = 262144;
+ const RV_FDIGN = 2048;
+ const RV_FBUFN = 16384;
+-const RV_SDIGN = 2048;
+-const RV_SBUFN = 536870912;
++const RV_SDIGN = 2048 - TL_WASM_TF * (2048 - 64);
++const RV_SBUFN = 536870912 - TL_WASM_TF * (536870912 - 16777216);
+ const RV_LBUFN = 8389696;
+ 
+ @span(return, RV_DIGN) fn rv_digg() -> u64 {
+-- 
+2.43.0
+
