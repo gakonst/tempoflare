@@ -65,5 +65,6 @@ g cf_val sh tests/cf/val_smoke.sh "$VC"
 if [ "${VALNET:-0}" = 1 ]; then g valnet sh tests/cf/valnet/gate.sh "$VC"; fi
 g cf_p2p_core sh scripts/cf-p2p-core.sh target/cf/p2p.wasm
 g cf_p2p node tests/cf/p2p_feed.mjs "$IC" tests/cf/fixtures/p2p_52089302_59.txt.gz tests/cf/fixtures/ingest_ids_2042_2406.bin.gz,tests/cf/fixtures/ingest_ids_2406_2411.bin.gz
+g cf_hist sh tests/cf/hist_replay.sh "$FR"
 if [ "${E2E:-0}" = 1 ]; then g e2e sh -c 'TF_CORE=$PWD/target/cf/toy-tl.wasm node tests/cf/e2e.mjs'; fi
 exit $fail
