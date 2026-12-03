@@ -375,7 +375,7 @@ authorization list), `eth_getRawTransactionByBlockNumberAndIndex`. No
   verifies the certificate against that hash, links the block to its
   parent, executes it and checks the roots, bloom and gas.
 - **Finalized only, block by block.** One fetch in flight: the head, then
-  blocks from `next` (up to 8 a fetch while behind, `ahead=`) with their
+  blocks from `next` (up to 32 a fetch while behind, `ahead=`) with their
   certificates; a block is applied once its certificate exists, so there is
   nothing to roll back at the tip. At the tip the next poll waits
   `poll_ms=` (default 250). A block counted bad stops the ingest
@@ -412,11 +412,26 @@ https://rpc.tempo.xyz):
   first block); lag_blocks (head minus height when imported) median 0, p99
   0, max 2. Upstream: 1.51 POSTs, 4.53 calls and 7,258 bytes a block. Core
   CPU a block median 34.8 ms, p99 80.4 (no execution in this core).
+- **With the full-state core** (lane C's scripts/cf-full-core.sh with
+  `CF_INGEST='src-tl/cf/badring.tl src-tl/cf/ingest.tl'`, its TLSNAP02 of
+  block 49,882,120 imported through the core in 167 s into a 2.56 GB
+  SQLite file, then `node tests/cf/full_host.mjs <core> --db <file> --keep
+  --live 300 --cfg 'rpc=https://rpc.tempo.xyz\npoll_ms=250\ncommit_blocks=<k>'`
+  runs back to back): 45,866 consecutive mainnet blocks
+  49,882,121..49,927,986, 21,843 txs, every block with every check ok
+  including its state root, 0 bad, 0 err, 0 rollbacks. Catching up at 32
+  blocks a fetch: 23.9 to 25.7 blocks/s, 27.8 to 30.5 ms of core CPU a
+  block and 2.1 calls a block at commit_blocks 1 and 8 (one commit a step),
+  15.5 to 16.8 rows written a block; at commit_blocks 64 (lane C's
+  write-back layer holding the rows across steps) 12.2 rows a block but
+  50.2 ms of CPU a block and 16.2 blocks/s.
+
 - **Offline gate** (`sh tests/cf/ingest_replay.sh`, `cf_ingest` in
   scripts/test.sh): the rebuild over 24 recorded blocks with every type
   above, then a recorded 24-block window (51,972,210.., 4 blocks with key
   authorizations, 6 raw transactions) replayed plain and with every answer
-  twice, shuffled, and a restart after each of the first 6 FETCHED steps.
+  twice, shuffled, and a restart after each of the first 6 FETCHED steps,
+  and with commits batched every 8 blocks.
 
 Every core's tf_status also shows `bad_fields` (per verdict field, hdr
 through fin, the blocks whose value was not ok) and `bad_last` (the last 8
