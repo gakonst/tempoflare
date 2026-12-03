@@ -24,6 +24,12 @@
 # replicas or edge reads; the follower needs none), TF_ALARM_BUDGET_MS and
 # TF_ALARM_FETCHES (one alarm's wall time and subrequests), TF_CPU_MS (the
 # worker's CPU limit per invocation, paid plan; unset: the plan's default),
+# TF_HEDGE_MS (a tip poll unanswered this long is sent again; unset: never),
+# TF_HEDGE_CALLS (polls of at most this many calls are hedged; 3),
+# TF_FETCH_TIMEOUT_MS (one upstream request at most; 30000), TF_PREFETCH
+# (1: while behind, ask for the next window while this one executes),
+# TF_FETCHERS (location hints of Fetcher objects that send a catch-up
+# window's parts, such as enam,weur,local; binds FETCHER, migration v2),
 # TF_REPLICA_METHODS (methods the edge sends to a Replica DO when R2 is
 # bound; default none: the Chain DO answers every method from its own
 # state and blocks, src-tl/cf/rpc.tl).
@@ -113,6 +119,14 @@ app() {
       echo 'tag = "v2"'
       echo 'new_sqlite_classes = ["Validator"]'
     fi
+    if [ -n "${TF_FETCHERS:-}" ]; then
+      echo '[[durable_objects.bindings]]'
+      echo 'name = "FETCHER"'
+      echo 'class_name = "Fetcher"'
+      echo '[[migrations]]'
+      echo 'tag = "v3"'
+      echo 'new_sqlite_classes = ["Fetcher"]'
+    fi
     if [ -n "${TF_R2:-}" ]; then
       echo '[[r2_buckets]]'
       echo 'binding = "BLOBS"'
@@ -126,6 +140,13 @@ app() {
     echo "TF_MEMORY_PAGES = \"$pages\""
     echo "TF_ALARM_BUDGET_MS = \"${TF_ALARM_BUDGET_MS:-20000}\""
     echo "TF_ALARM_FETCHES = \"${TF_ALARM_FETCHES:-1000}\""
+    [ -z "${TF_HEDGE_MS:-}" ] || echo "TF_HEDGE_MS = \"$TF_HEDGE_MS\""
+    [ -z "${TF_HEDGE_CALLS:-}" ] || echo "TF_HEDGE_CALLS = \"$TF_HEDGE_CALLS\""
+    [ -z "${TF_FETCH_TIMEOUT_MS:-}" ] || echo "TF_FETCH_TIMEOUT_MS = \"$TF_FETCH_TIMEOUT_MS\""
+    [ -z "${TF_PREFETCH:-}" ] || echo "TF_PREFETCH = \"$TF_PREFETCH\""
+    [ -z "${TF_SPLIT_CALLS:-}" ] || echo "TF_SPLIT_CALLS = \"$TF_SPLIT_CALLS\""
+    [ -z "${TF_FETCHERS:-}" ] || echo "TF_FETCHERS = \"$TF_FETCHERS\""
+    [ -z "${TF_RPC_CALLS_PER_S:-}" ] || echo "TF_RPC_CALLS_PER_S = \"$TF_RPC_CALLS_PER_S\""
     echo 'TF_IMMUTABLE_METHODS = "tf_getBlock,eth_getBlockByNumber,eth_getBlockByHash,eth_getTransactionReceipt"'
     echo "TF_REPLICA_METHODS = \"${TF_REPLICA_METHODS:-}\""
     echo 'TF_ADMIN = "0"'

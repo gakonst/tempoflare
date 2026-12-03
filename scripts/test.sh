@@ -43,6 +43,7 @@ g cf_store bash tests/cf_store/run.sh
 g cf_replay sh tests/cf_store/replay.sh
 g host_split node tests/cf/split.mjs
 g host_e2e node tests/cf/e2e_timing.mjs
+g host_hedge node tests/cf/hedge.mjs
 g tf_abi sh -c 'seed/tlc build0 wasm-tf < tests/wasm/tf_abi.tl > target/abi.wasm && node tests/wasm/tf_abi.mjs target/abi.wasm'
 g cf_core sh -c 'TL0C=$PWD/seed/tlc sh scripts/cf-core.sh target/cf/toy-tl.wasm'
 g cf_follow_core sh -c "echo 'cf-follow-core: $fc'; test '$fc' = ok"

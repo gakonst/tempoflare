@@ -51,6 +51,7 @@ const TF_RPC_BURST = 100; // the pacer's bucket at most
 const TF_RPC_MIN_PER_S = 10; // the pacer's rate after 429s, at least
 const TF_SPLIT_CALLS = 4; // a batch POST over this many calls goes upstream as parts of this many, at once (0: never split)
 const TF_429_TRIES = 4; // a 429 is retried by the host this many times, backing off
+const TF_429_HINT_TRIES = 12; // as many when it names its wait (hint429), each that long
 const TF_LOG_RING = 64; // core log lines kept for /_tf/logs
 const TF_PART = 1048576; // outbox row part (DO SQLite rows are at most 2 MB)
 const TF_SHIP_MAX = 256; // batches shipped per ship() call
@@ -67,6 +68,10 @@ const TF_ALARM_TICKS = 10000; // TICKs one alarm runs at most
 const TF_DRAIN_MS = TF_FETCH_TIMEOUT_MS + 5000; // an alarm waits this long for its last fetches
 const TF_LOOP_MAX = 1000000; // /_tf/loop steps
 const TF_SNAP_EVENT = 4194304 - 13; // /_tf/snap: snapshot bytes per "#snap" event (one step each)
+const TF_LAG_RING = 16384; // blocks the lag meter keeps (stats.lag)
+const TF_PF_WINDOW = 32; // the ingest's blocks a catch-up fetch (src-tl/cf/ingest.tl IG_WMAX)
+const TF_PF_BYTES = 1048576; // no prefetch after an answer this big (the isolate's memory)
+const TF_STALL_MS = 1500; // a gap between blocks this long is a stall (stats.lag.stalls)
 
 // events and actions
 const EV_TICK = 1, EV_FETCHED = 2, EV_BLOB = 3, EV_RPC = 4;
@@ -168,6 +173,37 @@ function joinBatches(gots) {
   out[o] = 0x5d;
   return out;
 }
+// The ingest's catch-up request for the window after this one: body is
+// [eth_blockNumber (id 1), then w pairs of eth_getBlockByNumber("0x<n>",
+// true) (id 16 + 2j) and consensus_getFinalization([{"height":n}]) (id 17 +
+// 2j)] for consecutive n, as src-tl/cf/ingest.tl's ig_send writes it; the
+// same for n + w, or null when body is anything else (another shape, fewer
+// than w blocks, or bytes JSON.stringify would not write back the same).
+function nextWindow(body, w) {
+  let a;
+  try { a = JSON.parse(dec.decode(body)); } catch { return null; }
+  if (!Array.isArray(a) || a.length !== 1 + 2 * w || JSON.stringify(a) !== dec.decode(body)) return null;
+  if (a[0].id !== 1 || a[0].method !== 'eth_blockNumber') return null;
+  const n0 = Number(a[1] && a[1].params && a[1].params[0]);
+  if (!Number.isSafeInteger(n0)) return null;
+  for (let j = 0; j < w; j++) {
+    const b = a[1 + 2 * j], f = a[2 + 2 * j], n = n0 + j;
+    if (b.id !== 16 + 2 * j || b.method !== 'eth_getBlockByNumber' || b.params.length !== 2 || b.params[0] !== '0x' + n.toString(16) || b.params[1] !== true) return null;
+    if (f.id !== 17 + 2 * j || f.method !== 'consensus_getFinalization' || f.params.length !== 1 || f.params[0].height !== n) return null;
+    b.params[0] = '0x' + (n + w).toString(16);
+    f.params[0].height = n + w;
+  }
+  return enc.encode(JSON.stringify(a));
+}
+// The wait a 429's body asks for ("rate limited, try again in 26ms", as
+// rpc.tempo.xyz answers; its retry-after header says 1 s), in ms, 1 to
+// 5,000; 0 when it names none. Honouring it instead of the header keeps a
+// burst's refusals at tens of ms instead of seconds each.
+function hint429(got) {
+  const m = /try again in (\d{1,4}) ?ms/.exec(dec.decode(got.subarray(0, 512)));
+  if (!m) return 0;
+  return Math.min(5000, Math.max(1, Number(m[1])));
+}
 function concat(parts, total) {
   const out = new Uint8Array(total);
   let o = 0;
@@ -244,6 +280,7 @@ class Core {
     this.stats = { boots: 0, steps: 0, rollbacks: 0, last_error: '' };
     this.logs = []; // the core's last TF_LOG_RING log lines, for /_tf/logs
     this.tap = null; // the Chain's E2E: sees every step, page access and blk line (timing only)
+    this.onLog = null; // the Chain's lag meter (Chain.meterLog)
     this.sql.exec('CREATE TABLE IF NOT EXISTS pg (t INTEGER NOT NULL, k BLOB NOT NULL, v BLOB NOT NULL, PRIMARY KEY (t, k)) WITHOUT ROWID');
     this.sql.exec('CREATE TABLE IF NOT EXISTS tf_meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS tf_outbox (seq INTEGER NOT NULL, part INTEGER NOT NULL, d BLOB NOT NULL, PRIMARY KEY (seq, part))');
@@ -302,7 +339,8 @@ class Core {
           if (self.tap && s.startsWith('blk ')) self.tap.onBlk(s);
           self.logs.push(new Date().toISOString().slice(11, 23) + ' ' + s.slice(0, 300));
           if (self.logs.length > TF_LOG_RING) self.logs.shift();
-          if (self.onLog) self.onLog(s); // the block probe (BlockProbe)
+          if (self.onLog) self.onLog(s);
+          if (self.onProbeLog) self.onProbeLog(s); // the block probe (BlockProbe)
           return 0n;
         },
         now() {
@@ -775,7 +813,8 @@ export class Chain extends DurableObject {
     this.inAlarm = false; // an alarm is driving the core: ALARM actions only move nextAlarm
     this.budget = null; // the running alarm's {fetches, max, closed}
     this.kick = null; // wakes settle() when a step moves the core's ALARM
-    this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null, fetch_status: {}, calls: 0, subrequests: 0, rate: 0, deferred: 0, retries_429: 0, paced_ms: 0, t0: Date.now() };
+    this.meterInit();
+    this.hstats = { fetches: 0, fetch_drops: 0, budget_drops: 0, blob_puts: 0, blob_drops: 0, blob_gets: 0, alarms: 0, ticks: 0, shipped: 0, batches: 0, ship_errors: 0, last_alarm: null, fetch_status: {}, calls: 0, subrequests: 0, rate: 0, deferred: 0, retries_429: 0, paced_ms: 0, hedges: 0, hedge_wins: 0, remote_parts: 0, prefetches: 0, prefetch_hits: 0, prefetch_misses: 0, t0: Date.now() };
     ctx.blockConcurrencyWhile(async () => {
       if (!this.paused() && (await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
     });
@@ -857,11 +896,11 @@ export class Chain extends DurableObject {
       let status = 0;
       let b = new Uint8Array(0);
       try {
-        const deadline = Date.now() + TF_FETCH_TIMEOUT_MS;
+        const deadline = Date.now() + num(this.env.TF_FETCH_TIMEOUT_MS, TF_FETCH_TIMEOUT_MS);
         const parts = splitBatch(body, num(this.env.TF_SPLIT_CALLS, TF_SPLIT_CALLS));
         if (this.budget) this.budget.fetches += parts.length - 1; // each part is a subrequest
         this.hstats.subrequests += parts.length;
-        const rs = await Promise.all(parts.map((pb) => this.post(url, pb, pb === body ? calls : countCalls(pb), deadline)));
+        const rs = await this.upstream(url, body, calls, deadline, parts);
         const bad = rs.find((r) => r.status !== 200);
         const got = bad ? bad.got : rs.length === 1 ? rs[0].got : joinBatches(rs.map((r) => r.got));
         const st = bad ? bad.status : got ? 200 : 502; // 502: a part answered something other than an array
@@ -889,22 +928,24 @@ export class Chain extends DurableObject {
 
   // One POST (or GET) upstream, paced, a 429 retried with back-off while
   // the alarm's budget allows. {status, got, tries}; a network error throws.
-  async post(url, body, calls, deadline) {
+  async post(url, body, calls, deadline, stop, paced) {
     for (let t = 0; ; t++) {
-      await this.pace(calls);
-      const init = { signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) };
+      if (!(paced && t === 0)) await this.pace(calls);
+      const tmo = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+      const init = { signal: stop ? AbortSignal.any([tmo, stop]) : tmo };
       if (body.length) Object.assign(init, { method: 'POST', body, headers: { 'content-type': 'application/json' } });
       const t1 = Date.now(); // after the pacer: the POST leaves now
       const r = await fetch(url, init);
       const hdr = Date.now(); // the answer's headers are in
       const got = new Uint8Array(await r.arrayBuffer());
-      if (r.status === 429 && t < TF_429_TRIES && this.budget && !this.budget.closed && this.budget.fetches < this.budget.max) {
+      const hint = r.status === 429 ? hint429(got) : 0;
+      if (r.status === 429 && t < (hint ? TF_429_HINT_TRIES : TF_429_TRIES) && this.budget && !this.budget.closed && this.budget.fetches < this.budget.max) {
         // back off and try again here: the core would wait a TICK
         this.budget.fetches++;
         this.hstats.retries_429++;
         const ra = Number(r.headers.get('retry-after'));
-        const ms = ra > 0 && ra < 10 ? ra * 1000 : 200 * 2 ** t + Math.floor(Math.random() * 100);
-        this.paceBlock();
+        const ms = hint ? hint + Math.floor(Math.random() * 25) : ra > 0 && ra < 10 ? ra * 1000 : 200 * 2 ** t + Math.floor(Math.random() * 100);
+        this.paceBlock(hint ? 0.9 : 0.7);
         if (Date.now() + ms >= deadline) return { status: 429, got, tries: t + 1 };
         await new Promise((res) => setTimeout(res, ms));
         continue;
@@ -943,12 +984,168 @@ export class Chain extends DurableObject {
       await new Promise((r) => setTimeout(r, ms));
     }
   }
-  paceBlock() {
+  paceBlock(cut = 0.7) {
     this.tokens = Math.min(this.tokens, 0); // refills while the back-off sleeps
-    this.rate = Math.max(TF_RPC_MIN_PER_S, (this.rate ?? TF_RPC_CALLS_PER_S) * 0.7);
+    this.rate = Math.max(TF_RPC_MIN_PER_S, (this.rate ?? TF_RPC_CALLS_PER_S) * cut);
   }
   paceOk() {
     this.rate = Math.min(num(this.env.TF_RPC_CALLS_PER_S, TF_RPC_CALLS_PER_S), (this.rate ?? TF_RPC_CALLS_PER_S) + 1);
+  }
+
+  // ---- the hedge and the lag meter (low-lag following) ----
+
+  // post(), hedged: a whole FETCH (not a part of a split batch) of at most
+  // TF_HEDGE_CALLS calls (default 3: the tip's poll) unanswered after TF_HEDGE_MS (0: never) is sent once
+  // more, and the first 200 wins (the other is aborted). A first answer
+  // that is not 200, or a network error, sends the hedge at once. An
+  // upstream answer's tail (a hung connection, a slow edge) then costs
+  // the follower TF_HEDGE_MS instead of the fetch timeout and the core's
+  // retry_ms. Each hedge is a subrequest of the alarm's budget.
+  async postHedged(url, body, calls, deadline, whole) {
+    const hm = num(this.env.TF_HEDGE_MS, 0);
+    if (!hm || !whole || calls > num(this.env.TF_HEDGE_CALLS, 3)) return this.post(url, body, calls, deadline);
+    await this.pace(calls); // the hedge's clock starts when the request goes out
+    return new Promise((resolve, reject) => {
+      const stop = new AbortController();
+      let running = 0, hedged = false, done = false, last = null, err = null, timer = null;
+      const finish = () => {
+        done = true;
+        clearTimeout(timer);
+        stop.abort();
+        if (last) resolve(last); else reject(err || new TfError('tf: hedge'));
+      };
+      const start = (i) => {
+        running++;
+        this.post(url, body, calls, deadline, stop.signal, i === 0).then((r) => {
+          running--;
+          if (done) return;
+          last = r;
+          if (r.status === 200) { if (i) this.hstats.hedge_wins++; finish(); }
+          else if (!hedged) hedge();
+          else if (!running) finish();
+        }, (e) => {
+          running--;
+          if (done) return;
+          err = e;
+          if (!hedged) hedge();
+          else if (!running) finish();
+        });
+      };
+      const hedge = () => {
+        if (hedged || done) return;
+        hedged = true;
+        const b = this.budget;
+        if (Date.now() + 50 >= deadline || (b && (b.closed || b.fetches >= b.max))) { if (!running) finish(); return; }
+        if (b) b.fetches++;
+        this.hstats.subrequests++;
+        this.hstats.hedges++;
+        start(1);
+      };
+      timer = setTimeout(hedge, hm);
+      start(0);
+    });
+  }
+
+  // A FETCH's parts upstream (hedged), or the prefetch's answer when the
+  // prefetch asked exactly this request. While behind, a window of
+  // TF_PF_WINDOW blocks (the core's IG_WMAX) is answered and executed one
+  // after another; the core's next request is then the same calls for the
+  // next window, so the host asks for it at once (TF_PREFETCH=1) and the
+  // fetch overlaps the execution. A prefetch is used only when the core's
+  // request is byte for byte the one it sent (finalized blocks and their
+  // certificates do not change; eth_blockNumber's head is only older),
+  // and is dropped otherwise or on any answer but 200.
+  async upstream(url, body, calls, deadline, parts) {
+    const key = url.replace(/#.*$/, '') + ' ' + dec.decode(body);
+    const pf = this.pf;
+    this.pf = null;
+    let rs = null;
+    if (pf && pf.key === key) {
+      rs = await pf.p;
+      if (rs && rs.every((r) => r.status === 200)) this.hstats.prefetch_hits++;
+      else rs = null;
+    } else if (pf) this.hstats.prefetch_misses++;
+    if (!rs) {
+      this.prefetch(url, key, body, deadline);
+      rs = await this.sendParts(url, body, calls, deadline, parts);
+    } else this.prefetch(url, key, body, deadline);
+    this.pfLast = rs.reduce((s, r) => s + (r.got ? r.got.length : 0), 0);
+    return rs;
+  }
+  // The parts of one FETCH upstream: a whole small request (the tip's poll)
+  // from this object, hedged; the parts of a catch-up window spread over
+  // the Fetcher objects TF_FETCHERS names (location hints, such as
+  // "enam,weur"; "local" is this object), round robin. Upstream limits
+  // calls per source address and every object in one location shares one,
+  // so fetchers elsewhere add their own budget; the blocks they bring are
+  // checked here like any (hashes, certificate, execution).
+  sendParts(url, body, calls, deadline, parts) {
+    const fl = parts.length > 1 ? list(this.env.TF_FETCHERS) : new Set();
+    if (!fl.size || !this.env.FETCHER) return Promise.all(parts.map((pb) => this.postHedged(url, pb, pb === body ? calls : countCalls(pb), deadline, parts.length === 1)));
+    const hs = [...fl];
+    return Promise.all(parts.map((pb, i) => {
+      const h = hs[(i + (this.fturn = (this.fturn || 0) + 1)) % hs.length];
+      if (h === 'local') return this.post(url, pb, countCalls(pb), deadline);
+      this.hstats.remote_parts++;
+      const f = this.env.FETCHER.get(this.env.FETCHER.idFromName('fetcher-' + h), { locationHint: h });
+      return f.post(url, pb, Math.max(1, deadline - Date.now())).catch((e) => ({ status: 0, got: new Uint8Array(0), tries: 0, err: String(e) }));
+    }));
+  }
+
+  prefetch(url, key, body, deadline) {
+    if (num(this.env.TF_PREFETCH, 0) !== 1 || (this.pfLast || 0) > TF_PF_BYTES) return;
+    const next = nextWindow(body, TF_PF_WINDOW);
+    if (!next) return;
+    const parts = splitBatch(next, num(this.env.TF_SPLIT_CALLS, TF_SPLIT_CALLS));
+    const b = this.budget;
+    if (!b || b.closed || b.fetches + 2 * parts.length >= b.max) return;
+    b.fetches += parts.length;
+    this.hstats.subrequests += parts.length;
+    this.hstats.prefetches++;
+    const p = this.sendParts(url, next, 0, deadline + num(this.env.TF_FETCH_TIMEOUT_MS, TF_FETCH_TIMEOUT_MS), parts).catch(() => null);
+    this.pf = { key: key.slice(0, key.indexOf(' ') + 1) + dec.decode(next), p };
+  }
+
+  // The lag meter, from the core's blk lines (lag_ms= is now minus the
+  // block's timestamp when it was imported) and the alarm loop: per
+  // instance, the last TF_LAG_RING blocks' lag_ms (median, p99, max), the
+  // gaps between blocks over TF_STALL_MS (each with what the fetch and the
+  // alarm loop were doing), and the gaps between alarms.
+  meterInit() {
+    this.lagm = { ring: new Float64Array(TF_LAG_RING), n: 0, t_blk: 0, height: 0, gap_max: 0, gaps: [0, 0, 0, 0, 0], stalls: [], alarm_end: 0, alarm_gap_max: 0, alarm_gaps_1s: 0, t0: Date.now() };
+    this.core.onLog = (s) => this.meterLog(s);
+  }
+  meterLog(s) {
+    if (s.charCodeAt(0) !== 98 || !s.startsWith('blk ')) return;
+    const m = this.lagm, now = Date.now();
+    const h = Number(s.slice(4, s.indexOf(' ', 4)));
+    const lm = /lag_ms=(\d+)/.exec(s);
+    if (lm) { m.ring[m.n % TF_LAG_RING] = Number(lm[1]); m.n++; }
+    if (m.t_blk) {
+      const gap = now - m.t_blk;
+      if (gap > m.gap_max) m.gap_max = gap;
+      m.gaps[gap < 1000 ? 0 : gap < 2000 ? 1 : gap < 5000 ? 2 : gap < 20000 ? 3 : 4]++;
+      if (gap >= TF_STALL_MS) {
+        const f = this.ftrace.slice(-3).map((x) => x[1] + 'ms/' + x[4] + (x[6] ? '/r' + x[6] : ''));
+        m.stalls.push({ at: new Date(m.t_blk).toISOString(), ms: gap, height: h, fetches: f, in_alarm: this.inAlarm, boots: this.core.stats.boots, err: { ...this.hstats.fetch_status } });
+        if (m.stalls.length > 16) m.stalls.shift();
+      }
+    }
+    m.t_blk = now;
+    m.height = h;
+  }
+  meterAlarm(t0) {
+    const m = this.lagm;
+    if (!m.alarm_end) return;
+    const gap = t0 - m.alarm_end;
+    if (gap > m.alarm_gap_max) m.alarm_gap_max = gap;
+    if (gap >= 1000) m.alarm_gaps_1s++;
+  }
+  meterStats() {
+    const m = this.lagm, k = Math.min(m.n, TF_LAG_RING);
+    const a = Array.from(m.ring.subarray(0, k)).sort((x, y) => x - y);
+    const q = (p) => (k ? a[Math.min(k - 1, Math.floor(p * k))] : null);
+    return { blocks: m.n, window: k, lag_ms_p50: q(0.5), lag_ms_p99: q(0.99), lag_ms_max: k ? a[k - 1] : null, over_1s: a.filter((x) => x >= 1000).length, over_2s: a.filter((x) => x >= 2000).length, gap_max_ms: m.gap_max, gaps: { lt1s: m.gaps[0], lt2s: m.gaps[1], lt5s: m.gaps[2], lt20s: m.gaps[3], ge20s: m.gaps[4] }, stalls: m.stalls, alarm_gap_max_ms: m.alarm_gap_max, alarm_gaps_1s: m.alarm_gaps_1s, since: new Date(m.t0).toISOString() };
   }
 
   async blobGet(keyb) {
@@ -1048,6 +1245,7 @@ export class Chain extends DurableObject {
     this.hstats.alarms++;
     this.peerKeep();
     const t0 = Date.now();
+    this.meterAlarm(t0);
     const end = t0 + num(this.env.TF_ALARM_BUDGET_MS, TF_ALARM_BUDGET_MS);
     const ticks = typeof maxTicks === 'number' ? Math.min(maxTicks, TF_ALARM_TICKS) : TF_ALARM_TICKS;
     const b = { fetches: 0, max: num(this.env.TF_ALARM_FETCHES, TF_ALARM_FETCHES), closed: false };
@@ -1084,6 +1282,7 @@ export class Chain extends DurableObject {
       if (!ok || !this.nextAlarm) this.nextAlarm = Date.now() + TF_ALARM_FLOOR_MS;
       if (ok && this.deferred.length) this.nextAlarm = Date.now(); // held fetches go out at once
       if (!this.paused()) await this.ctx.storage.setAlarm(Math.max(this.nextAlarm, Date.now()));
+      this.lagm.alarm_end = Date.now();
       this.track(this.ship());
       this.hstats.last_alarm = { at: new Date(t0).toISOString(), ms: Date.now() - t0, ticks: n, steps: this.core.stats.steps - steps0, rollbacks: this.core.stats.rollbacks - rb0, fetches: b.fetches, closed_by_budget: b.fetches >= b.max };
     }
@@ -1116,7 +1315,7 @@ export class Chain extends DurableObject {
   stats() {
     const ob = this.core.sql.exec('SELECT COUNT(*) AS n FROM tf_outbox').toArray()[0].n;
     this.hstats.rate = Math.round(this.rate ?? 0);
-    return { ...this.core.stats, sql: this.core.sql.counts(), ...this.hstats, seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size, paused: this.paused(), db_bytes: this.ctx.storage.sql.databaseSize, next_alarm: this.nextAlarm ? new Date(this.nextAlarm).toISOString() : null };
+    return { ...this.core.stats, sql: this.core.sql.counts(), ...this.hstats, lag: this.meterStats(), seq: this.core.meta('seq') || 0, outbox: ob, inflight: this.inflight.size, paused: this.paused(), db_bytes: this.ctx.storage.sql.databaseSize, next_alarm: this.nextAlarm ? new Date(this.nextAlarm).toISOString() : null };
   }
 
   // GET /status: the core's tf_status (one RPC step) and the host's stats.
@@ -1153,6 +1352,7 @@ export class Chain extends DurableObject {
       this.core = new Core(this.ctx, this.env, 'chain');
       this.e2e = new E2E(this);
       this.core.tap = this.e2e;
+      this.core.onLog = (s) => this.meterLog(s);
       this.probe.attach(this.core);
       this.pausedC = undefined;
       await this.ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
@@ -1344,6 +1544,46 @@ export class Chain extends DurableObject {
   }
 }
 
+// ---- the Fetcher DO: upstream requests from another location ----
+// A catch-up window's parts (Chain.sendParts) sent from where this object
+// lives (a location hint at its first use), paced to TF_RPC_CALLS_PER_S of
+// its own and retrying a 429 after the wait it names (hint429). It holds no
+// state and checks nothing: the Chain checks every block it is given.
+export class Fetcher extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.tokens = TF_RPC_BURST;
+    this.tokensAt = Date.now();
+  }
+  async post(url, body, ms) {
+    const deadline = Date.now() + Math.min(ms, TF_FETCH_TIMEOUT_MS);
+    const calls = countCalls(body);
+    const max = num(this.env.TF_RPC_CALLS_PER_S, TF_RPC_CALLS_PER_S);
+    for (let t = 0; ; t++) {
+      for (let fuel = 0; fuel < 1000; fuel++) {
+        const now = Date.now();
+        this.tokens = Math.min(Math.max(TF_RPC_BURST, calls), this.tokens + ((now - this.tokensAt) * max) / 1000);
+        this.tokensAt = now;
+        if (this.tokens >= calls) { this.tokens -= calls; break; }
+        await new Promise((r) => setTimeout(r, Math.ceil(((calls - this.tokens) * 1000) / max)));
+      }
+      try {
+        const r = await fetch(url, { method: 'POST', body, headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) });
+        const got = new Uint8Array(await r.arrayBuffer());
+        const hint = r.status === 429 ? hint429(got) : 0;
+        if (hint && t < TF_429_HINT_TRIES && Date.now() + hint < deadline) {
+          this.tokens = Math.min(this.tokens, 0);
+          await new Promise((res) => setTimeout(res, hint + Math.floor(Math.random() * 25)));
+          continue;
+        }
+        return { status: r.status, got, tries: t };
+      } catch (e) {
+        return { status: 0, got: new Uint8Array(0), tries: t };
+      }
+    }
+  }
+}
+
 // The TFD1 records of an R2 object (a diff batch or a snapshot part):
 // [{seq, at, end}] with the writes of each in b[at..end).
 function records(b) {
@@ -1523,7 +1763,7 @@ class BlockProbe {
     core.tfProbe = this;
     const step = core.step.bind(core);
     // the probe never changes a step: its own failures are only counted
-    core.onLog = (s) => { try { if (core.probe) { const b = probeBlk(s); if (b) core.probe.blk.push(b); } } catch { this.errors++; } };
+    core.onProbeLog = (s) => { try { if (core.probe) { const b = probeBlk(s); if (b) core.probe.blk.push(b); } } catch { this.errors++; } };
     core.step = (kind, payload) => {
       let s = null;
       try { s = this.begin(kind, payload, core); } catch { this.errors++; }
@@ -2329,7 +2569,8 @@ async function upstreamHeads(env) {
 // GET /status: where the follower is against upstream, and the host's stats.
 async function status(env) {
   const t = Date.now();
-  const [s, up] = await Promise.all([chain(env).status(), upstreamHeads(env)]);
+  // a Chain that throws (reset, overloaded) is reported, not a 1101
+  const [s, up] = await Promise.all([chain(env).status().catch((e) => ({ core: null, host: { error: String(e && e.message ? e.message : e) } })), upstreamHeads(env)]);
   const h = s.core ? height(s.core.height) : null;
   const out = { at: new Date(t).toISOString(), ...s.core, height: h, upstream: up };
   if (h !== null && up && up.finalized != null) out.lag_finalized = up.finalized - h;

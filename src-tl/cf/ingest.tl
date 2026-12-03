@@ -53,9 +53,10 @@
 
 const IG_WMAX = 32;                    // blocks a fetch asks for while behind (1 + 2 x 32 calls, under 100 a POST)
 const IG_RAWQ = 64;                    // raw transactions a fetch asks for
-const IG_RETRY_NS = 20000000000;       // a fetch unanswered this long is sent again
+const IG_RETRY_NS = 20000000000;       // a fetch unanswered this long is sent again (cfg retry_ms=)
 const IG_POLL_NS = 250000000;          // the poll at the tip (cfg poll_ms=)
-const IG_BO_MAX = 32000000000;         // the longest backoff after an upstream refusal
+const IG_BO_MAX = 32000000000;         // the longest backoff after an upstream refusal (cfg bo_max_ms=)
+const IG_BO0 = 1000000000;             // the first backoff (cfg bo_ms=)
 const IG_EPOCH = 21600;
 const IG_T = 8;                        // the record's pg table
 const IG_CN = 16;                      // counters in the record
@@ -1288,6 +1289,9 @@ var ig_w: u64;                         // blocks the fetch in flight asked for
 var ig_wcap: u64;                      // blocks a fetch may ask for now (halved on a too-big answer)
 var ig_wmax: u64;
 var ig_poll_ns: u64;
+var ig_retry_ns: u64;                  // retry_ms=: a fetch unanswered this long is sent again
+var ig_bo0: u64;                       // bo_ms=: the first backoff
+var ig_bomax: u64;                     // bo_max_ms=: the longest
 var ig_bo: u64;
 var ig_hold: u64;
 var ig_kneed: u64;                     // the fetch in flight proves the identity (boundary blocks, no blocks)
@@ -1466,8 +1470,18 @@ fn ig_send(now: u64) -> u64 {
         ig_cnt[12] = wadd(ig_cnt[12], 1);
         ig_cnt[13] = wadd(ig_cnt[13], ig_calls);
     }
-    tf_emit_alarm(wadd(now, IG_RETRY_NS));
+    tf_emit_alarm(wadd(now, ig_rt()));
     return 0;
+}
+
+// The retry time of the fetch in flight: retry_ms= for the tip's poll (one
+// block), at least IG_RETRY_NS for a catch-up window, whose parts wait for
+// the host's pacer and take seconds.
+@total fn ig_rt() -> u64 {
+    if ig_w > 1 && ig_retry_ns < IG_RETRY_NS {
+        return IG_RETRY_NS;
+    }
+    return ig_retry_ns;
 }
 
 // A retried fetch to the log: "ig_err <why> <status> <block>" (why: 1 too
@@ -1540,15 +1554,15 @@ fn ig_seen(num: u64) -> u64 {
     return 0;
 }
 
-// Again after a backoff that doubles up to IG_BO_MAX.
+// Again after a backoff that starts at bo_ms= and doubles up to bo_max_ms=.
 fn ig_backoff(now: u64) -> u64 {
     ig_ft = 0;
     if ig_bo == 0 {
-        ig_bo = 1000000000;
-    } else if ig_bo < IG_BO_MAX / 2 {
+        ig_bo = ig_bo0;
+    } else if ig_bo < ig_bomax / 2 {
         ig_bo = ig_bo * 2;
     } else {
-        ig_bo = IG_BO_MAX;
+        ig_bo = ig_bomax;
     }
     ig_hold = wadd(now, ig_bo);
     tf_emit_alarm(ig_hold);
@@ -1994,8 +2008,8 @@ fn ig_tick(now: u64) -> u64 {
     if ig_cnt[15] != 0 {
         return 0;
     }
-    if ig_ft != 0 && now < wadd(ig_ft, IG_RETRY_NS) {
-        tf_emit_alarm(wadd(ig_ft, IG_RETRY_NS));
+    if ig_ft != 0 && now < wadd(ig_ft, ig_rt()) {
+        tf_emit_alarm(wadd(ig_ft, ig_rt()));
         return 0;
     }
     ig_ft = 0;
@@ -2007,13 +2021,22 @@ var ig_s_ahead: [u8; 5] = "ahead";
 var ig_s_stop: [u8; 8] = "stop_bad";
 var ig_s_cblk: [u8; 13] = "commit_blocks";
 var ig_s_cms: [u8; 9] = "commit_ms";
+var ig_s_retry: [u8; 8] = "retry_ms";
+var ig_s_bo: [u8; 5] = "bo_ms";
+var ig_s_bomax: [u8; 9] = "bo_max_ms";
 var ig_l_c: [u8; 6] = "C 4217";
 var ig_l_e: [u8; 7] = "E 21600";
 
 // At tf_init (after fol_start), the config at tf_in() of n bytes:
 // poll_ms= (the poll at the tip), ahead= (blocks a fetch while behind,
-// 1..32), stop_bad= (0: go on past a bad block), commit_blocks= (1..256)
-// and commit_ms= (100..600000). rpc= and start= are follow.tl's (fc_rpc,
+// 1..32), stop_bad= (0: go on past a bad block), commit_blocks= (1..256),
+// commit_ms= (100..600000), retry_ms= (200..600000: a fetch unanswered
+// this long is sent again; default 20000), bo_ms= (10..60000: the first
+// backoff after an upstream refusal; default 1000) and bo_max_ms=
+// (10..600000, at least bo_ms; default 32000); a catch-up window (more than
+// one block) waits at least 20 s whatever retry_ms= says. At the tip a lost or hung
+// fetch stalls the follower for retry_ms, and a refusal for the backoffs:
+// a low-lag deploy sets them near the host's fetch timeout and hedge. rpc= and start= are follow.tl's (fc_rpc,
 // fc_start).
 fn ig_init(start: u64, boot: u64) -> u64 {
     ig_keys_init();
@@ -2035,6 +2058,9 @@ fn ig_init(start: u64, boot: u64) -> u64 {
     ig_rawq = 0;
     ig_start = start;
     ig_poll_ns = IG_POLL_NS;
+    ig_retry_ns = IG_RETRY_NS;
+    ig_bo0 = IG_BO0;
+    ig_bomax = IG_BO_MAX;
     ig_wmax = IG_WMAX;
     ig_wcap = IG_WMAX;
     ig_stop_bad = 1;
@@ -2079,6 +2105,21 @@ fn ig_cfg(n: u64) -> u64 {
     let pp = tf_cfg_num(n, bufaddr(ig_s_p2pp), 11, 0);
     if pp >= 20 && pp <= 600000 {
         ig_p2p_poll_ns = wmul(pp, 1000000);
+    }
+    let rm = tf_cfg_num(n, bufaddr(ig_s_retry), 8, 0);
+    if rm >= 200 && rm <= 600000 {
+        ig_retry_ns = wmul(rm, 1000000);
+    }
+    let bm = tf_cfg_num(n, bufaddr(ig_s_bo), 5, 0);
+    if bm >= 10 && bm <= 60000 {
+        ig_bo0 = wmul(bm, 1000000);
+    }
+    let bx = tf_cfg_num(n, bufaddr(ig_s_bomax), 9, 0);
+    if bx >= 10 && bx <= 600000 {
+        ig_bomax = wmul(bx, 1000000);
+    }
+    if ig_bomax < ig_bo0 {
+        ig_bomax = ig_bo0;
     }
     return 0;
 }
