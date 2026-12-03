@@ -2585,6 +2585,11 @@ var dq_s_names: [u8; 102] = "height,ok,bad,err,fin_ok,fin_desc,blocks,txs,import
     return tf_rec_u8(':');
 }
 
+// The end of a "#lines" test feed (step.tl fs_lines): nothing to commit here.
+@total fn dq_lines_end() -> u64 {
+    return 0;
+}
+
 fn dq_rpc(len: u64) -> u64 {
     cj_set(len);
     let root = cj_ws(0);

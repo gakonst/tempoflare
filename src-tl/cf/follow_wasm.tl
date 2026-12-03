@@ -45,9 +45,9 @@
 }
 
 @export("tf_init") fn tfx_init(p: u64, n: u64) -> u64 {
-    return cf_init(p, n);
+    return tfs_init(p, n);
 }
 
 @export("tf_step") fn tfx_step(k: u64, n: u64) -> u64 {
-    return cf_step(k, n);
+    return tfs_step(k, n);
 }

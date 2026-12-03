@@ -6,7 +6,7 @@
 
 @kinds("the host ABI's event kinds, compared as the numbers tf_step gets");
 
-fn cf_init(p: u64, n: u64) -> u64 {
+fn tfs_init(p: u64, n: u64) -> u64 {
     if n > TF_IN_CAP {
         tf_halt(3);
         return 1;
@@ -46,6 +46,7 @@ fn cf_init(p: u64, n: u64) -> u64 {
     fol_start();
     fo_line(bufaddr(fc_l_c), 6);
     fo_line(bufaddr(fc_l_e), 7);
+    tfr_boot();
     fo_flush();
     fc_ready = 1;
     return 0;
@@ -67,6 +68,7 @@ fn fs_lines(len: u64) -> u64 {
         o = wadd(e, 1);
     }
     fo_flush();
+    dq_lines_end();
     if tf_rec_open(TF_ACT_REPLY) == 1 {
         let k = fo_n;
         tf_rec_mem(bufaddr(fo_out), k);
@@ -90,7 +92,7 @@ fn fs_mem() -> u64 {
     return 0;
 }
 
-fn cf_step(kind: u64, len: u64) -> u64 {
+fn tfs_step(kind: u64, len: u64) -> u64 {
     tf_out_reset();
     if len > TF_IN_CAP {
         tf_halt(3);

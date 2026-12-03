@@ -7,7 +7,7 @@ tl0c's wasm target), nothing else, and hosts the core's step machine
 
 | Piece | What it does |
 |---|---|
-| Edge Worker (`export default`) | JSON-RPC ingress. Answers immutable reads from R2 key `rpc/<method>/<params JSON>` without waking a DO, serves `GET /blob/<key>`, sends `TF_REPLICA_METHODS` to the Replica DO of the caller's continent, `eth_sendRawTransaction` to `TF_UPSTREAM_RPC`, the rest to the Chain DO. Batches are split and joined. |
+| Edge Worker (`export default`) | JSON-RPC ingress. Answers immutable reads from R2 key `rpc/<method>/<params JSON>` without waking a DO, serves `GET /blob/<key>`, sends `TF_REPLICA_METHODS` to the Replica DO of the caller's continent when R2 is bound (scripts/deploy.sh sets none: the Chain DO answers them), `eth_sendRawTransaction` to `TF_UPSTREAM_RPC`, the rest to the Chain DO. Batches are split and joined. |
 | `Chain` DO | The single writer. Owns the core instance, its SQLite pages and its alarm. Each event (alarm `TICK`, `FETCHED`, `BLOB`, `RPC`) is one step inside `transactionSync`; the step's actions run after it committed. Ships the diff log to R2. |
 | `Replica` DO | Read mode. Boots once from `snap/latest`, applies `diff/<applied + 1>`... before each read, runs the same module with `role=replica` (its writes trap). |
 

@@ -44,3 +44,19 @@ through the proxy into the x86 follower, split the proxy's log into
 `calls.jsonl`, keep its stdout as `vectors.txt` and the follower's as
 `follow.out`, gzip the two large files, and check the directory with
 `node tests/cf/replay.mjs CORE.wasm DIR --lines` before the full run.
+
+## JSON-RPC answers (rpc_*)
+
+`rpc_<name>.reqs.jsonl` is a request set (`node tests/cf/rpc_compare.mjs gen
+--block N`, one `{method, params}` a line, every block parameter N) and
+`rpc_<name>.ref.json.gz` https://rpc.tempo.xyz's answers to it (`cmp ... --record`:
+the block, then each answer's result or error code).
+
+- `rpc_genesis_39`: block 39, over tempolang's presto_genesis vector (92
+  requests; tests/cf/rpc_replay.sh, wasm).
+- `rpc_mainnet_4260`: block 4,260, over the 3840 snapshot and blocks 3841..4260
+  (59 requests; tests/cf/rpc_replay.sh, x86).
+- `rpc_mainnet_49882160`: block 49,882,160, over the TLSNAP02 of block
+  49,882,120 (781 MB, not in the tree) and blocks 49,882,121..160 (286
+  requests, 112 of them eth_call); not a gate, the record of the README's
+  measurement.

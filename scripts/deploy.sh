@@ -22,7 +22,10 @@
 # a fresh chain), TF_R2 an R2 bucket to bind as BLOBS (none: no diff log,
 # replicas or edge reads; the follower needs none), TF_ALARM_BUDGET_MS and
 # TF_ALARM_FETCHES (one alarm's wall time and subrequests), TF_CPU_MS (the
-# worker's CPU limit per invocation, paid plan; unset: the plan's default).
+# worker's CPU limit per invocation, paid plan; unset: the plan's default),
+# TF_REPLICA_METHODS (methods the edge sends to a Replica DO when R2 is
+# bound; default none: the Chain DO answers every method from its own
+# state and blocks, src-tl/cf/rpc.tl).
 # The admin token (x-tf-admin for /_tf/*) lives in ~/.tempoflare-admin-token
 # on the push machine (mode 600, made by the first push) and in the worker
 # as the secret TF_ADMIN_TOKEN; it is never printed.
@@ -81,7 +84,7 @@ app() {
     echo "TF_ALARM_BUDGET_MS = \"${TF_ALARM_BUDGET_MS:-20000}\""
     echo "TF_ALARM_FETCHES = \"${TF_ALARM_FETCHES:-1000}\""
     echo 'TF_IMMUTABLE_METHODS = "tf_getBlock,eth_getBlockByNumber,eth_getBlockByHash,eth_getTransactionReceipt"'
-    echo 'TF_REPLICA_METHODS = "eth_getBalance,eth_getCode,eth_getStorageAt,eth_call"'
+    echo "TF_REPLICA_METHODS = \"${TF_REPLICA_METHODS:-}\""
     echo 'TF_ADMIN = "0"'
   } > "$out/wrangler.toml"
   echo "deploy: app in $out (core $(wc -c < "$core") bytes, $pages pages = $((pages / 16)) MiB)"
