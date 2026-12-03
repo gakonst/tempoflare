@@ -1239,3 +1239,112 @@ so a chain that ran the core without the RPC continues from its pages.
   scripts/test.sh); the store DST runs at these sizes too
   (tests/cf_store/run.sh's dstw).
 
+
+## State history and the full JSON-RPC (hist branch)
+
+The node answers every state method at any block since it started
+recording, not only at its head, from its own execution: every block is
+still executed and checked (state root, receipts root, bloom, gas) and
+nothing comes from upstream but blocks and finalization certificates. No
+eth_getProof, prestate, trace or debug_* call is made to upstream.
+
+- **Recording** (`src-tl/cf/hist.tl`, prefix hs_). cs_commit writes each
+  block's changed account and slot rows; `src-tl/cf/pg_defer.tl` calls
+  hs_note before each such put or delete, which reads the row's value
+  before the block (through the write-back table, so the previous block's
+  value even when it is not flushed) and keeps (key, block, old value) in a
+  1 MiB buffer in wasm memory, unless unchanged. At each pg_sync the buffer
+  goes to the pages packed per key: one row per key and commit window
+  (table 9 accounts, table 10 slots; key = the store's key | first block,
+  value = (block, length, old value) per change), so a key the 64 blocks of
+  a window all write costs one row. A full buffer is written at once and
+  the step syncs (ov_wt); the ingest commits early at half full (hs_due).
+  Table 9 key `lo` is the first block the history answers: the snapshot's
+  block, or the head of a store that ran without it.
+- **Reading.** node/rpc.tl's rh_goto (an older block for eth_getBalance,
+  eth_getTransactionCount, eth_getCode, eth_getStorageAt, eth_call,
+  eth_estimateGas, eth_createAccessList, eth_getAccount, eth_getAccountInfo)
+  calls the proof seam's pf_goto (`src-tl/cf/rpc_proof_cf.tl`), which sets
+  the view (hs_goto) and empties the store's account and slot caches. While
+  it is set, pg_get of an account or slot answers its value after block B:
+  the first recorded change after B carries it, found with one new host
+  import, `tf.pg_seek` (an ordered read: the row at or before key|B, then
+  the next), then in the unflushed buffer; a key with no change after B has
+  its current value. Incarnations make destroyed accounts' slots answer
+  right (their rows are never deleted). rh_home goes back to the head after
+  each request. No window: pf_window is 2^62.
+- **Every block kept** (`src-tl/cf/rpc.tl`). Table 7 keeps every block's
+  RPC record (TFR_KEEP 2^40) and table 11 indexes block hashes and
+  transaction hashes. A block, block hash or transaction the 2 MiB ring
+  does not hold loads back on a miss while a request runs (tempolang's new
+  rs_fetch / rs_fetch_hash / rs_fetch_tx seams in rs_slot, rs_by_hash and
+  rs_tx_by_hash; `tfr_fetch`), filed without moving the head; blocks still
+  queued for tfr_flush are written into the write-back table first, so the
+  ring's eviction never loses one, and the head's slot is never taken.
+- **Logs.** tempolang's rs_fill copied a block's receipt logs only when the
+  encoder staging was mapped, which a wasm-tf core never maps, so every
+  deployed core answered receipts with no logs, a zero bloom and
+  eth_getLogs []. Fixed in tempolang (rs_fill copies from the kept lists).
+- **More methods** (`src-tl/cf/rpc_sink_cf.tl`, in node/rpc_sink_none.tl's
+  place with CF_NODE_RPC=1): web3_clientVersion, net_listening,
+  net_peerCount, eth_accounts, eth_hashrate, eth_protocolVersion,
+  eth_coinbase and eth_mining (-32603 "unimplemented", as the reference),
+  eth_getRawTransactionByHash and ...ByBlockNumberAndIndex /
+  ...ByBlockHashAndIndex, eth_getAccount and eth_getAccountInfo (the
+  store's record, with its storage root, at any block). The edge adds
+  eth_getStorageValues (one batch of eth_getStorageAt to the Chain DO) and
+  forwards eth_sendRawTransactionSync like eth_sendRawTransaction.
+- **Edge cache** (host/worker.js edgeCache): answers that cannot change
+  (a block, transaction, receipt or log range by number or hash, state at
+  an explicit block number or hash) are kept per colo in the Cache API and
+  answered there next time; tags and missing block arguments never are.
+  Every answer carries server-timing (edge, Durable Object call, the step's
+  rows and whether the alarm loop was running); `/_tf/edge-where` gives the
+  edge's and the object's colos and their round trip.
+
+### What is real (hist branch)
+
+Live: worker tempoflare-hist, chain hist2, the core of `scripts/cf-full-rpc-core.sh`
+on this branch (120 MiB, 1,920 pages), the 51,970,605 TLSNAP02 imported with
+`snap-upload.sh` (state root ok), then following mainnet from 51,970,606
+with commit_blocks=64; tf_status hist_lo 51,970,605.
+
+| What | Number | Command |
+|---|---|---|
+| state, blocks, receipts and logs at sampled older blocks, against rpc.tempo.xyz | 899 of 899 over 20 blocks drawn from [51,970,606, 51,971,214]; the node's head 50 of 50 (eth_call 119/119, eth_estimateGas 15/15, eth_createAccessList 15/15, eth_getBalance / getTransactionCount / getCode / getStorageAt 26/26 each, receipts, logs and raw forms all equal) | `node tests/cf/rpc_diff.mjs https://tempoflare-hist.gakonst.workers.dev --samples 20 --seed 7` |
+| method coverage | 63 of the 77 methods rpc.tempo.xyz serves (48 before this branch); missing: debug_trace* (4), trace_* (8), eth_simulateV1, eth_callMany | `node tests/cf/rpc_coverage.mjs URL` |
+| offline, the 3840 snapshot and blocks to 4260 | 125 of 125 at blocks 3,900 to 4,259 (commit every block, and every 16 with a restart every 37 steps) | `sh tests/cf/hist_replay.sh` (gate cf_hist) |
+| offline, 400 mainnet blocks 51,981,781..51,982,180 over a 51,981,780 database, commit every 64 | 26 of 26 (receipts, raw receipts, logs, eth_call, nonces at 5 older blocks); before the logs fix eth_getLogs answered [] where rpc.tempo.xyz has 64 logs | `node tests/cf/full_host.mjs CORE --db COPY --keep --lines b51981781_400.txt --defer 64 --reqs ... ` then `rpc_compare.mjs cmp` |
+| rows written a block (same 400 blocks) | 21.3 with history, 16.2 without (+3.6 history rows, +1.5 hash index rows) | same, full_host's rows_written_per_block |
+| history and index bytes (key + value) a block | table 9 519 B, table 10 351 B, table 11 62 B; table 7 (blocks) 1,782 B | same, its sqlite table sizes / 400 |
+| database file growth a block | 4,782 B with history and every block kept, 3,390 B without | same, db_file_bytes against the 3,732,893,696 B copy |
+| live database growth | databaseSize 3,842,060,288 B at 51,971,119 and 3,850,072,064 B at 51,972,795: 4.78 KB a block | /status host.db_bytes |
+| RPC step CPU | median 0.15 to 0.39 ms, p99 2.5 to 10 ms | full_host's rpc line |
+| memory | heap ends at 92,614,656 B (arena starts 96,468,992), arena at 121,012,352 of 125,829,120 | full_host's mem line |
+
+At 4.78 KB a block and about 160,000 blocks a day (est.) the database grows
+about 0.77 GB a day (est.): from 3.84 GB the 10 GB limit is about 8 days of
+history away (est.). The next step is spilling closed history windows and
+old block records to archive Durable Objects (below, "Open").
+
+Latency from the hosted machine (`node tests/cf/rpc_latency.mjs URL 15`,
+one kept-alive connection, during catch-up with the alarm loop running): p50
+50 to 69 ms total for eth_blockNumber, eth_getBlockByNumber, eth_getBalance,
+eth_call and the same at a block 300 below the head, of which the edge's
+Durable Object call is 35 to 50 ms (edge SEA or LAX, object in SJC:
+`/_tf/edge-where`, 13 to 20 ms round trip with nothing queued); p99 up to
+1.8 to 2.3 s, a request waiting behind a catch-up step of several blocks and
+its commit. A repeated immutable request answers from the edge isolate in
+13 to 15 ms p50. A fresh connection from that machine costs 525 ms of TCP
+connect and 300 ms of TLS through its egress proxy for any host
+(rpc.tempo.xyz too): the ~700 ms seen there was the client's connection
+set-up, not the node (tempoflare-full measured 47 to 76 ms p50 with a kept
+connection, rpc.tempo.xyz 82 to 97 ms).
+
+Open: debug_trace* and trace_* (tempolang's tracer needs its capture ring
+and 32 MiB of staging; the core has about 3.8 MiB of heap left, so tracing
+needs its own object: a replica fed by the diff log that runs a tracing
+build over the same history); eth_getProof answers unavailable (the store
+keeps only the head's trie); eth_simulateV1 and eth_callMany; archive
+objects for history older than the database can hold; the Cache API path
+only helps on a custom domain.

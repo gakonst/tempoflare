@@ -331,6 +331,39 @@ with a canary that must fail:
 This is the control plane's crash-at-the-next-persisting-step plan and
 nanocode-sim's mutations, on the world seams the cf DSTs already use.
 
+## 8. State history and when it needs more objects
+
+Measured on this branch (README.md, "State history and the full
+JSON-RPC"): keeping every block's RPC record and every account and slot
+change grows the database 4.78 KB a block (3.39 KB without them, on the
+same 400 mainnet blocks; live 4.78 KB a block from databaseSize), and
+writes 21.3 rows a block against 16.2. At about 160,000 blocks a day that
+is 0.77 GB a day (est.), so one object holds about 8 days of history next
+to the 3.8 GB of state (est.).
+
+The history is laid out to move whole: a key's changes are packed one row
+per commit window, and a read needs only "the first change after block B",
+an ordered seek. The next step, at databaseSize 7.5 GB (the trigger in
+section 4):
+
+- **Archive objects by block range.** Closed ranges (say 1 M blocks, about 6
+  days) of table 7 (blocks), 9 and 10 (history) and 11 (hash index) move to
+  an Archive DO named by the range, in bounded steps of at most 20,000 rows,
+  deleted here after the archive acknowledged them. History rows carry the
+  range in their key (epoch | key | first block) so a range is one key
+  interval.
+- **Reads stay synchronous inside the core.** A request at block B whose
+  answer may need an archived range runs as now; a read the local pages
+  cannot answer returns "missing (range, table, key)" and the step's answer
+  is discarded; the host fetches those rows from the archive (one batched
+  call per round), keeps them in a per-request map that pg_get and pg_seek
+  consult, and runs the step again. RPC steps write nothing, so a re-run is
+  free of side effects; the block path never needs an archive (it reads
+  only the head's state).
+- **Traces** need the same split for memory, not bytes: a replica object fed
+  by the diff log, running a tracing build of the core over the same
+  history.
+
 ## What is not measured
 
 Production: none of the numbers ran on Cloudflare. The mainnet write sets
