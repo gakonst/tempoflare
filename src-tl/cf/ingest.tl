@@ -49,7 +49,7 @@
 
 @kinds("JSON and line bytes compared as the characters they are");
 
-const IG_WMAX = 8;                     // blocks a fetch asks for while behind
+const IG_WMAX = 32;                    // blocks a fetch asks for while behind (1 + 2 x 32 calls, under 100 a POST)
 const IG_RAWQ = 64;                    // raw transactions a fetch asks for
 const IG_RETRY_NS = 20000000000;       // a fetch unanswered this long is sent again
 const IG_POLL_NS = 250000000;          // the poll at the tip (cfg poll_ms=)
@@ -1730,7 +1730,7 @@ var ig_l_e: [u8; 7] = "E 21600";
 
 // At tf_init (after fol_start), the config at tf_in() of n bytes:
 // poll_ms= (the poll at the tip), ahead= (blocks a fetch while behind,
-// 1..8), stop_bad= (0: go on past a bad block), commit_blocks= (1..4096)
+// 1..32), stop_bad= (0: go on past a bad block), commit_blocks= (1..4096)
 // and commit_ms= (100..600000). rpc= and start= are follow.tl's (fc_rpc,
 // fc_start).
 fn ig_init(start: u64, boot: u64) -> u64 {
