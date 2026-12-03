@@ -2106,17 +2106,30 @@ const edgeCache = {
     if (!ok) return null;
     return 'https://tf-cache.invalid/' + m + '/' + encodeURIComponent(ps);
   },
+  // this isolate's own copies first (the Cache API is a no-op on
+  // workers.dev): at most TF_EDGE_MEMO results of at most 64 KiB, oldest out
+  memo: new Map(),
+  remember(key, text) {
+    if (text.length > 65536) return;
+    this.memo.delete(key);
+    this.memo.set(key, text);
+    while (this.memo.size > 4096) this.memo.delete(this.memo.keys().next().value);
+  },
   async route(env, req, obj, raw) {
-    const k = new Request(this.key(obj));
+    const key = this.key(obj);
+    const id = JSON.stringify(obj.id ?? null);
+    const mine = this.memo.get(key);
+    if (mine !== undefined) return { status: 200, body: '{"jsonrpc":"2.0","id":' + id + ',"result":' + mine + '}', src: 'edge-memo' };
+    const k = new Request(key);
     const c = caches.default;
     const hit = await c.match(k);
-    const id = JSON.stringify(obj.id ?? null);
-    if (hit) return { status: 200, body: '{"jsonrpc":"2.0","id":' + id + ',"result":' + (await hit.text()) + '}', src: 'edge-cache' };
+    if (hit) { const t = await hit.text(); this.remember(key, t); return { status: 200, body: '{"jsonrpc":"2.0","id":' + id + ',"result":' + t + '}', src: 'edge-cache' }; }
     const r = await route1(env, req, obj, raw);
     if (r.status === 200) {
       let j = null;
       try { j = JSON.parse(r.body); } catch {}
       if (j && !Array.isArray(j) && 'result' in j && j.result !== null) {
+        this.remember(key, JSON.stringify(j.result));
         const put = c.put(k, new Response(JSON.stringify(j.result), { headers: { 'cache-control': 'public, max-age=86400' } }));
         await put;
       }
