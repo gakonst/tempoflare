@@ -564,10 +564,10 @@ p2p_poll_ms= while peers deliver. Cloudflare allows outbound TCP to any
 port but 25 and its own addresses, and has no listen and no UDP, so the
 node is a dialing peer without discovery. Measured on Cloudflare (GET
 /_tf/p2p?times=1): the one Tempo node that accepted a Cloudflare RLPx
-session had each block whole 1,083 ms after its timestamp (median of 226
-blocks), later than upstream's RPC served the certificate (706 ms, 30
-blocks); later every peer refused Cloudflare's sessions (reth bans
-addresses whose sessions fail), so the blocks came from the RPC.
+session had each block whole 1,088 ms after its timestamp (median of 474
+blocks), later than upstream's RPC served the same blocks' certificates
+(666 ms): p2p came first for 6 of them. Peers that had seen failed sessions
+from an address refused it for a while (reth bans them).
 docs/P2P.md has the details, the limits with their evidence and what would
 make p2p the faster input.
 
