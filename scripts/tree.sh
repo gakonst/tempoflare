@@ -34,7 +34,8 @@ for f in host scripts/cf-core.sh scripts/cf-dev.sh scripts/cf-follow-build.sh sc
          src-tl/tests/cf_dst.files src-tl/tests/cf_dst.run tests/cf tests/cf_store README.md; do
   rm -rf "$T/$f"
   # per-file links, so a script's own path resolves inside the tree
-  (cd "$R" && find "$f" -type f) | while IFS= read -r p; do
+  # (host/ui/node_modules: the homepage's build-time packages, not sources)
+  (cd "$R" && find "$f" -path host/ui/node_modules -prune -o -type f -print) | while IFS= read -r p; do
     mkdir -p "$T/$(dirname "$p")"
     ln -s "$R/$p" "$T/$p"
   done
