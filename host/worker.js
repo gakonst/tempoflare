@@ -302,6 +302,7 @@ class Core {
           if (self.tap && s.startsWith('blk ')) self.tap.onBlk(s);
           self.logs.push(new Date().toISOString().slice(11, 23) + ' ' + s.slice(0, 300));
           if (self.logs.length > TF_LOG_RING) self.logs.shift();
+          if (self.onLog) self.onLog(s); // the block probe (BlockProbe)
           return 0n;
         },
         now() {
@@ -317,8 +318,10 @@ class Core {
           const [va, vcap] = span(self.u8, vp, vc, 'pg_get value');
           const r = self.sql.exec('SELECT v FROM pg WHERE t = ? AND k = ?', Number(t), k).toArray();
           if (self.tap) self.tap.onGet(Number(t), r.length ? r[0].v.byteLength : -1);
+          if (self.probe) self.probe.gets++; // the block probe (BlockProbe)
           if (!r.length) return -1n;
           const v = new Uint8Array(r[0].v);
+          if (self.probe) { self.probe.hits++; self.probe.get_b += v.length; }
           self.u8.set(v.length <= vcap ? v : v.subarray(0, vcap), va);
           return BigInt(v.length);
         },
@@ -331,6 +334,7 @@ class Core {
           self.sql.exec('INSERT OR REPLACE INTO pg (t, k, v) VALUES (?, ?, ?)', Number(t), k, v.buffer);
           self.record(1, Number(t), k, v);
           if (self.tap) self.tap.onPut(Number(t), vlen);
+          if (self.probe) { self.probe.puts++; self.probe.put_b += vlen; } // the block probe (BlockProbe)
           return 0n;
         },
         pg_del(t, kp, kl) {
@@ -339,6 +343,7 @@ class Core {
           self.sql.exec('DELETE FROM pg WHERE t = ? AND k = ?', Number(t), k);
           self.record(2, Number(t), k, null);
           if (self.tap) self.tap.onPut(Number(t), -1);
+          if (self.probe) self.probe.dels++; // the block probe (BlockProbe)
           return 0n;
         },
         // the ordered read (src-tl/cf/hist.tl): within the key's first pl
@@ -775,6 +780,12 @@ export class Chain extends DurableObject {
       if (!this.paused() && (await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
     });
     this.track(this.ship());
+    this.probe = new BlockProbe(this); // per-block costs for GET /blocks
+  }
+
+  // GET /blocks: the block probe's ring (read-only, no step)
+  blocks(since) {
+    return this.probe.snapshot(since);
   }
 
   // /_tf/pause's flag, read from tf_meta once per instance
@@ -1142,6 +1153,7 @@ export class Chain extends DurableObject {
       this.core = new Core(this.ctx, this.env, 'chain');
       this.e2e = new E2E(this);
       this.core.tap = this.e2e;
+      this.probe.attach(this.core);
       this.pausedC = undefined;
       await this.ctx.storage.setAlarm(Date.now() + TF_ALARM_FLOOR_MS);
       return this.stats();
@@ -1436,6 +1448,239 @@ export class Replica extends DurableObject {
     if (path === '/_tf/replica/stats') return { applied: this.core.meta('applied'), ...this.rstats, ...this.core.stats };
     return { error: 'no admin route ' + path };
   }
+}
+
+// ---- the block probe: what each block cost on Cloudflare (GET /blocks) ----
+//
+// Read-only and cheap: it wraps the Chain DO's core.step and counts what the
+// core's imports already do (pg_get hits and bytes, pg_put, pg_del), the
+// rows SQLite reports, and the fetch the step answered (the host's ftrace).
+// Blocks come from the core's own "blk" log lines (one per executed block:
+// every check's verdict, txs, lag). Workers freeze Date.now() during
+// synchronous work, so a step is timed as a whole: Date.now() in a 0 ms
+// timer set right after it, minus Date.now() when it began (the fetch's
+// answer); a commit's durability is ctx.storage.sync()'s wall time. Rings
+// are fixed (TF_PROBE_*); nothing is written to storage.
+const TF_PROBE_BLOCKS = 256; // blocks kept for GET /blocks
+const TF_PROBE_COMMITS = 32;
+const TF_PROBE_ALARMS = 32;
+const TF_PROBE_WINDOW = 2048; // samples per stage for the percentiles
+const TF_PROBE_CHECKS = ['link', 'hdr', 'body', 'txroot', 'senders', 'exec', 'gas', 'rcpt', 'bloom', 'state', 'fin', 'code'];
+
+// A "blk <n> <hash> txs=.. link=ok ... us=.. lag_ms=.." line, or null.
+function probeBlk(s) {
+  if (!s.startsWith('blk ')) return null;
+  const w = s.split(' ');
+  const b = { n: Number(w[1]), hash: w[2] || '', txs: 0, ok: true, checks: {}, lag_ms: null };
+  for (let i = 3; i < w.length; i++) {
+    const e = w[i].indexOf('=');
+    if (e < 0) continue;
+    const k = w[i].slice(0, e), v = w[i].slice(e + 1);
+    if (k === 'txs') b.txs = Number(v) || 0;
+    else if (k === 'lag_ms') b.lag_ms = Number(v);
+    else if (k === 'us') b.core_us = Number(v);
+    else if (TF_PROBE_CHECKS.includes(k)) {
+      b.checks[k] = v;
+      // link=anchor (the first block of a boot) and fin=desc are not failures
+      if (!(v === 'ok' || (k === 'link' && v === 'anchor') || (k === 'fin' && v === 'desc') || k === 'code')) b.ok = false;
+    }
+  }
+  return Number.isSafeInteger(b.n) ? b : null;
+}
+
+function probeQ(a) {
+  if (!a.length) return null;
+  const s = [...a].sort((x, y) => x - y);
+  const q = (p) => s[Math.min(s.length - 1, Math.floor(p * s.length))];
+  return { p50: q(0.5), p90: q(0.9), p99: q(0.99), max: s[s.length - 1], n: s.length };
+}
+
+class BlockProbe {
+  constructor(chain) {
+    this.chain = chain;
+    this.blocks = [];
+    this.commits = [];
+    this.alarms = [];
+    this.pending = []; // blocks executed since the last commit
+    this.win = {}; // stage -> samples
+    this.alarmN = -1;
+    this.commitN = 0;
+    this.colo = null;
+    this.errors = 0; // the probe's own failures (never the step's)
+    this.t0 = Date.now();
+    this.tot = { steps: 0, ticks: 0, fetched: 0, rpc: 0, other: 0, rollbacks: 0, blocks: 0, bad: 0, gets: 0, hits: 0, get_b: 0, puts: 0, put_b: 0, dels: 0, rows_read: 0, rows_written: 0, in_b: 0, out_b: 0, commits: 0 };
+    this.attach(chain.core);
+  }
+
+  attach(core) {
+    if (core.tfProbe === this) return;
+    core.tfProbe = this;
+    const step = core.step.bind(core);
+    // the probe never changes a step: its own failures are only counted
+    core.onLog = (s) => { try { if (core.probe) { const b = probeBlk(s); if (b) core.probe.blk.push(b); } } catch { this.errors++; } };
+    core.step = (kind, payload) => {
+      let s = null;
+      try { s = this.begin(kind, payload, core); } catch { this.errors++; }
+      core.probe = s;
+      let res;
+      try { res = step(kind, payload); } finally { core.probe = null; }
+      if (s) try { this.end(s, res, core); } catch { this.errors++; }
+      return res;
+    };
+  }
+
+  sample(stage, v) {
+    if (typeof v !== 'number' || !Number.isFinite(v)) return;
+    const a = this.win[stage] || (this.win[stage] = []);
+    a.push(v);
+    if (a.length > TF_PROBE_WINDOW) a.shift();
+  }
+
+  // The fetch a FETCHED event answers: its url's tag in the host's ftrace.
+  fetchOf(payload) {
+    if (payload.length < 8) return null;
+    const status = rd32(payload, 0), ul = rd32(payload, 4);
+    if (8 + ul > payload.length) return null;
+    const url = dec.decode(payload.subarray(8, 8 + ul));
+    const tag = url.slice(url.indexOf('#') + 1);
+    const host = (() => { try { return new URL(url).host; } catch { return ''; } })();
+    const f = { kind: 'rpc', host, tag, status, bytes: payload.length - 8 - ul, ms: null, calls: null, parts: null, tries: null };
+    const tr = this.chain.ftrace;
+    for (let i = tr.length - 1; i >= 0 && i >= tr.length - 32; i--) {
+      if (tr[i][2] === tag) { f.ms = tr[i][1]; f.calls = tr[i][3]; f.tries = tr[i][6]; f.parts = tr[i][7]; break; }
+    }
+    return f;
+  }
+
+  begin(kind, payload, core) {
+    const h = this.chain.hstats;
+    if (h.alarms !== this.alarmN) {
+      // a new alarm: the last one's totals are in hstats.last_alarm
+      const prev = this.alarms[this.alarms.length - 1];
+      if (prev && h.last_alarm) Object.assign(prev, { ms: h.last_alarm.ms, ticks: h.last_alarm.ticks, steps: h.last_alarm.steps, fetches: h.last_alarm.fetches });
+      this.alarmN = h.alarms;
+      this.alarms.push({ id: h.alarms, at: Date.now(), ms: null, ticks: 0, steps: 0, fetches: 0, blocks: 0 });
+      if (this.alarms.length > TF_PROBE_ALARMS) this.alarms.shift();
+    }
+    return { kind, t: Date.now(), in_b: payload.length, gets: 0, hits: 0, get_b: 0, puts: 0, put_b: 0, dels: 0, blk: [], sql: core.sql.counts(), fetch: kind === EV_FETCHED ? this.fetchOf(payload) : null, alarm: this.alarmN };
+  }
+
+  end(s, res, core) {
+    const c = core.sql.counts();
+    const T = this.tot;
+    const rows_read = c.rows_read - s.sql.rows_read, rows_written = c.rows_written - s.sql.rows_written;
+    T.steps++;
+    if (s.kind === EV_TICK) T.ticks++; else if (s.kind === EV_FETCHED) T.fetched++; else if (s.kind === EV_RPC) T.rpc++; else T.other++;
+    T.gets += s.gets; T.hits += s.hits; T.get_b += s.get_b; T.puts += s.puts; T.put_b += s.put_b; T.dels += s.dels;
+    T.rows_read += rows_read; T.rows_written += rows_written; T.in_b += s.in_b;
+    if (!res || !res.ok) { T.rollbacks++; return; }
+    let out_b = 0;
+    for (const a of res.actions) out_b += 8 + a.bytes.length;
+    T.out_b += out_b;
+    const wrote = !!res.wrote;
+    if (!s.blk.length && !wrote) return; // TICKs, RPC reads and empty polls: totals only
+    const st = { kind: s.kind, k: s.blk.length, in_b: s.in_b, out_b, gets: s.gets, hits: s.hits, get_b: s.get_b, puts: s.puts, put_b: s.put_b, dels: s.dels, rows_read, rows_written, wrote, ms: null };
+    const al = this.alarms[this.alarms.length - 1];
+    if (al) al.blocks += s.blk.length;
+    const bs = s.blk.map((b, i) => ({ ...b, t: s.t, i, alarm: s.alarm, src: s.fetch, step: st, commit: null, stages: { fetch: s.fetch ? s.fetch.ms : null, execute: null, commit_wait: null, durable: null }, e2e_exec_ms: null, e2e_ms: null }));
+    for (const b of bs) {
+      T.blocks++;
+      if (!b.ok) T.bad++;
+      this.blocks.push(b);
+      this.pending.push(b);
+      this.sample('fetch', b.stages.fetch);
+    }
+    while (this.blocks.length > TF_PROBE_BLOCKS) this.blocks.shift();
+    let cm = null;
+    if (wrote) {
+      T.commits++;
+      const from = this.pending.length ? this.pending[0].n : null, to = this.pending.length ? this.pending[this.pending.length - 1].n : null;
+      cm = { seq: ++this.commitN, t: s.t, from, to, blocks: this.pending.length, rows_written, puts: s.puts, put_b: s.put_b, dels: s.dels, step_ms: null, durable_ms: null };
+      this.commits.push(cm);
+      if (this.commits.length > TF_PROBE_COMMITS) this.commits.shift();
+    }
+    const batch = cm ? this.pending : null;
+    if (cm) this.pending = [];
+    // the clock moves only across I/O: read it in a timer after the step
+    setTimeout(() => {
+      const now = Date.now();
+      st.ms = now - s.t;
+      for (const b of bs) {
+        b.stages.execute = st.ms / Math.max(1, bs.length);
+        b.e2e_exec_ms = st.ms;
+        this.sample('execute', b.stages.execute);
+        this.sample('e2e_exec', b.e2e_exec_ms);
+      }
+      if (!cm) return;
+      cm.step_ms = st.ms;
+      this.sample('commit_step', st.ms);
+      core.ctx.storage.sync().then(() => {
+        const done = Date.now();
+        cm.durable_ms = done - now;
+        this.sample('durable', cm.durable_ms);
+        for (const b of batch) {
+          b.commit = cm.seq;
+          b.stages.commit_wait = Math.max(0, now - b.t - (b.stages.execute || 0));
+          b.stages.durable = cm.durable_ms;
+          b.e2e_ms = done - b.t;
+          this.sample('commit_wait', b.stages.commit_wait);
+          this.sample('e2e', b.e2e_ms);
+        }
+      }, () => {});
+    }, 0);
+  }
+
+  // The DO's colo, once per instance (one subrequest).
+  async where() {
+    if (this.colo !== null) return this.colo;
+    this.colo = '';
+    try { this.colo = /colo=(\w+)/.exec(await (await fetch('https://www.cloudflare.com/cdn-cgi/trace', { signal: AbortSignal.timeout(3000) })).text())?.[1] || ''; } catch {}
+    return this.colo;
+  }
+
+  async snapshot(since) {
+    this.attach(this.chain.core);
+    const h = this.chain.hstats, cs = this.chain.core.stats;
+    const lo = Number.isSafeInteger(Number(since)) ? Number(since) : -1;
+    const stages = {};
+    for (const k of ['fetch', 'execute', 'e2e_exec', 'commit_wait', 'commit_step', 'durable', 'e2e']) { const q = probeQ(this.win[k] || []); if (q) stages[k] = q; }
+    let db = null;
+    try { db = this.chain.ctx.storage.sql.databaseSize; } catch {}
+    return {
+      v: 1,
+      at: Date.now(),
+      chain: this.chain.env.TF_CHAIN || 'chain',
+      colo: await this.where(),
+      since_ms: Date.now() - this.t0,
+      db_bytes: db,
+      r2: !!this.chain.env.BLOBS,
+      replicas: 0,
+      commit_blocks: Number((/(?:^|\n)commit_blocks=(\d+)/.exec(this.chain.env.TF_CONFIG || '') || [])[1] || 1),
+      host: { boots: cs.boots, steps: cs.steps, rollbacks: cs.rollbacks, last_error: cs.last_error, alarms: h.alarms, ticks: h.ticks, fetches: h.fetches, subrequests: h.subrequests, calls: h.calls, fetch_status: h.fetch_status, retries_429: h.retries_429, paced_ms: h.paced_ms, inflight: this.chain.inflight.size, next_alarm: this.chain.nextAlarm || null, last_alarm: h.last_alarm },
+      totals: this.tot,
+      pending: this.pending.length,
+      probe_errors: this.errors,
+      e2e: { stages, window_blocks: (this.win.execute || []).length },
+      blocks: this.blocks.filter((b) => b.n > lo),
+      commits: this.commits,
+      alarms: this.alarms,
+    };
+  }
+}
+
+// GET /blocks?since=N: the Chain DO's probe, with the edge's colo.
+async function blocksRoute(env, req, url) {
+  const out = await chain(env).blocks(url.searchParams.get('since'));
+  out.edge_colo = (req.cf && req.cf.colo) || null;
+  return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
+}
+
+// GET / and the UI's files: the static assets (host/ui, built by
+// scripts/ui-build.sh) when the worker has an ASSETS binding.
+function uiRoute(env, req, url) {
+  if (!env.ASSETS || req.method !== 'GET') return null;
+  if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/ui/')) return env.ASSETS.fetch(req);
+  return null;
 }
 
 // ---- the Edge Worker ----
@@ -2234,6 +2479,9 @@ export default {
       const q = Object.fromEntries(url.searchParams);
       return new Response(JSON.stringify(await chain(env).blocks(q)), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
     }
+    if (req.method === 'GET' && url.pathname === '/blocks') return blocksRoute(env, req, url);
+    const ui = uiRoute(env, req, url);
+    if (ui) return ui;
     if (req.method === 'GET' && url.pathname === '/') {
       return new Response('tempoflare: a Tempo node on Cloudflare. POST JSON-RPC here; GET /status.\n', { headers: { 'content-type': 'text/plain' } });
     }

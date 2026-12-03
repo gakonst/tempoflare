@@ -18,6 +18,7 @@
 //              is mid-way, then starts on the same state: everything
 //              committed is there and the follower carries on to the same
 //              hash
+//   blocks     GET /blocks (the block probe) answers without the admin token
 //   imports    worker.js imports cloudflare:workers, cloudflare:sockets, ./core.wasm and ./p2p.wasm only
 //
 //   node tests/cf/e2e.mjs            (PORT=8821 by default)
@@ -194,6 +195,11 @@ try {
   const gs = await (await fetch(base + '/status')).json();
   const cs = await chainStatus();
   ok('status', gs.height === Number(cs.height) && gs.hash === cs.hash && typeof gs.host?.ticks === 'number' && gs.host.rollbacks >= 0, 'GET /status height ' + gs.height + ', host ticks ' + gs.host?.ticks + ', last alarm ' + JSON.stringify(gs.host?.last_alarm));
+
+  // GET /blocks: the block probe (public, read-only), its totals following
+  // the host's steps, and GET / without the UI's assets still answers
+  const pb = await (await fetch(base + '/blocks')).json();
+  ok('blocks', pb.v === 1 && pb.totals.steps > 0 && pb.totals.steps === pb.host.steps + pb.host.rollbacks && pb.totals.rollbacks === pb.host.rollbacks && Array.isArray(pb.blocks) && pb.probe_errors === 0 && pb.e2e && typeof pb.e2e.stages === 'object', 'GET /blocks probe steps ' + pb.totals?.steps + ' = host ' + pb.host?.steps + ' + rollbacks ' + pb.host?.rollbacks + ', fetched ' + pb.totals?.fetched + ', rows read ' + pb.totals?.rows_read + ', probe errors ' + pb.probe_errors);
 
   // (one alarm TICKs many times within its budget: the host counts TICKs)
   const a1 = (await (await fetch(base + '/_tf/stats')).json()).ticks;
