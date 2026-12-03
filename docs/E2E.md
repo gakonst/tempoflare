@@ -129,8 +129,8 @@ tempoflare-e2e, chain e2e1: the 51,970,605 snapshot imported over
 following mainnet with every check on. The chain was 116,000 blocks
 behind; catching up at 32 blocks a fetch measured 10.6 blocks/s, bound by
 rpc.tempo.xyz (2 to 6 s a 65-call fetch, 429s answered by the pacer, 36
-calls/s after its back-off; the other lanes' chains and production share
-the upstream). The e2e numbers below are therefore taken with ahead=1:
+calls/s after its back-off; other test chains and production share the
+upstream). The e2e numbers below are therefore taken with ahead=1:
 every fetch asks one block, every step executes one, as at the tip, so a
 step is what a tip block costs; and the upstream load stays small. What
 this does not show is cert_wait, which needs the tip (old blocks always
@@ -143,12 +143,20 @@ Milliseconds, p50 / p90 / p99 / max:
 
 | core, W | blocks | step = verified | commit step | durable | rows written a block |
 |---|---|---|---|---|---|
-STOCKROW
+| as deployed (seed tl0c), 64 | 2,040 (51,987,656..51,989,695) | 4 / 9 / 121 / 411 | 143 / 209 / 411 / 411 | 6,173 / 11,668 / 14,635 / 15,728 | 18.78 |
 | tl0c inline, 64 | 3,430 (51,975,667..51,979,096) | 3 / 7 / 96 / 271 | 106 / 161 / 271 / 271 | 4,244 / 8,212 / 13,787 / 21,292 | 18.91 |
 | tl0c inline, 8 | 1,827 (51,985,232..51,987,058) | 3 / 53 / 86 / 194 | 61 / 84 / 118 / 194 | 501 / 1,632 / 3,081 / 6,332 | 30.78 |
 | tl0c inline, 1 | 2,069 (51,982,673..51,984,741) | 37 / 54 / 92 / 165 | (every step) | 37 / 54 / 92 / 165 | 51.81 |
 
 What the rows say:
+
+- **The core as deployed** verifies a tip block in 4 ms at the median
+  (mean 7.2, p99 121 ms: the commit steps), and makes it durable 6.2 s
+  later at the median at this rate (the batch wait). On Cloudflare the
+  tl0c inlining is worth much less than under node: mean step 7.2 to
+  5.4 ms, commit step p50 143 to 106 ms, p99 121 to 96 ms (workerd's V8
+  presumably inlines the helpers itself; node 24's did not), against 2.45
+  times less CPU under node.
 
 - **verified** is 3 ms at the median for a one-block step that does not
   commit (decode, the certificate, execution, roots), probe round trip
