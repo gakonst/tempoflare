@@ -2139,6 +2139,12 @@ const edgeCache = {
 };
 
 async function route1(env, req, obj, raw) {
+  // subscriptions need a socket: over HTTP the reference answers -32603,
+  // and the core's subscription table does not fit its memory (rw_init's
+  // mapping traps), so the edge answers them
+  if (obj.method === 'eth_subscribe' || obj.method === 'eth_unsubscribe') {
+    return { status: 200, body: JSON.stringify({ jsonrpc: '2.0', id: obj.id ?? null, error: { code: -32603, message: 'Internal error' } }), src: 'edge' };
+  }
   const m = obj.method;
   if (env.BLOBS && list(env.TF_IMMUTABLE_METHODS).has(m)) {
     const o = await env.BLOBS.get('rpc/' + m + '/' + JSON.stringify(obj.params ?? []));
