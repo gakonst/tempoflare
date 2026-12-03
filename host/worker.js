@@ -1095,10 +1095,11 @@ export class Chain extends DurableObject {
 
   // JSON-RPC from the edge: one request body, one RPC step.
   async rpc(body) {
+    const t = timing.begin(this);
     const res = this.core.step(EV_RPC, enc.encode(body));
     const reply = this.run(res);
-    if (reply === null) return { status: 500, body: JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: res.ok ? 'no reply' : res.err } }) };
-    return { status: 200, body: dec.decode(reply) };
+    if (reply === null) return { status: 500, body: JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: res.ok ? 'no reply' : res.err } }), timing: timing.end(this, t) };
+    return { status: 200, body: dec.decode(reply), timing: timing.end(this, t) };
   }
 
   stats() {
@@ -1123,6 +1124,7 @@ export class Chain extends DurableObject {
   // Admin (TF_ADMIN=1 only; the edge refuses otherwise).
   async admin(path, q, body) {
     if (path === '/_tf/stats') return this.stats();
+    if (path === '/_tf/where') return timing.where(this);
     if (path === '/_tf/logs') return { logs: this.core.logs, fetch_status: this.hstats.fetch_status, fetches: this.ftrace };
     if (path === '/_tf/fail') return this.core.failure();
     // a deploy does not replace an object that is never idle (the alarm
@@ -2089,9 +2091,37 @@ async function route(env, req, obj, raw) {
     const r = await env.REPLICA.get(env.REPLICA.idFromName(name)).rpc(raw);
     return { ...r, src: 'replica' };
   }
+  const t0 = Date.now();
   const r = await chain(env).rpc(raw);
-  return { ...r, src: 'chain' };
+  return { ...r, src: 'chain', do_ms: Date.now() - t0 };
 }
+
+// Where an RPC's time goes (server-timing on every answer): the edge's
+// wall time, the Durable Object call's (network to the object, its input
+// queue and the step), and inside the object the step's rows read and
+// written and whether the instance booted for it. Workers freeze the clock
+// during synchronous code, so a step's own CPU shows only as the call's
+// time less the network (/_tf/where measures that round trip with nothing
+// in the queue).
+const timing = {
+  begin(o) {
+    return { t: Date.now(), boots: o.core.stats.boots, sql: o.core.sql.counts(), steps_since: o.hstats.steps_in_alarm ?? 0 };
+  },
+  end(o, b) {
+    const c = o.core.sql.counts();
+    return { rr: c.rows_read - b.sql.rows_read, rw: c.rows_written - b.sql.rows_written, boot: o.core.stats.boots - b.boots, in_alarm: o.inAlarm ? 1 : 0, ms: Date.now() - b.t };
+  },
+  async where(o) {
+    const t0 = Date.now();
+    let colo = null;
+    try { const r = await fetch('https://www.cloudflare.com/cdn-cgi/trace'); const tx = await r.text(); colo = (tx.match(/colo=(\w+)/) || [])[1] || null; } catch {}
+    return { do_colo: colo, trace_ms: Date.now() - t0, in_alarm: o.inAlarm ? 1 : 0 };
+  },
+  header(r, edgeMs) {
+    const t = r.timing || {};
+    return 'edge;dur=' + edgeMs + (r.do_ms !== undefined ? ', do;dur=' + r.do_ms : '') + (t.rr !== undefined ? ', rows;desc="r' + t.rr + ' w' + t.rw + ' boot' + t.boot + ' alarm' + t.in_alarm + '"' : '');
+  },
+};
 
 export default {
   async fetch(req, env) {
@@ -2118,6 +2148,12 @@ export default {
     }
     if (url.pathname.startsWith('/_tf/')) {
       if (!admin(env, req)) return new Response('not found', { status: 404 });
+      if (url.pathname === '/_tf/edge-where') {
+        // the edge's colo and its round trip to the Chain DO with an empty request
+        const t0 = Date.now();
+        const w = await chain(env, url.searchParams.get('chain')).admin('/_tf/where', {}, '');
+        return Response.json({ edge_colo: req.cf && req.cf.colo, do_call_ms: Date.now() - t0, ...w });
+      }
       // /_tf/snap carries snapshot bytes: binary, not text
       const body = req.method !== 'POST' ? '' : url.pathname === '/_tf/snap' ? new Uint8Array(await req.arrayBuffer()) : await req.text();
       let out;
@@ -2133,6 +2169,7 @@ export default {
       return Response.json(out);
     }
     if (req.method !== 'POST') return new Response('tempoflare: POST JSON-RPC', { status: 405 });
+    const tEdge = Date.now();
     const raw = await req.text();
     assert(raw.length <= TF_IN_CAP, 'request over TF_IN_CAP');
     let obj;
@@ -2147,7 +2184,7 @@ export default {
       return new Response('[' + rs.map((r) => r.body).join(',') + ']', { headers: { 'content-type': 'application/json' } });
     }
     const r = await route(env, req, obj, raw);
-    return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json', 'x-tf-source': r.src } });
+    return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json', 'x-tf-source': r.src, 'server-timing': timing.header(r, Date.now() - tEdge) } });
   },
 };
 
