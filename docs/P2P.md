@@ -112,9 +112,9 @@ drop, and to it a TCP connect closed without an auth is one; so the TCP
 probe and peer exploration are off by default (TF_P2P_PROBE=1,
 TF_P2P_EXPLORE=1), and the Peer DO backs off when every peer refuses. With
 both off, at 21:12 every one of the 25 peers it dialed still refused it
-(23 after the auth, 2 at connect; /_tf/p2p logs): from Cloudflare's
-addresses no Tempo node in peers.tempo.xyz took a session then, so the
-Chain DO's blocks all came from the RPC.
+(23 after the auth, 2 at connect; /_tf/p2p logs); after the 60 s backoff
+185.26.9.175 took a session again at 21:13 and kept it (785 blocks with
+their certificates by 21:21, 0 drops).
 
 ## Measured
 
@@ -128,10 +128,13 @@ one poll, rpcu), and the header's timestamp (GET /_tf/p2p?times=1).
 | p2p: block whole - timestamp, before the pump fix | 1,288 ms | 1,568 | 1,677 | 179 | times, 20:36 |
 | p2p: block whole - timestamp, after it | 1,083 ms | 1,216 | 1,759 | 226 | times, 20:57 (peer 185.26.9.175) |
 | rpc: certificate served - timestamp | 706 ms | | | 30 | times, 21:01 (rpcu <= 400 ms) |
+| p2p: block whole - timestamp | 1,088 ms | 1,134 | 1,249 | 474 | times, 21:21 (52,094,122..52,094,632, peer 185.26.9.175) |
+| rpc: certificate served - timestamp, the same blocks | 666 ms | 755 | 1,093 | 474 | same (rpcu p50 107 ms, p90 121) |
 | production, RPC poll: executed - timestamp (lag_ms) | 568 to 851 ms | | | 5 | GET https://tempoflare-full.gakonst.workers.dev/status, 20:43 |
 
-On the same 30 blocks (21:01) the certificate came from the RPC 352 ms
-before the p2p peer's block was whole (median; p2p first in 13 of 30).
+On the same 474 blocks (21:13 to 21:21) the certificate came from the RPC
+427 ms before the p2p peer's block was whole (median; p10 487, p90 346;
+p2p first in 6 of 474).
 The peer is slower than upstream's RPC: its certificate comes when it has
 imported the block itself, and p2p_fetch then spends 3 round trips (tip
 header by hash, headers by number, bodies: 29 to 68 ms each from the DO,
