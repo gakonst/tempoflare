@@ -47,6 +47,8 @@ var cfs_unimpl: [u8; 16] = "unimplemented";
     if rq_eq(m, mn, cfs_m_proto) == 1 { rpc_extra_ret = rj_qty(5); return 1; }
     if rq_eq(m, mn, cfs_m_rawtx) == 1 { rpc_extra_ret = m_raw_tx(); return 1; }
     if rq_eq(m, mn, cfs_m_rawnum) == 1 || rq_eq(m, mn, cfs_m_rawhash) == 1 { rpc_extra_ret = cfs_raw_by_idx(); return 1; }
+    if rq_eq(m, mn, cfs_m_acct) == 1 { rpc_extra_ret = cfs_account(0); return 1; }
+    if rq_eq(m, mn, cfs_m_acinfo) == 1 { rpc_extra_ret = cfs_account(1); return 1; }
     if rq_eq(m, mn, cfs_m_coinbase) == 1 || rq_eq(m, mn, cfs_m_mining) == 1 {
         rpc_extra_ret = rpc_fail(1, 32603, cfs_unimpl, 13);
         return 1;
@@ -131,6 +133,61 @@ var cfs_m_rawhash: [u8; 48] = "eth_getRawTransactionByBlockHashAndIndex";
     }
     rj_hex(enc_at(0, n), n);
     rs_pool_release();
+    return 0;
+}
+
+
+var cfs_m_acct: [u8; 16] = "eth_getAccount";
+var cfs_m_acinfo: [u8; 24] = "eth_getAccountInfo";
+var cfs_k_nonce: [u8; 8] = "nonce";
+var cfs_k_balance: [u8; 8] = "balance";
+var cfs_k_sroot: [u8; 16] = "storageRoot";
+var cfs_k_chash: [u8; 16] = "codeHash";
+var cfs_k_code: [u8; 8] = "code";
+var cfs_nostate: [u8; 24] = "state unavailable";
+
+// eth_getAccount (info 0: nonce, balance, storage root, code hash; null
+// when the account does not exist) and eth_getAccountInfo (info 1:
+// balance, nonce, code) at the block, from the cf store's record (its
+// storage root is the one the last committed block rooted), through the
+// historical view at an older block (src-tl/cf/hist.tl).
+@trusted("the cf store's account entry: its record fields at fixed offsets (cf/store.tl A_SR)") fn cfs_account(info: u64) -> u64 {
+    if rpc_addr0() != 0 {
+        return rpc_inv();
+    }
+    if rpc_head_state(1) != 0 {
+        return 1;
+    }
+    if state_account(bufaddr(rpc_a20), bufaddr(rpc_w1), bufaddr(rpc_w2)) != IfRes.Ok {
+        return rpc_fail(1, 32000, cfs_nostate, 17);
+    }
+    let e = cs_ae(cs_aget(bufaddr(rpc_a20)));
+    if info == 0 {
+        if cs_aex(e) == 0 {
+            return rj_null();
+        }
+        rj_obj();
+        rj_key(bufaddr(cfs_k_nonce)); rj_qty(if_nonce);
+        rj_key(bufaddr(cfs_k_balance)); rj_qty_be(bufaddr(rpc_w1), 32);
+        rj_key(bufaddr(cfs_k_sroot)); rj_hex(e + A_SR, 32);
+        rj_key(bufaddr(cfs_k_chash)); rj_hex(bufaddr(rpc_w2), 32);
+        rj_end_obj();
+        return 0;
+    }
+    if state_code(bufaddr(rpc_w2)) != IfRes.Ok {
+        return rpc_fail(1, 32000, cfs_nostate, 17);
+    }
+    let cl = if_code_len;
+    if cl > RPC_EDATA_CAP {
+        return rpc_fail(1, 32000, cfs_nostate, 17);
+    }
+    let cb = rpc_edata_mem();
+    mem_copy(cb, if_code, cl);
+    rj_obj();
+    rj_key(bufaddr(cfs_k_balance)); rj_qty_be(bufaddr(rpc_w1), 32);
+    rj_key(bufaddr(cfs_k_nonce)); rj_qty(if_nonce);
+    rj_key(bufaddr(cfs_k_code)); rj_hex(mem_sl(cb, RPC_EDATA_CAP, 0, cl), cl);
+    rj_end_obj();
     return 0;
 }
 
