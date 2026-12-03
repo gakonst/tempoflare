@@ -706,7 +706,7 @@ follower's: eth_blockNumber, eth_getBlockByNumber / ByHash, eth_getBalance,
 eth_call, eth_getCode, eth_getStorageAt, eth_getTransactionCount, receipts,
 logs and the rest) linked into the core, not a new call path.
 
-- **Build.** `scripts/cf-tlc.sh` with CF_RPC=1 keeps the RPC files as the
+- **Build.** `scripts/cf-tlc.sh` with CF_NODE_RPC=1 keeps the RPC files as the
   validator builds link them (no tracing: node/rpc_trace_none.tl,
   src-tl/cf/rpc_notrace.tl) and links src-tl/cf/rpc.tl (prefix tfr_) in
   src-tl/cf/norpc.tl's place; CF_PLAN picks the planner. tempolang sizes the
@@ -717,7 +717,7 @@ logs and the rest) linked into the core, not a new call path.
   the store's device glue: the pg_* imports) with src-tl/cf/plan_lines.tl,
   a planner that fetches nothing (its blocks come as "#lines" feeds), for
   the gates; a fetching full-state core links its own planner with
-  CF_RPC=1 and calls `tfr_rpc` and `tfr_flush`.
+  CF_NODE_RPC=1 and calls `tfr_rpc` and `tfr_flush`.
 - **Where each answer comes from.** The RPC event (kind 4) is answered in
   the same step by node/rpc.tl's rpc_handle (`tfr_rpc`, from the planner's
   RPC handler for any method it does not answer itself; batches too).
@@ -742,14 +742,20 @@ logs and the rest) linked into the core, not a new call path.
   answer to the Chain DO; scripts/deploy.sh now writes
   TF_REPLICA_METHODS empty (overridable), so eth_getBalance, eth_getCode,
   eth_getStorageAt and eth_call reach the Chain DO even when R2 is bound.
-- **Memory** (wasm-tf, `node tests/wasm/globals.mjs <files> -tf` and
-  `TF_TRACE=2 node tests/cf/rpc_host.mjs`): the RPC adds 6.25 MiB of
-  static globals and maps about 26 MiB at start (ring and hash tables 9,
-  eth_call buffers 4, the JSON cache 2, the response buffer 2, the pool 5,
-  request and override buffers 2, the log dictionary 1). The whole
-  cf-rpc-core at the store's default sizes: 114 MiB of statics (the store
-  63 of them), heap next at 160 MB of its 256 MiB; it fits a 128 MB isolate
-  only with the store's caches cut (src-tl/cf/store_cfg.tl).
+- **Memory** (wasm-tf, `node tests/cf/rpc_mem.mjs CORE LINES`: where the heap ends
+  after a feed, the same core built with CF_NODE_RPC=1 and without):
+  tempolang's compact wasm-tf profile (a 2 MiB block ring, 1 MiB responses,
+  128 KiB eth_call buffers, a 4-slot pool, no encoder staging) makes the
+  RPC 8.16 MiB at boot and 9.76 MiB once eth_calls have run (from 29.25 and
+  36.0 MiB with the first sizing, 426.5 MiB of statics with none). In lane
+  C's full-state core (scripts/cf-full-core.sh, measured at CF_MEM_MIB=130
+  under tests/cf/full_host.mjs): heap end 91,172,864 bytes without the RPC
+  and 100,876,288 with it (+9.25 MiB), arena +0.7 MiB; at its 120 MiB it
+  does not fit until the store's caches give up about 10 MiB.
+- **The full-state core's hooks.** CF_NODE_RPC=1 CF_RPC=src-tl/cf/rpc_full.tl
+  with its CF_AFTER tail (cf-tlc.sh swaps norpc.tl for rpc.tl there);
+  step_full.tl calls `tfr_boot()` after the follower starts and `tfr_flush()`
+  before each commit's pg_sync (both no-ops in norpc.tl).
 
 ### What is real (rpc branch)
 
@@ -768,6 +774,7 @@ same block (results after JSON normalization, errors by code):
 | x86 cf follower, the 3840 TLSNAP02 and blocks 3841..4260 | 4,260 | 59 of 59 |
 | the wasm core (cf-rpc-core.sh), mainnet genesis and blocks 1..39, under rpc_host.mjs | 39 | 92 of 92, and 92 of 92 from a fresh instance over the same tables |
 | the same core under host/worker.js in local workerd (wrangler 4.169.1 dev), blocks fed through /_tf/rpc, requests at / | 39 | 92 of 92 (x-tf-source: chain), and 92 of 92 after /_tf/restart |
+| lane C's full-state core with the RPC (merge on branch laneD-int-C), its full_host.mjs (pages in node:sqlite), the 3840 snapshot as "#snap" events and 420 blocks | 4,260 | 59 of 59; 59 of 59 from a fresh instance; 59 of 59 with a commit every 16 blocks and a restart every 37 steps |
 
 The offline gate (`sh tests/cf/rpc_replay.sh`, cf_rpc in scripts/test.sh, 11 s)
 runs the wasm and x86 rows at 39 and 4,260 against the recorded answers
