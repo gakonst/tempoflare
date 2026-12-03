@@ -3,7 +3,7 @@
 #   sh scripts/test.sh          host DST, store DST, follower replays (stateless,
 #                               with the node store, and the full-state core over a
 #                               snapshot), ABI, the follower core against the x86
-#                               follower (offline)
+#                               follower, the block ingest (offline)
 #   E2E=1 sh scripts/test.sh    also the workerd end-to-end (npx wrangler)
 #   LIVE=1 sh scripts/test.sh   also the follower core over 200 live mainnet blocks
 set -eu
@@ -18,6 +18,8 @@ SC=$R/target/cf/state.wasm
 if sh "$R/scripts/cf-state-core.sh" "$SC" > "$R/target/cf-state-core.log" 2>&1; then sc=ok; else sc="FAIL: $(tail -n 3 "$R/target/cf-state-core.log" | tr '\n' ' ')"; rm -f "$SC"; fi
 FU=$R/target/cf/full.wasm
 if sh "$R/scripts/cf-full-core.sh" "$FU" > "$R/target/cf-full-core.log" 2>&1; then fu=ok; else fu="FAIL: $(tail -n 3 "$R/target/cf-full-core.log" | tr '\n' ' ')"; rm -f "$FU"; fi
+IC=$R/target/cf/ingest.wasm
+if sh "$R/scripts/cf-ingest-core.sh" "$IC" > "$R/target/cf-ingest-core.log" 2>&1; then ic=ok; else ic="FAIL: $(tail -n 3 "$R/target/cf-ingest-core.log" | tr '\n' ' ')"; rm -f "$IC"; fi
 T=$(sh "$R/scripts/tree.sh")
 cd "$T"
 fail=0
@@ -37,5 +39,8 @@ g cf_state_core sh -c "echo 'cf-state-core: $sc'; test '$sc' = ok"
 g cf_state sh tests/cf/state_replay.sh "$SC"
 g cf_full_core sh -c "echo 'cf-full-core: $fu'; test '$fu' = ok"
 g cf_full sh tests/cf/full_replay.sh "$FU"
+g cf_bad sh tests/cf/bad_ring.sh "$SC"
+g cf_ingest_core sh -c "echo 'cf-ingest-core: $ic'; test '$ic' = ok"
+g cf_ingest sh tests/cf/ingest_replay.sh "$IC"
 if [ "${E2E:-0}" = 1 ]; then g e2e sh -c 'TF_CORE=$PWD/target/cf/toy-tl.wasm node tests/cf/e2e.mjs'; fi
 exit $fail

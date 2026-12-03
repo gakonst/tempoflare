@@ -136,7 +136,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // that many FETCHED steps: an eviction mid-window), record (FILE: every
 // FETCHED answer by request, gzipped for .gz, for the offline gate), replay
 // (FILE: those answers, call by call, instead of the network: the core may
-// batch its calls differently from the recording).
+// batch its calls differently from the recording); tamperFin (N: in a replay,
+// block N's certificate with one signature byte flipped), replayNull (in a
+// replay, a call the recording lacks is answered null instead of dropped).
 // tables (a Map of the pg tables, kept across instances), onLog (every log
 // line) and onFetch (url, request body, response body, status) let a caller
 // (tests/cf/state_host.mjs) measure the store and the fetches.
@@ -174,6 +176,14 @@ export async function follow(path, opts) {
       for (const q of req) { const a = byId.get(q.id); if (a && a.result !== undefined) replay.set(callKey(q), a.result); }
     }
     // the finalized head pinned to the window's last block, so a replay asks for what was recorded
+    // tamperFin: block N's finalization certificate with one byte of its signature flipped (its fin verdict must be bad)
+    if (opts.tamperFin) {
+      const fk = callKey({ method: 'consensus_getFinalization', params: [{ height: opts.tamperFin }] });
+      const f = replay.get(fk);
+      if (!f || !f.certificate) throw new Error('--tamper-fin: no certificate recorded for ' + opts.tamperFin);
+      const c = f.certificate, i = c.length - 8;
+      replay.set(fk, Object.assign({}, f, { certificate: c.slice(0, i) + (c[i] === '0' ? '1' : '0') + c.slice(i + 1) }));
+    }
     const last = replay.get(callKey({ method: 'eth_getBlockByNumber', params: ['0x' + (opts.start + opts.blocks - 1).toString(16), true] }));
     if (last) replay.set(callKey({ method: 'eth_getBlockByNumber', params: ['finalized', false] }), last);
   }
@@ -215,7 +225,11 @@ export async function follow(path, opts) {
         const out = [];
         for (const q of req) {
           const k = callKey(q);
-          if (!replay.has(k)) { m.errors.push('replay: no answer for ' + k.slice(0, 200)); return; }
+          if (!replay.has(k)) {
+            // replayNull: a call past the recording is answered null (the block ingest asks for blocks past the window)
+            if (opts.replayNull) { out.push({ jsonrpc: '2.0', id: q.id, result: null }); continue; }
+            m.errors.push('replay: no answer for ' + k.slice(0, 200)); return;
+          }
           out.push({ jsonrpc: '2.0', id: q.id, result: replay.get(k) });
         }
         status = 200; b = Buffer.from(JSON.stringify(one ? out[0] : out));
@@ -273,7 +287,7 @@ export async function follow(path, opts) {
     if (s2.height !== mark.h) {
       const n = s2.height - (mark.h || opts.start - 1);
       for (let k = 0; k < n; k++) perBlock.push({ h: mark.h + k + 1, ms: cpu / 1e6 / n, fetches: (m.fetches - mark.fetches) / n, bytes: (m.downBytes + m.upBytes - mark.bytes) / n });
-      if (opts.progress) process.stderr.write('height ' + s2.height + ' ok ' + s2.ok + ' bad ' + s2.bad + ' err ' + s2.err + ' fin_ok ' + s2.fin_ok + ' txs ' + s2.txs + ' window ' + n + ' cpu ' + (cpu / 1e6).toFixed(0) + 'ms fetches ' + (m.fetches - mark.fetches) + ' last ' + s2.last + '\n');
+      if (opts.progress) process.stderr.write('height ' + s2.height + ' ok ' + s2.ok + ' bad ' + s2.bad + ' err ' + s2.err + ' fin_ok ' + s2.fin_ok + ' txs ' + s2.txs + (s2.lag_blocks !== undefined ? ' lag_blocks ' + s2.lag_blocks : '') + ' window ' + n + ' cpu ' + (cpu / 1e6).toFixed(0) + 'ms fetches ' + (m.fetches - mark.fetches) + ' last ' + s2.last + '\n');
       mark = { h: s2.height, fetches: m.fetches, bytes: m.downBytes + m.upBytes };
       cpu = 0;
       if (opts.restartEvery && s2.height - lastRestartAt >= opts.restartEvery && s2.height < target) {
@@ -303,7 +317,7 @@ async function liveMain() {
   let start = opt('--start');
   if (!start) { const j = await rpcCall(rpc, { jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: ['finalized', false] }); start = Number(j.result.number) - Number(opt('--behind', 50)); }
   const blocks = Number(opt('--blocks', 10));
-  const r = await follow(core, { rpc, start: Number(start), blocks, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), restartSteps: Number(opt('--restart-steps', 0)), cfg: opt('--cfg'), record: opt('--record'), replay: opt('--replay'), verbose: has('--verbose'), progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
+  const r = await follow(core, { rpc, start: Number(start), blocks, dup: has('--dup'), shuffle: has('--shuffle'), restartEvery: Number(opt('--restart-every', 0)), restartSteps: Number(opt('--restart-steps', 0)), cfg: opt('--cfg'), record: opt('--record'), replay: opt('--replay'), tamperFin: Number(opt('--tamper-fin', 0)), replayNull: has('--replay-null'), verbose: has('--verbose'), progress: !has('--quiet'), timeoutS: Number(opt('--timeout', 3600)) });
   console.log(JSON.stringify({ start: Number(start), status: r.status, summary: r.summary }, null, 1));
   const st = r.status || {};
   // every block imported with every check ok (fetch errors the core retried, err, are allowed)
