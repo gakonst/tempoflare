@@ -391,8 +391,10 @@ authorization list), `eth_getRawTransactionByBlockNumberAndIndex`. No
   root, senders and certificate but cannot execute (exec and state na).
 - **tf_status**: height, hash, ok, bad, err, fin_ok, fin_desc, blocks, txs,
   import_us, next, head, lag_blocks (the upstream's head minus the height),
-  lag_ms, last_txs, posts, calls, raw_txs, stopped, wcap, bad_fields,
-  bad_last, last.
+  lag_ms, last_txs, posts, calls, raw_txs, stopped, wcap, uncommitted,
+  fin_us_avg and fin_us_max (the follower's certificate checks of blocks,
+  this instance, in us), id_epoch, id_verified, id_bad, id_us_avg,
+  id_us_max, id_source (the identity, below), bad_fields, bad_last, last.
 
 Measured (the test core under the node host on the shared box, live
 https://rpc.tempo.xyz):
@@ -432,6 +434,85 @@ https://rpc.tempo.xyz):
   authorizations, 6 raw transactions) replayed plain and with every answer
   twice, shuffled, and a restart after each of the first 6 FETCHED steps,
   and with commits batched every 8 blocks.
+
+### The network identity: what is verified, and the trust root
+
+A certificate is a BLS threshold signature under the network identity (the
+DKG's group key) of its epoch, and the identity of epoch e is in the DKG
+outcome in the extra data of the boundary block e x 21600 - 1. The ingest
+learns nothing from the upstream it has not proven:
+
+- **The trust root** is the identity compiled into tempolang's node/fin.tl
+  for mainnet (`nfin_anchor`, valid from epoch 2042, `NFIN_ANCHOR_EPOCH`):
+  a checkpoint in the code, not genesis (rpc.tempo.xyz serves no
+  certificates for early heights; `consensus_getFinalization` answers from
+  block 44,107,199 on).
+- **The walk.** Before the first block, for each epoch e from the last
+  proven one (the anchor's, on a fresh chain) up to the next block's, the
+  ingest fetches the boundary block (e + 1) x 21600 - 1
+  (`eth_getBlockByNumber(b, false)`) and its certificate (32 boundaries
+  a POST). Its header is rebuilt from the JSON and must hash to the block's
+  hash; its certificate must verify (`nfin_verify`: the payload is that
+  hash, the epoch is b / 21600, both signatures under e's proven
+  identity). Only then is its outcome learned, as e + 1's identity (the
+  follower's K line). Epochs are walked in order, so the follower's round
+  order holds. A boundary that fails either check is never learned: it is
+  counted (`id_bad`, and `err` with `ig_err 8` header or `ig_err 9`
+  certificate in the log), and asked again after a backoff that doubles to
+  32 s; no block is imported meanwhile.
+- **Kept.** The last proven (epoch, identity) is in the ingest's record
+  (committed after each walk step and with each block commit), so a boot
+  proves only the boundaries since the last commit, none within an epoch.
+  While following, the follower learns the next epoch's identity from the
+  boundary block it verified (as before), and the record follows it.
+- **tf_status**: `id_epoch` (the proven epoch), `id_verified` (boundaries
+  proven), `id_bad`, `id_source` (`anchor` or `chain`), `id_us_avg` and
+  `id_us_max` (the walk's certificate checks), `fin_us_avg` and
+  `fin_us_max` (blocks').
+- **Gate** `cf_ingest_id` (`sh tests/cf/ingest_id.sh`, fixture
+  `tests/cf/fixtures/ingest_ids_2042_2406.bin.gz` from
+  `node tests/cf/fetch_ids.mjs 2042 2406 OUT`, only
+  `eth_getBlockByNumber` and `consensus_getFinalization`): the 364
+  boundaries 2042..2405 proven and learned in order from the anchor, a boot
+  over the committed pages proving none and following the 24-block window
+  with the learned identity, then a boundary whose extra data was changed
+  (header hash), one whose certificate was changed, and a record whose
+  identity is a different G2 point (the boundary signed by a key the node
+  does not trust): each refused at least twice and never learned.
+  `cf_ingest` boots over the walk's pages.
+
+Measured (this change on main, tempolang 488ae5f):
+
+- **Mainnet today**: from the anchor to epoch 2411, 369 boundaries, every
+  one a reshare (the identity unchanged since epoch 2042), all proven.
+- **In wasm under node** (`node tests/cf/follow_host.mjs
+  target/cf/ingest.wasm --live --behind 2 --blocks 300 --cfg stop_bad=0`,
+  the shared box at load about 5): the walk's 369 certificate checks
+  id_us_avg 23,257 us, id_us_max 43,694; then 300 blocks
+  52,088,106..52,088,405 at the chain's pace (1.883 blocks/s), fin_ok 300,
+  err 1, fin_us_avg 28,531 us a block, fin_us_max 100,772 (core CPU a
+  block median 29.4 ms, so the certificate is most of it). In one step
+  (`#fin`, k = 100, block 51,972,210's certificate): 19.3 and 19.0 ms a
+  check.
+- **On Cloudflare** (the test core as worker `tempoflare-cons`, chain
+  `cons1`, `TF_START` 5 blocks behind the finalized head,
+  `TF_CONFIG="poll_ms=250\nstop_bad=0"`): its first alarm proved the 369
+  boundaries and caught up (id_epoch 2411, id_verified 369, id_bad 0,
+  id_source chain). /status at 20:31 UTC (2026-12-03), 2,306 blocks in,
+  across a redeploy and a restart: height 52,088,991, fin_ok 2,306 of
+  2,306, err 3 (fetches retried), id_bad 0, lag_blocks 2, lag_ms 1,893,
+  lag_finalized 3, 0 rollbacks (this test core cannot execute, so every
+  block counts bad for exec / state na). Inside a Durable Object the clock
+  does not move during compute, so the core's fin_us reads 0 there; the cost
+  is measured with `POST /_tf/finbench?k=200&reps=5` (admin; body: block
+  51,972,210's number, hash and certificate): one RPC step running the
+  certificate check k times (`#fin`, the identity's line table cached as
+  for a block), bracketed by an awaited `scheduler.wait(1)` and less the
+  same step with k = 0 (1 ms), with the alarm loop paused: 29.0, 29.2 and
+  27.8 ms per check (the median of 5 reps, in 3 runs; reps ranged 24.8 to
+  32.6 ms). k = 400 x 5 reps exceeds the invocation's CPU limit (error
+  1101). A restart of the object (`/_tf/restart`, after the redeploy)
+  proved no boundary again (id_verified stayed 369).
 
 Every core's tf_status also shows `bad_fields` (per verdict field, hdr
 through fin, the blocks whose value was not ok) and `bad_last` (the last 8

@@ -42,5 +42,6 @@ g cf_full sh tests/cf/full_replay.sh "$FU"
 g cf_bad sh tests/cf/bad_ring.sh "$SC"
 g cf_ingest_core sh -c "echo 'cf-ingest-core: $ic'; test '$ic' = ok"
 g cf_ingest sh tests/cf/ingest_replay.sh "$IC"
+g cf_ingest_id sh tests/cf/ingest_id.sh "$IC"
 if [ "${E2E:-0}" = 1 ]; then g e2e sh -c 'TF_CORE=$PWD/target/cf/toy-tl.wasm node tests/cf/e2e.mjs'; fi
 exit $fail

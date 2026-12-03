@@ -886,6 +886,7 @@ export class Chain extends DurableObject {
       return { n, c, status, statuses, h429, wall_ms: wall, bytes, ms_median: s[Math.floor(n / 2)], ms_min: s[0], ms_max: s[n - 1], colo };
     }
     if (path === '/_tf/snapshot') return this.snapshot();
+    if (path === '/_tf/finbench') return this.finbench(q, body);
     if (path === '/_tf/snap') return this.snapIn(Number(q.off), body);
     if (path === '/_tf/sqlbench') {
       // raw DO SQLite, no wasm: n 32-byte upserts in one transactionSync
@@ -900,6 +901,28 @@ export class Chain extends DurableObject {
       return { n, mode: q.mode };
     }
     return { error: 'no admin route ' + path };
+  }
+
+  // POST /_tf/finbench?k=&reps= with body {"number", "hash", "certificate"} (a
+  // block's, as consensus_getFinalization answers): the core's certificate
+  // check k times in one RPC step ("#fin", src-tl/cf/ingest.tl). Date.now()
+  // moves only across I/O here, so each step is bracketed by an awaited
+  // scheduler.wait(1), and the same step with k = 0 is the baseline.
+  async finbench(q, body) {
+    const k = Math.max(1, Math.min(Number(q.k || 100), 10000)), reps = Math.max(1, Math.min(Number(q.reps || 3), 20));
+    const o = JSON.parse(body);
+    const one = async (n) => {
+      await scheduler.wait(1);
+      const t0 = Date.now();
+      const r = this.run(this.core.step(EV_RPC, enc.encode('#fin\n' + JSON.stringify({ number: o.number, hash: o.hash, certificate: o.certificate, k: n }))));
+      await scheduler.wait(1);
+      return { ms: Date.now() - t0, reply: r && dec.decode(r) };
+    };
+    const base = [], ms = [];
+    let reply = null;
+    for (let i = 0; i < reps; i++) { base.push((await one(0)).ms); const r = await one(k); ms.push(r.ms); reply = r.reply; }
+    const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+    return { k, reps, base_ms: base, k_ms: ms, reply, us_per_check: Math.round((med(ms) - med(base)) * 1000 / k) };
   }
 
   // POST /_tf/snap?off=N: bytes [N, N + body) of a TLSNAP02 snapshot into
