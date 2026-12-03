@@ -1939,9 +1939,11 @@ var dq_last_hash: [u8; 32];
 // imp_advance's fields: state root 32, number, ms, gas limit, gas used, base
 // fee, excess blob gas, blob gas used, have) so a boot links the next block
 // to the committed head (link=ok, not anchor). A 128-byte record (no
-// parent) still loads.
-const DQ_RECN = 224;
-var dq_rec: [u8; 224];
+// parent) still loads. Then the bad-block ring (src-tl/cf/badring.tl,
+// BR_RECN bytes at DQ_RECP); a 224-byte record (no ring) loads with it empty.
+const DQ_RECN = 440;
+const DQ_RECP = 224;
+var dq_rec: [u8; 440];
 var dq_par: u64;                       // a saved parent waits for the boot's first block
 var dq_key: [u8; 1] = "s";
 var dq_line: [u8; 1024];               // the last blk line
@@ -1993,6 +1995,7 @@ fn dq_blk(s: u64, e: u64) -> u64 {
     let num = dq_odec(s + 4, e);
     let ok = 1;
     let fin = 0;
+    br_begin();
     let i = s;
     // every "=" value from hdr= to fin=: ok, or (fin) desc
     let field = 0;
@@ -2007,6 +2010,7 @@ fn dq_blk(s: u64, e: u64) -> u64 {
                     v0 = fo_out[i + 1];
                     v1 = fo_out[i + 2];
                 }
+                br_field(field - 3, v0, v1);
                 if field == 12 {
                     if v0 == 'o' && v1 == 'k' {
                         fin = 1;
@@ -2033,6 +2037,7 @@ fn dq_blk(s: u64, e: u64) -> u64 {
         i = i + 1;
     }
     dq_cnt[6] = wadd(dq_cnt[6], 1);
+    br_end(num);
     if ok == 1 {
         dq_cnt[1] = wadd(dq_cnt[1], 1);
     } else {
@@ -2295,6 +2300,7 @@ fn dq_save() -> u64 {
     }
     mem_copy(bufaddr(dq_rec) + 96, bufaddr(dq_last_hash), 32);
     dq_par_save();
+    br_save(mem_sl(bufaddr(dq_rec), DQ_RECN, DQ_RECP, BR_RECN));
     pg_put(DQ_T, bufaddr(dq_key), 1, bufaddr(dq_rec), DQ_RECN);
     pg_sync();
     return 0;
@@ -2308,10 +2314,14 @@ fn dq_load(start: u64) -> u64 {
         dq_cnt[i] = 0;
         i = i + 1;
     }
-    if n == DQ_RECN && tf_le64(bufaddr(dq_rec) + 216) == 1 {
+    br_reset();
+    if (n == DQ_RECP || n == DQ_RECN) && tf_le64(bufaddr(dq_rec) + 216) == 1 {
         dq_par = 1;
     }
-    if n == 128 || n == DQ_RECN {
+    if n == DQ_RECN {
+        br_load(mem_sl(bufaddr(dq_rec), DQ_RECN, DQ_RECP, BR_RECN));
+    }
+    if n == 128 || n == DQ_RECP || n == DQ_RECN {
         i = 0;
         while i < DQ_CN fuel DQ_CN {
             dq_cnt[i] = tf_le64(bufaddr(dq_rec) + 8 * i);
@@ -2638,6 +2648,7 @@ fn dq_rpc(len: u64) -> u64 {
             tf_rec_dec(v);
             k = k + 1;
         }
+        br_status();
         tf_rec_u8(',');
         tf_rec_u8(34);
         tf_rec_u8('l');

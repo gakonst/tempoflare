@@ -341,7 +341,11 @@ state but a commit record, so it needs no state store, R2 or replicas.
 - **`tf_status`** (RPC): height, hash, ok, bad, err (fetches retried),
   fin_ok, fin_desc, blocks, txs, import_us, next, finalized, wcap, last_txs,
   lag_ms (the last block's timestamp to its import), store_peak (the window
-  store's peak bytes), last (its blk line).
+  store's peak bytes), bad_fields (per verdict field, hdr through fin, the
+  blocks whose value was not ok), bad_last (the last 8 bad blocks, newest
+  first, each {"n": number, "f": "state=na fin=bad"}: its fields that were
+  not ok; src-tl/cf/badring.tl, kept in the commit record, gate
+  tests/cf/bad_ring.sh), last (its blk line).
   `eth_blockNumber` answers the height.
 
     sh scripts/cf-follow-core.sh                      # target/cf/follow.wasm

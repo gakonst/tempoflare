@@ -32,5 +32,6 @@ g cf_follow sh tests/cf/follow_replay.sh "$FC"
 g cf_x86 sh tests/cf/x86_replay.sh "$FC"
 g cf_state_core sh -c "echo 'cf-state-core: $sc'; test '$sc' = ok"
 g cf_state sh tests/cf/state_replay.sh "$SC"
+g cf_bad sh tests/cf/bad_ring.sh "$SC"
 if [ "${E2E:-0}" = 1 ]; then g e2e sh -c 'TF_CORE=$PWD/target/cf/toy-tl.wasm node tests/cf/e2e.mjs'; fi
 exit $fail
