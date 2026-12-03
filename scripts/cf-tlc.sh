@@ -10,7 +10,8 @@
 #     place of the RPC's tracing front (node/rpc_trace_state.tl)
 #   - after the driver, src-tl/cf/abi.tl, json.tl, follow.tl, plan.tl,
 #     the state store's planner hooks (CF_NODES, default src-tl/cf/nodes_none.tl:
-#     none), step.tl and follow_wasm.tl
+#     none), step.tl and follow_wasm.tl; CF_AFTER replaces that whole list
+#     (scripts/cf-full-core.sh: the full-state core's files)
 # TL0C (default seed/tlc) compiles; CF_MEM_MIB (default 100) is the memory,
 # CF_ARENA_MIB (default 40) the arena (tl0c/wasm.tl TL_WASM_MEM, TL_WASM_ARENA).
 set -eu
@@ -23,7 +24,7 @@ while [ $# -gt 0 ]; do
     -o) out=$2; shift 2; continue ;;
     src-tl/node/rpc*.tl|*/src-tl/node/rpc*.tl|src-tl/node/ws.tl|src-tl/node/adm_fast.tl|src-tl/crypto/sha1.tl) ;;
     src-tl/node/pc.tl) files="$files src-tl/node/state_api.tl $1" ;;
-    src-tl/drivers/node_follow.tl) files="$files $1 src-tl/cf/norpc.tl src-tl/cf/abi.tl src-tl/cf/json.tl src-tl/cf/follow.tl src-tl/cf/plan.tl ${CF_NODES:-src-tl/cf/nodes_none.tl} src-tl/cf/step.tl src-tl/cf/follow_wasm.tl" ;;
+    src-tl/drivers/node_follow.tl) files="$files $1 ${CF_AFTER:-src-tl/cf/norpc.tl src-tl/cf/abi.tl src-tl/cf/json.tl src-tl/cf/follow.tl src-tl/cf/plan.tl ${CF_NODES:-src-tl/cf/nodes_none.tl} src-tl/cf/step.tl src-tl/cf/follow_wasm.tl}" ;;
     *) files="$files $1" ;;
   esac
   shift

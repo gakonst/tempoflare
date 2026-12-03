@@ -1,0 +1,235 @@
+// tests/cf/full_host.mjs: a node-only host for the full-state core
+// (target/cf/full.wasm, scripts/cf-full-core.sh) whose pages are a real
+// SQLite database (node:sqlite, the same pg table host/worker.js makes):
+// every step in a transaction, committed at the core's pg_sync, rolled
+// back (with the instance dropped) when the step trapped or wrote without
+// it, as the Chain DO does. It pushes a TLSNAP02 snapshot in as "#snap"
+// events (host/worker.js POST /_tf/snap), then feeds blocks through the
+// "#lines" test feed, one block a step, and checks every blk line.
+//
+//   node tests/cf/full_host.mjs CORE.wasm [--db FILE] [--snap FILE[.gz]] [--chunk BYTES]
+//       [--blocks FILE.rlp[.gz] | --lines FILE] [--restart-every N] [--dup] [--flip OFFSET] [--json FILE]
+//
+// --blocks: RLP blocks back to back (tempolang's mainnet_*.rlp vectors),
+// each fed as "R <hex>"; --lines: vector lines (Z / R ...), a blank line
+// between blocks. --restart-every N: a fresh instance over the same
+// database every N steps (an eviction), --dup: every #snap chunk twice.
+// Prints per-step CPU (ns in tf_step) for the import and per block, the
+// rows and bytes per table and the database file's size. Exits 0 when the
+// import ended ready with its root ok and every block's checks were ok.
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+
+const TF_IN_CAP = 4194304;
+const EV_TICK = 1, EV_RPC = 4;
+const A_REPLY = 4;
+const args = process.argv.slice(2);
+const corePath = args[0];
+const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
+const has = (k) => args.includes(k);
+
+function memPages(b) {
+  let p = 8;
+  const uleb = () => { let r = 0, s = 0; for (;;) { const c = b[p++]; r += (c & 127) * 2 ** s; s += 7; if (!(c & 128)) return r; } };
+  const name = () => { const n = uleb(); const s = b.subarray(p, p + n).toString(); p += n; return s; };
+  while (p < b.length) {
+    const id = b[p++]; const n = uleb(); const end = p + n;
+    if (id === 2) {
+      const k = uleb();
+      for (let i = 0; i < k; i++) {
+        const m = name(), f = name(); const kind = b[p++];
+        if (kind === 0) uleb();
+        else if (kind === 2) { const fl = b[p++]; const min = uleb(); const max = fl & 1 ? uleb() : null; if (m === 'tf' && f === 'memory') return { min, max }; }
+        else throw new Error('import kind ' + kind);
+      }
+    }
+    p = end;
+  }
+  throw new Error('no tf.memory import');
+}
+
+const dbPath = opt('--db', ':memory:');
+if (dbPath !== ':memory:' && !has('--keep')) { try { fs.unlinkSync(dbPath); } catch {} }
+const db = new DatabaseSync(dbPath);
+db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=OFF');
+db.exec('CREATE TABLE IF NOT EXISTS pg (t INTEGER NOT NULL, k BLOB NOT NULL, v BLOB NOT NULL, PRIMARY KEY (t, k)) WITHOUT ROWID');
+const qGet = db.prepare('SELECT v FROM pg WHERE t = ? AND k = ?');
+const qPut = db.prepare('INSERT OR REPLACE INTO pg (t, k, v) VALUES (?, ?, ?)');
+const qDel = db.prepare('DELETE FROM pg WHERE t = ? AND k = ?');
+
+const bytes = fs.readFileSync(corePath);
+const { min, max } = memPages(bytes);
+if (min !== max) throw new Error('memory min != max');
+const memory = new WebAssembly.Memory({ initial: min, maximum: max });
+const mod = new WebAssembly.Module(bytes);
+const m = { steps: 0, rollbacks: 0, boots: 0, gets: 0, puts: 0, dels: 0, putBytes: 0, logs: [] };
+let x = null, u8 = null, st = null, initing = false;
+const key = (kp, kl) => u8.slice(Number(kp), Number(kp) + Number(kl));
+const imports = { tf: {
+  memory,
+  log: (p, n) => { const s = Buffer.from(u8.subarray(Number(p), Number(p) + Number(n))).toString(); m.logs.push(s); if (m.logs.length > 64) m.logs.shift(); if (has('--verbose')) process.stderr.write('log: ' + s + '\n'); return 0n; },
+  now: () => BigInt(Date.now()) * 1000000n + (process.hrtime.bigint() % 1000000n),
+  rand: (p, n) => { crypto.randomFillSync(u8, Number(p), Number(n)); return 0n; },
+  halt: (c) => { throw new Error('halt ' + c); },
+  pg_get: (t, kp, kl, vp, vc) => {
+    if (!st && !initing) throw new Error('pg_get outside a step');
+    m.gets++;
+    const r = qGet.get(Number(t), key(kp, kl));
+    if (!r) return -1n;
+    const v = r.v;
+    u8.set(v.length <= Number(vc) ? v : v.subarray(0, Number(vc)), Number(vp));
+    return BigInt(v.length);
+  },
+  pg_put: (t, kp, kl, vp, vl) => {
+    if (!st || st.synced) throw new Error('pg_put outside a step or after pg_sync');
+    if (Number(vl) > 1048576) throw new Error('value over TF_VAL_CAP');
+    st.wrote = true; m.puts++; m.putBytes += Number(vl) + Number(kl);
+    qPut.run(Number(t), key(kp, kl), u8.slice(Number(vp), Number(vp) + Number(vl)));
+    return 0n;
+  },
+  pg_del: (t, kp, kl) => {
+    if (!st || st.synced) throw new Error('pg_del outside a step or after pg_sync');
+    st.wrote = true; m.dels++;
+    qDel.run(Number(t), key(kp, kl));
+    return 0n;
+  },
+  pg_sync: () => { if (!st || st.synced) throw new Error('pg_sync twice or outside a step'); st.synced = true; return 0n; },
+} };
+
+function boot() {
+  new Uint8Array(memory.buffer).fill(0);
+  const inst = new WebAssembly.Instance(mod, imports);
+  x = inst.exports; u8 = new Uint8Array(memory.buffer);
+  const cfg = Buffer.from(opt('--cfg', 'start=0\nrole=chain\n'));
+  const ia = Number(x.tf_in());
+  u8.set(cfg, ia);
+  initing = true;
+  db.exec('BEGIN');
+  try { if (Number(x.tf_init(BigInt(ia), BigInt(cfg.length))) !== 0) throw new Error('tf_init'); }
+  finally { initing = false; db.exec('ROLLBACK'); }
+  m.boots++;
+}
+
+// One step in a transaction: {ok, reply, ns} or {ok: false, err}.
+function step(kind, buf) {
+  if (!x) boot();
+  if (buf.length > TF_IN_CAP) throw new Error('event over TF_IN_CAP');
+  u8.set(buf, Number(x.tf_in()));
+  st = { wrote: false, synced: false };
+  db.exec('BEGIN');
+  const t0 = process.hrtime.bigint();
+  let n, err = null;
+  try { n = Number(x.tf_step(BigInt(kind), BigInt(buf.length))); if (st.wrote && !st.synced) err = 'wrote without pg_sync'; }
+  catch (e) { err = String(e.message || e); }
+  const ns = Number(process.hrtime.bigint() - t0);
+  m.steps++;
+  if (err) { db.exec('ROLLBACK'); st = null; x = null; m.rollbacks++; return { ok: false, err, ns }; }
+  db.exec('COMMIT');
+  st = null;
+  const o = Number(x.tf_out());
+  const out = Buffer.from(u8.subarray(o, o + n));
+  let reply = null;
+  for (let i = 0; i < n;) { const k = out.readUInt32LE(i), l = out.readUInt32LE(i + 4); if (k === A_REPLY) reply = out.subarray(i + 8, i + 8 + l).toString('latin1'); i += 8 + l; }
+  return { ok: true, reply, ns };
+}
+
+const q = (a, p) => { const s = [...a].sort((u, v) => u - v); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : null; };
+const restartEvery = Number(opt('--restart-every', 0));
+let sinceBoot = 0;
+const maybeRestart = () => { if (restartEvery && ++sinceBoot >= restartEvery) { x = null; sinceBoot = 0; } };
+const res = { core: corePath, memory_mib: min * 65536 / 1048576 };
+
+// ---- the snapshot ----
+const snapPath = opt('--snap');
+if (snapPath) {
+  let snap = fs.readFileSync(snapPath);
+  if (snapPath.endsWith('.gz')) snap = zlib.gunzipSync(snap);
+  // --flip OFFSET: one byte of the snapshot changed (a canary: the root check must refuse it)
+  if (opt('--flip')) snap[Number(opt('--flip'))] ^= 1;
+  const chunk = Number(opt('--chunk', TF_IN_CAP - 13));
+  const ns = [];
+  let off = 0, last = null, sends = 0;
+  const t0 = Date.now();
+  const puts0 = m.puts;
+  for (let fuel = 0; off < snap.length && fuel < 1e7; fuel++) {
+    const n = Math.min(chunk, snap.length - off);
+    const ev = Buffer.alloc(13 + n);
+    ev.write('#snap', 0, 'latin1');
+    ev.writeBigUInt64LE(BigInt(off), 5);
+    snap.copy(ev, 13, off, off + n);
+    const reps = has('--dup') ? 2 : 1;
+    for (let r = 0; r < reps; r++) {
+      const s = step(EV_RPC, ev);
+      sends++;
+      if (!s.ok) { console.error('snap step at ' + off + ' rolled back: ' + s.err + ' ' + m.logs.slice(-3).join(' | ')); process.exit(1); }
+      ns.push(s.ns);
+      last = JSON.parse(s.reply);
+      maybeRestart();
+    }
+    if (last.phase === 3) { console.error('snapshot refused: ' + JSON.stringify(last)); process.exit(1); }
+    if (last.next <= off) { console.error('no progress at ' + off + ': ' + JSON.stringify(last)); process.exit(1); }
+    off = last.next;
+    if (has('--progress') && sends % 20 === 0) process.stderr.write('snap ' + off + ' / ' + snap.length + ' ' + JSON.stringify(last) + '\n');
+  }
+  const cpu = ns.reduce((a, b) => a + b, 0);
+  res.snapshot = { ...last, bytes: snap.length, events: sends, wall_s: (Date.now() - t0) / 1000, cpu_s: cpu / 1e9, cpu_ms_per_mib: +(cpu / 1e6 / (snap.length / 1048576)).toFixed(1), step_cpu_ms_median: +(q(ns, 0.5) / 1e6).toFixed(1), step_cpu_ms_max: +(Math.max(...ns) / 1e6).toFixed(1), rows_written: m.puts - puts0 };
+  console.error('snapshot: ' + JSON.stringify(res.snapshot));
+  if (last.phase !== 2) { console.error('snapshot import did not end ready'); process.exit(1); }
+}
+
+// ---- blocks ----
+function rlpBlocks(b) {
+  const out = [];
+  for (let o = 0; o < b.length;) {
+    const c = b[o];
+    let hl, l;
+    if (c >= 0xf8) { const ll = c - 0xf7; l = 0; for (let i = 0; i < ll; i++) l = l * 256 + b[o + 1 + i]; hl = 1 + ll; }
+    else if (c >= 0xc0) { l = c - 0xc0; hl = 1; }
+    else throw new Error('not an RLP list at ' + o);
+    out.push(['R ' + b.subarray(o, o + hl + l).toString('hex')]);
+    o += hl + l;
+  }
+  return out;
+}
+let blocks = [];
+if (opt('--blocks')) { let b = fs.readFileSync(opt('--blocks')); if (opt('--blocks').endsWith('.gz')) b = zlib.gunzipSync(b); blocks = rlpBlocks(b); }
+if (opt('--lines')) { let b = fs.readFileSync(opt('--lines')); if (opt('--lines').endsWith('.gz')) b = zlib.gunzipSync(b); blocks = b.toString().split('\n\n').map((s) => s.split('\n').filter(Boolean)).filter((a) => a.length); }
+const nmax = Number(opt('--max', blocks.length));
+const bns = [];
+let ok = 0, bad = 0, fin = {}, first = null, lastLine = null;
+const puts0 = m.puts, gets0 = m.gets;
+for (const blk of blocks.slice(0, nmax)) {
+  const s = step(EV_RPC, Buffer.from('#lines\n' + blk.join('\n') + '\n', 'latin1'));
+  if (!s.ok) { console.error('block step rolled back: ' + s.err + ' ' + m.logs.slice(-3).join(' | ')); bad++; break; }
+  bns.push(s.ns);
+  const bl = (s.reply || '').split('\n').filter((l) => l.startsWith('blk '));
+  if (bl.length !== 1) { console.error('no blk line: ' + (s.reply || '').slice(0, 400)); bad++; break; }
+  const line = bl[0]; lastLine = line;
+  const kv = Object.fromEntries(line.split(' ').filter((w) => w.includes('=')).map((w) => w.split('=')));
+  const checks = ['hdr', 'body', 'txroot', 'senders', 'exec', 'gas', 'rcpt', 'bloom', 'state'];
+  const good = checks.every((k) => kv[k] === 'ok');
+  fin[kv.fin] = (fin[kv.fin] || 0) + 1;
+  if (first === null) first = line.split(' ')[1];
+  if (good) ok++; else { bad++; console.error('bad block: ' + line); if (!has('--keep-going')) break; }
+  maybeRestart();
+}
+if (blocks.length) {
+  const cpu = bns.reduce((a, b) => a + b, 0);
+  res.blocks = { fed: bns.length, ok, bad, fin, first, last: lastLine, cpu_ms_per_block_median: +(q(bns, 0.5) / 1e6).toFixed(2), cpu_ms_per_block_p99: +(q(bns, 0.99) / 1e6).toFixed(2), cpu_ms_total: +(cpu / 1e6).toFixed(1), rows_written_per_block: +((m.puts - puts0) / Math.max(1, bns.length)).toFixed(1), rows_read_per_block: +((m.gets - gets0) / Math.max(1, bns.length)).toFixed(1) };
+  console.error('blocks: ' + JSON.stringify(res.blocks));
+}
+const mem = step(EV_RPC, Buffer.from('#mem'));
+if (mem.ok && mem.reply) { const [h, a] = mem.reply.split(' ').map(Number); res.mem = { heap_next: h, arena_next: a, declared: min * 65536 }; }
+const stt = step(EV_RPC, Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tf_state","params":[]}'));
+if (stt.ok && stt.reply) res.state = JSON.parse(stt.reply).result;
+res.sqlite = db.prepare('SELECT t, COUNT(*) AS rows, SUM(length(k) + length(v)) AS bytes FROM pg GROUP BY t').all();
+db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+if (dbPath !== ':memory:') res.db_file_bytes = fs.statSync(dbPath).size;
+res.host = { steps: m.steps, rollbacks: m.rollbacks, boots: m.boots };
+if (opt('--json')) fs.writeFileSync(opt('--json'), JSON.stringify(res, null, 1));
+console.log(JSON.stringify(res));
+const pass = (!snapPath || res.snapshot.phase === 2) && bad === 0 && ok === Math.min(nmax, blocks.length);
+console.log('full_host: ' + (pass ? 'ok' : 'FAILED') + (blocks.length ? ', blocks ' + ok + ' ok ' + bad + ' bad' : ''));
+process.exit(pass ? 0 : 1);

@@ -1,8 +1,9 @@
 #!/bin/sh
 # scripts/test.sh: tempoflare's gates, in the tree over pinned tempolang.
-#   sh scripts/test.sh          host DST, store DST, follower replays (stateless and
-#                               with the node store), ABI, the follower core against
-#                               the x86 follower (offline)
+#   sh scripts/test.sh          host DST, store DST, follower replays (stateless,
+#                               with the node store, and the full-state core over a
+#                               snapshot), ABI, the follower core against the x86
+#                               follower (offline)
 #   E2E=1 sh scripts/test.sh    also the workerd end-to-end (npx wrangler)
 #   LIVE=1 sh scripts/test.sh   also the follower core over 200 live mainnet blocks
 set -eu
@@ -15,6 +16,8 @@ FC=$R/target/cf/follow.wasm
 if sh "$R/scripts/cf-follow-core.sh" "$FC" > "$R/target/cf-follow-core.log" 2>&1; then fc=ok; else fc="FAIL: $(tail -n 3 "$R/target/cf-follow-core.log" | tr '\n' ' ')"; rm -f "$FC"; fi
 SC=$R/target/cf/state.wasm
 if sh "$R/scripts/cf-state-core.sh" "$SC" > "$R/target/cf-state-core.log" 2>&1; then sc=ok; else sc="FAIL: $(tail -n 3 "$R/target/cf-state-core.log" | tr '\n' ' ')"; rm -f "$SC"; fi
+FU=$R/target/cf/full.wasm
+if sh "$R/scripts/cf-full-core.sh" "$FU" > "$R/target/cf-full-core.log" 2>&1; then fu=ok; else fu="FAIL: $(tail -n 3 "$R/target/cf-full-core.log" | tr '\n' ' ')"; rm -f "$FU"; fi
 T=$(sh "$R/scripts/tree.sh")
 cd "$T"
 fail=0
@@ -32,5 +35,7 @@ g cf_follow sh tests/cf/follow_replay.sh "$FC"
 g cf_x86 sh tests/cf/x86_replay.sh "$FC"
 g cf_state_core sh -c "echo 'cf-state-core: $sc'; test '$sc' = ok"
 g cf_state sh tests/cf/state_replay.sh "$SC"
+g cf_full_core sh -c "echo 'cf-full-core: $fu'; test '$fu' = ok"
+g cf_full sh tests/cf/full_replay.sh "$FU"
 if [ "${E2E:-0}" = 1 ]; then g e2e sh -c 'TF_CORE=$PWD/target/cf/toy-tl.wasm node tests/cf/e2e.mjs'; fi
 exit $fail
