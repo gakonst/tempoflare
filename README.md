@@ -352,7 +352,9 @@ state but a commit record, so it needs no state store, R2 or replicas.
 ## Status
 
 See "What is real" below, updated as each piece lands with the command that
-proves it.
+proves it. docs/DESIGN-stateful.md is the stateful node's storage design
+(commit batching, replay, one Chain DO and what would add shards or
+replicas), measured with tests/cf/stateful_bench.mjs.
 
 ## What is real
 
