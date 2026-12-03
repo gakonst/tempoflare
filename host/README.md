@@ -1,8 +1,9 @@
 # host/: tempoflare on Cloudflare
 
 `worker.js` is the only JavaScript in tempoflare. It imports
-`cloudflare:workers` and the core (`./core.wasm`, the tl0 node compiled by
-tl0c's wasm target), nothing else, and hosts the core's step machine
+`cloudflare:workers`, `cloudflare:sockets` (the Peer DO's outbound TCP), the
+core (`./core.wasm`, the tl0 node compiled by tl0c's wasm target) and
+tempolang's p2p_fetch (`./p2p.wasm`), nothing else, and hosts the core's step machine
 (README.md, "The host ABI" and "The ABI in detail") in three places:
 
 | Piece | What it does |
@@ -10,6 +11,7 @@ tl0c's wasm target), nothing else, and hosts the core's step machine
 | Edge Worker (`export default`) | JSON-RPC ingress. Answers immutable reads from R2 key `rpc/<method>/<params JSON>` without waking a DO, serves `GET /blob/<key>`, sends `TF_REPLICA_METHODS` to the Replica DO of the caller's continent when R2 is bound (scripts/deploy.sh sets none: the Chain DO answers them), `eth_sendRawTransaction` to `TF_UPSTREAM_RPC`, the rest to the Chain DO. Batches are split and joined. |
 | `Chain` DO | The single writer. Owns the core instance, its SQLite pages and its alarm. Each event (alarm `TICK`, `FETCHED`, `BLOB`, `RPC`) is one step inside `transactionSync`; the step's actions run after it committed. Ships the diff log to R2. |
 | `Replica` DO | Read mode. Boots once from `snap/latest`, applies `diff/<applied + 1>`... before each read, runs the same module with `role=replica` (its writes trap). |
+| `Peer` DO | TF_P2P=1, in its own worker `<name>-peer`: runs tempolang's p2p_fetch (`./p2p.wasm`, scripts/cf-p2p-core.sh) with its syscalls on `cloudflare:sockets` (JSPI), and hands the Chain DO each block that came with its own certificate as a `#p2p` RPC step (`p2pIn`). docs/P2P.md. |
 
 ## One step
 
@@ -109,6 +111,7 @@ set none or a step rolled back. Steps stay one at a time inside
 | `GET /status` | the core's `tf_status` (one RPC step on the Chain DO) with `height` as a number, upstream's latest and finalized heights (one batched request to `TF_RPC`), `lag_finalized` and `lag_latest`, and the host's stats (steps, rollbacks, last error, TICKs, fetches, budget drops, the last alarm's ticks, steps, fetches and ms) |
 | `GET /blob/<key>` | an R2 object (only with R2) |
 | `GET /_tf/blocks` | public, read-only: the last per-block timing records (below) |
+| `/_tf/p2p` | admin: the Peer DO's counters, sockets, probe, peer scores and logs; `times=1` its per-block timings `[n, timestamp, rpc, p2p, fed, rpcu]`, `forget=1`, `restart=1`, `abort=1` |
 | `/_tf/*` | admin (all but `GET /_tf/blocks`): `TF_ADMIN=1` (dev) or header `x-tf-admin` equal to the secret `TF_ADMIN_TOKEN`; also `/_tf/pause` (no more alarms), `/_tf/resume`, `/_tf/reset` (deletes every page; the core starts again from its config), `/_tf/clock?n=&mode=sql|js&p=` (does the DO's clock move inside synchronous work: docs/E2E.md); `?chain=<name>` picks another Chain DO |
 
 ## Per-block timing: /status's e2e and GET /_tf/blocks
@@ -182,6 +185,7 @@ eviction or a deploy starts the ring again.
 | `TF_MEMORY_PAGES` | the core's `tf.memory` size in 64 KiB pages; deploy.sh reads it from the module |
 | `TF_ALARM_BUDGET_MS`, `TF_ALARM_FETCHES` | one alarm's budget |
 | `TF_PROBE_URL` | the GET that stamps a step's end (default https://www.cloudflare.com/cdn-cgi/trace, served by the PoP; docs/E2E.md) |
+| `TF_P2P` | `1`: the Chain DO keeps the Peer DO (binding `PEER`) running from its alarm; the peer worker's vars: `TF_P2P_PEERS_URL` (https://peers.tempo.xyz) or `TF_P2P_PEERS`, `TF_P2P_NET`, `TF_P2P_GENESIS`, `TF_P2P_FORKS`, `TF_P2P_BATCH`, `TF_P2P_WATCH_MS` (the RPC watch, 100), `TF_P2P_EXPLORE` |
 | `BLOBS` (R2 binding) | optional. Without it the chain keeps no diff log, `BLOB_PUT`s are dropped, `BLOB_GET`s answer absent, and immutable and replica reads go to the Chain DO. The stateless follower needs none. |
 
 ## Deploy

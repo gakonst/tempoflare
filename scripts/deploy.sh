@@ -30,11 +30,23 @@
 # Simplex validator core of scripts/cf-val-core.sh at /_tf/val/*); its
 # tf_init lines (keys) are the secret TF_VAL_CONFIG, set apart with
 # wrangler secret put.
+# TF_P2P=1 (blocks from Tempo's p2p network as well:
+# a second worker <name>-peer holds the Peer DO, which runs tempolang's
+# p2p_fetch (TF_P2P_CORE, default built by scripts/cf-p2p-core.sh) over
+# outbound TCP and feeds the Chain DO; the RPC poll stays as the fallback,
+# at TF_CONFIG's p2p_poll_ms= while peers deliver; TF_P2P_PEERS_URL, default
+# https://peers.tempo.xyz, or TF_P2P_PEERS, enodes; TF_P2P_NET,
+# TF_P2P_GENESIS and TF_P2P_FORKS default to mainnet's).
 # The admin token (x-tf-admin for /_tf/*) lives in ~/.tempoflare-admin-token
 # on the push machine (mode 600, made by the first push) and in the worker
 # as the secret TF_ADMIN_TOKEN; it is never printed.
 set -eu
 WRANGLER=${WRANGLER:-wrangler@4.169.1}
+# mainnet (presto, chain 4217): its genesis hash and EIP-2124 forks (bN / tN
+# activations, tempo crates/chainspec/src/genesis/presto.json, in
+# scripts/node-follow/p2p.sh's form), for the Peer DO's Status
+MAINNET_GENESIS=49d7ec7085e77bf5a403d0fcb4cfc42a4084a89dfff60477579c5e09c9e03c54
+MAINNET_FORKS=b0,b0,b0,b0,b0,b0,b0,b0,b0,b0,b0,t0,t0,t0,t0,t0,t1770908400,t1770908400,t1771858800,t1773327600,t1774965600,t1777298400,t1779112800,t1781013600,t1782223200,t1783605600,t1785420000,t1786024800,t1787320800,t1789048800,t1791900000,t1793718000,t1796742000
 here=$(cd "$(dirname "$0")" && pwd)
 
 app() {
@@ -51,6 +63,8 @@ app() {
   pages=$(node "$root/scripts/wasm-mem.mjs" "$core")
   cp "$root/host/worker.js" "$out/worker.js"
   cp "$core" "$out/core.wasm"
+  # the Peer DO's module: worker.js imports it whether or not TF_P2P binds a Peer
+  if [ -n "${TF_P2P_CORE:-}" ]; then cp "$TF_P2P_CORE" "$out/p2p.wasm"; else sh "$root/scripts/cf-p2p-core.sh" "$out/p2p.wasm"; fi
   cp "$0" "$out/deploy.sh"
   cp "$root/scripts/snap-upload.sh" "$out/snap-upload.sh"
   # TF_CONFIG's lines as one TOML string
@@ -71,6 +85,12 @@ app() {
     echo '[[durable_objects.bindings]]'
     echo 'name = "REPLICA"'
     echo 'class_name = "Replica"'
+    if [ "${TF_P2P:-0}" = 1 ]; then
+      echo '[[durable_objects.bindings]]'
+      echo 'name = "PEER"'
+      echo 'class_name = "Peer"'
+      echo "script_name = \"${TF_NAME:-tempoflare}-peer\""
+    fi
     echo '[[migrations]]'
     echo 'tag = "v1"'
     echo 'new_sqlite_classes = ["Chain", "Replica"]'
@@ -98,7 +118,43 @@ app() {
     echo 'TF_IMMUTABLE_METHODS = "tf_getBlock,eth_getBlockByNumber,eth_getBlockByHash,eth_getTransactionReceipt"'
     echo "TF_REPLICA_METHODS = \"${TF_REPLICA_METHODS:-}\""
     echo 'TF_ADMIN = "0"'
+    echo "TF_P2P = \"${TF_P2P:-0}\""
   } > "$out/wrangler.toml"
+  if [ "${TF_P2P:-0}" = 1 ]; then
+    # the Peer DO's own worker: the same worker.js, only the Peer class
+    # bound here, the Chain DO reached across scripts
+    {
+      echo "# made by scripts/deploy.sh app (TF_P2P=1): the Peer DO of ${TF_NAME:-tempoflare}"
+      echo "name = \"${TF_NAME:-tempoflare}-peer\""
+      echo "account_id = \"$account\""
+      echo 'main = "worker.js"'
+      echo 'compatibility_date = "2025-11-01"'
+      echo 'workers_dev = false'
+      echo '[observability]'
+      echo 'enabled = true'
+      echo '[[durable_objects.bindings]]'
+      echo 'name = "PEER"'
+      echo 'class_name = "Peer"'
+      echo '[[durable_objects.bindings]]'
+      echo 'name = "CHAIN"'
+      echo 'class_name = "Chain"'
+      echo "script_name = \"${TF_NAME:-tempoflare}\""
+      echo '[[migrations]]'
+      echo 'tag = "p1"'
+      echo 'new_sqlite_classes = ["Peer"]'
+      echo '[vars]'
+      echo "TF_CHAIN = \"${TF_CHAIN:-chain}\""
+      echo 'TF_P2P = "1"'
+      echo "TF_P2P_PEERS_URL = \"${TF_P2P_PEERS_URL:-https://peers.tempo.xyz}\""
+      echo "TF_P2P_PEERS = \"${TF_P2P_PEERS:-}\""
+      echo "TF_P2P_NET = \"${TF_P2P_NET:-4217}\""
+      echo "TF_P2P_GENESIS = \"${TF_P2P_GENESIS:-$MAINNET_GENESIS}\""
+      echo "TF_P2P_FORKS = \"${TF_P2P_FORKS:-$MAINNET_FORKS}\""
+      echo "TF_RPC = \"${TF_RPC:-https://rpc.tempo.xyz}\""
+      echo "TF_P2P_WATCH_MS = \"${TF_P2P_WATCH_MS:-100}\""
+      echo "TF_P2P_BATCH = \"${TF_P2P_BATCH:-16}\""
+    } > "$out/wrangler-peer.toml"
+  fi
   echo "deploy: app in $out (core $(wc -c < "$core") bytes, $pages pages = $((pages / 16)) MiB)"
 }
 
@@ -109,9 +165,16 @@ push() {
   export WRANGLER_SEND_METRICS=false
   log=$(mktemp)
   npx --yes "$WRANGLER" deploy --config "$dir/wrangler.toml" 2>&1 | tee "$log"
+  # TF_P2P=1: the Peer DO's worker, which binds the Chain class across
+  # scripts; on a first deploy the main worker's PEER binding fails until
+  # the peer worker exists, so the main worker goes up once more after it
+  if [ -f "$dir/wrangler-peer.toml" ]; then
+    npx --yes "$WRANGLER" deploy --config "$dir/wrangler-peer.toml" 2>&1 | grep -E 'Uploaded|Deployed|rror' || true
+    grep -q 'Deployed' "$log" || npx --yes "$WRANGLER" deploy --config "$dir/wrangler.toml" 2>&1 | tee "$log"
+  fi
   url=$(grep -o 'https://[^ ]*workers.dev' "$log" | head -n 1)
   rm -f "$log"
-  tok=$HOME/.tempoflare-admin-token
+  tok=${TF_TOKEN_FILE:-$HOME/.tempoflare-admin-token}
   if [ ! -s "$tok" ] || [ "${TF_SET_TOKEN:-0}" = 1 ]; then
     [ -s "$tok" ] || (umask 077; od -An -tx1 -N24 /dev/urandom | tr -d ' \n' > "$tok")
     npx --yes "$WRANGLER" secret put TF_ADMIN_TOKEN --config "$dir/wrangler.toml" < "$tok" > /dev/null

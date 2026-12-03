@@ -27,6 +27,8 @@ cp host/worker.js host/wrangler.toml "$app/"
 if [ "${TF_NO_R2:-0}" = 1 ]; then
     awk '/^\[\[r2_buckets\]\]/ { skip = 3 } skip > 0 { skip--; next } { print }' host/wrangler.toml > "$app/wrangler.toml"
 fi
+# the Peer DO's module (worker.js imports it; the dev config binds no Peer)
+if [ -n "${TF_P2P_CORE:-}" ]; then cp "$TF_P2P_CORE" "$app/p2p.wasm"; else sh scripts/cf-p2p-core.sh "$app/p2p.wasm" 2> /dev/null; fi
 if [ -n "${TF_CORE:-}" ]; then
     cp "$TF_CORE" "$app/core.wasm"
 else

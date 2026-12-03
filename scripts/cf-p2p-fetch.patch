@@ -1,0 +1,49 @@
+diff --git a/src-tl/net/p2p_fetch.tl b/src-tl/net/p2p_fetch.tl
+index 470ae6de3..e32d9db83 100644
+--- a/src-tl/net/p2p_fetch.tl
++++ b/src-tl/net/p2p_fetch.tl
+@@ -976,6 +976,12 @@ fn pf_pump(want: u64, ms: Millis) -> u64 {
+             if pf_other(dp_id) != 0 {
+                 return 6;
+             }
++            // an idle pump ends at a new tip (a NewFinalization just
++            // taken), not at its deadline: the tip's header is asked at
++            // once instead of up to ms later
++            if want == 0 && pf_have_tip == 1 && pf_tip_asked == 0 {
++                return 0;
++            }
+         }
+         it = it + 1;
+     }
+@@ -1061,20 +1067,28 @@ fn pf_header(p: u64, e: u64, out: u64) -> u64 {
+ }
+ 
+ var pf_th: [u8; 32];
++var pf_tq: [u8; 32];          // the tip whose header was asked
+ // The tip's number, from its header: 0, 1 (no reply or a number of 2^64 -
+-// 1: drop the peer) or 2 (the peer does not hold it yet).
++// 1: drop the peer) or 2 (the peer does not hold it yet). The header is
++// checked against the tip that was asked: a newer certificate that came
++// while the request waited (pf_pump takes NewFinalization) moved pf_tip,
++// and cleared pf_tip_asked, so the newer tip is asked next; the answer
++// still gives the older one's number (final either way).
+ fn pf_tip_number() -> u64 {
+     pf_tip_asked = 1;
++    pf_cp(bufaddr(pf_tq), bufaddr(pf_tip), 32);
+     if pf_get_headers(1, 0, 1) != 0 {
+         return 1;
+     }
+     if pf_mp >= pf_me {
+         return 2;
+     }
+-    if pf_header(pf_mp, pf_me, bufaddr(pf_th)) != 0 || pf_eq(bufaddr(pf_th), bufaddr(pf_tip)) == 0 || pf_hnum == U64_ALL {
++    if pf_header(pf_mp, pf_me, bufaddr(pf_th)) != 0 || pf_eq(bufaddr(pf_th), bufaddr(pf_tq)) == 0 || pf_hnum == U64_ALL {
+         return 1;
+     }
+-    pf_tip_num = pf_hnum;
++    if pf_hnum > pf_tip_num {
++        pf_tip_num = pf_hnum;
++    }
+     return 0;
+ }
+ 

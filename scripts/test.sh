@@ -5,7 +5,9 @@
 #                               snapshot), ABI, the follower core against the x86
 #                               follower, the block ingest, the JSON-RPC (wasm and
 #                               x86, and in the deployed full-state core) against
-#                               rpc.tempo.xyz's recorded answers (offline)
+#                               rpc.tempo.xyz's recorded answers (offline), the Peer
+#                               DO's module and the ingest's "#p2p" feed over recorded
+#                               p2p blocks
 #   E2E=1 sh scripts/test.sh    also the workerd end-to-end (npx wrangler)
 #   LIVE=1 sh scripts/test.sh   also the follower core over 200 live mainnet blocks
 #   VALNET=1 sh scripts/test.sh also the Validator DO core in a localnet of native
@@ -61,5 +63,7 @@ g cf_ingest_id sh tests/cf/ingest_id.sh "$IC"
 g cf_val_core sh -c "echo 'cf-val-core: $vc'; test '$vc' = ok"
 g cf_val sh tests/cf/val_smoke.sh "$VC"
 if [ "${VALNET:-0}" = 1 ]; then g valnet sh tests/cf/valnet/gate.sh "$VC"; fi
+g cf_p2p_core sh scripts/cf-p2p-core.sh target/cf/p2p.wasm
+g cf_p2p node tests/cf/p2p_feed.mjs "$IC" tests/cf/fixtures/p2p_52089302_59.txt.gz tests/cf/fixtures/ingest_ids_2042_2406.bin.gz,tests/cf/fixtures/ingest_ids_2406_2411.bin.gz
 if [ "${E2E:-0}" = 1 ]; then g e2e sh -c 'TF_CORE=$PWD/target/cf/toy-tl.wasm node tests/cf/e2e.mjs'; fi
 exit $fail

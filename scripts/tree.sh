@@ -29,7 +29,7 @@ const walk = (rel) => {
 walk("");
 ' "$TL" "$T"
 # tempoflare's own, on top
-for f in host scripts/cf-core.sh scripts/cf-dev.sh scripts/cf-follow-build.sh scripts/cf-tlc.sh scripts/cf-follow-core.sh scripts/cf-state-core.sh scripts/cf-full-core.sh scripts/cf-full-rpc-core.sh scripts/cf-ingest-core.sh scripts/cf-val-core.sh scripts/deploy.sh scripts/snap-upload.sh scripts/wasm-mem.mjs scripts/watch.mjs src-tl/cf \
+for f in host scripts/cf-core.sh scripts/cf-dev.sh scripts/cf-follow-build.sh scripts/cf-tlc.sh scripts/cf-follow-core.sh scripts/cf-state-core.sh scripts/cf-full-core.sh scripts/cf-full-rpc-core.sh scripts/cf-ingest-core.sh scripts/cf-p2p-core.sh scripts/cf-p2p-fetch.patch scripts/cf-val-core.sh scripts/deploy.sh scripts/snap-upload.sh scripts/wasm-mem.mjs scripts/watch.mjs src-tl/cf \
          src-tl/drivers/cf_replica.tl src-tl/drivers/cf_store_dst.tl \
          src-tl/tests/cf_dst.files src-tl/tests/cf_dst.run tests/cf tests/cf_store README.md; do
   rm -rf "$T/$f"

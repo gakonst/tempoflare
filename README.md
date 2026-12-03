@@ -18,7 +18,8 @@ This repository holds only what is Cloudflare's:
 | `tempolang/` | the submodule: compiler, seed, node, EVM, crypto, the wasm target and its gates (tests/wasm) |
 | `src-tl/cf/` | the node's Cloudflare world: the host ABI as a tl0 `world`, the toy step machine, the host DST, and the state store over the host's pages |
 | `src-tl/drivers/cf_*.tl`, `src-tl/tests/cf_dst.*` | the store's DST and replica drivers, the host DST's build list |
-| `host/` | `worker.js`, the only JavaScript, importing nothing but `cloudflare:workers`, and `wrangler.toml` |
+| `host/` | `worker.js`, the only JavaScript, importing nothing but `cloudflare:workers`, `cloudflare:sockets` (the Peer DO's outbound TCP) and the two tl0 modules, and `wrangler.toml` |
+| `docs/P2P.md` | blocks and certificates from Tempo's p2p network: the Peer DO running tempolang's p2p_fetch, what Cloudflare allows, what was measured |
 | `tests/cf/`, `tests/cf_store/` | the host and store gates, the workerd end-to-end and bench |
 | `scripts/tree.sh` | lays tempoflare's files over tempolang's as symlinks in target/tree, so tempolang's scripts and build lists run unchanged |
 | `scripts/test.sh` | every gate in that tree (`E2E=1` adds the workerd end-to-end) |
@@ -552,6 +553,33 @@ SQLite yet. Gates: cf_val (tests/cf/val_smoke.sh: boot as slot 6, refuse
 another slot's share) and, with VALNET=1, tests/cf/valnet/gate.sh (the
 localnet with the core under node: 44 heights, all with slot 6's vote,
 epoch 1 with a share).
+
+## Blocks from peers (p2p branch)
+
+The Peer DO (host/worker.js, its own worker under deploy.sh TF_P2P=1) runs
+tempolang's p2p_fetch, compiled to wasm by scripts/cf-p2p-core.sh, on
+outbound TCP sockets: its blocking syscalls are host imports that JSPI
+suspends on. It dials Tempo nodes from https://peers.tempo.xyz over RLPx,
+speaks eth/68 and tempo/1, and hands every block that came with its own
+finalization certificate to the Chain DO as a "#p2p" event. The ingest
+feeds it (ig_p2p) only when it is the next block, has its own certificate
+and its epoch's identity is proven, through the follower's usual checks;
+the RPC poll stays for catch-up, the identity walk and gaps, and slows to
+p2p_poll_ms= while peers deliver. Cloudflare allows outbound TCP to any
+port but 25 and its own addresses, and has no listen and no UDP, so the
+node is a dialing peer without discovery. Measured on Cloudflare (GET
+/_tf/p2p?times=1): the one Tempo node that accepted a Cloudflare RLPx
+session had each block whole 1,083 ms after its timestamp (median of 226
+blocks), later than upstream's RPC served the certificate (706 ms, 30
+blocks); later every peer refused Cloudflare's sessions (reth bans
+addresses whose sessions fail), so the blocks came from the RPC.
+docs/P2P.md has the details, the limits with their evidence and what would
+make p2p the faster input.
+
+    sh scripts/cf-p2p-core.sh                                   # target/cf/p2p.wasm
+    node tests/cf/p2p_feed.mjs target/cf/ingest.wasm tests/cf/fixtures/p2p_52089302_59.txt.gz \
+        tests/cf/fixtures/ingest_ids_2042_2406.bin.gz,tests/cf/fixtures/ingest_ids_2406_2411.bin.gz   # gate cf_p2p
+    TF_P2P=1 TF_ACCOUNT=... TF_NAME=... TF_CHAIN=... sh scripts/deploy.sh app CORE.wasm   # two workers: <name>, <name>-peer
 
 ## Status
 
