@@ -199,7 +199,7 @@ try {
   // GET /blocks: the block probe (public, read-only), its totals following
   // the host's steps, and GET / without the UI's assets still answers
   const pb = await (await fetch(base + '/blocks')).json();
-  ok('blocks', pb.v === 1 && pb.totals.steps > 0 && pb.totals.steps === pb.host.steps + pb.host.rollbacks && pb.totals.rollbacks === pb.host.rollbacks && Array.isArray(pb.blocks) && pb.probe_errors === 0 && pb.e2e && typeof pb.e2e.stages === 'object', 'GET /blocks probe steps ' + pb.totals?.steps + ' = host ' + pb.host?.steps + ' + rollbacks ' + pb.host?.rollbacks + ', fetched ' + pb.totals?.fetched + ', rows read ' + pb.totals?.rows_read + ', probe errors ' + pb.probe_errors);
+  ok('blocks', pb.v === 1 && pb.totals.steps > 0 && pb.totals.steps === pb.host.steps + pb.host.rollbacks && pb.totals.rollbacks === pb.host.rollbacks && Array.isArray(pb.blocks) && pb.probe_errors === 0 && pb.e2e && typeof pb.e2e.ms === 'object', 'GET /blocks probe steps ' + pb.totals?.steps + ' = host ' + pb.host?.steps + ' + rollbacks ' + pb.host?.rollbacks + ', fetched ' + pb.totals?.fetched + ', rows read ' + pb.totals?.rows_read + ', probe errors ' + pb.probe_errors);
 
   // (one alarm TICKs many times within its budget: the host counts TICKs)
   const a1 = (await (await fetch(base + '/_tf/stats')).json()).ticks;

@@ -53,7 +53,10 @@ export function App() {
   const block: Block | undefined = (sel != null && blocks.find((b) => b.n === sel)) || latest
   const spot = useSpotCheck(head)
   // the e2e lane's shape (status.e2e) when it is there, else the probe's
-  const e2e: Record<string, Quant> = (st?.e2e && st.e2e.stages) || p?.e2e?.stages || {}
+  const e2eSrc = st?.e2e?.ms ? 'status' : 'probe'
+  const e2eRaw: Record<string, Quant | null> = st?.e2e?.ms || p?.e2e?.ms || {}
+  const e2e: Record<string, Quant> = Object.fromEntries(Object.entries(e2eRaw).filter(([, q]) => q && typeof q.p50 === 'number')) as Record<string, Quant>
+  const e2eWindow = e2eSrc === 'status' ? st?.e2e?.window : p?.e2e?.window
   const live = probe.err == null && p != null && now - (p.at || 0) < 30000
   const intent = !live ? 'negative' : lag == null ? 'neutral' : lag <= 3 ? 'positive' : 'warning'
   const state = !live ? (p ? 'Unreachable' : 'Connecting') : lag == null ? 'Live' : lag <= 3 ? 'Following the head' : 'Catching up'
@@ -83,8 +86,8 @@ export function App() {
             <Tile label="Our head" value={fmt(head)} />
             <Tile label="rpc.tempo.xyz head" value={fmt(upHead)} />
             <Tile label="Lag" value={fmt(lag)} unit={lag === 1 ? 'block' : 'blocks'} />
-            <Tile label="Received to verified, p50" value={e2e.e2e_exec ? fmt(e2e.e2e_exec.p50, e2e.e2e_exec.p50 < 10 ? 1 : 0) : '–'} unit="ms" />
-            <Tile label="Received to committed, p50" value={e2e.e2e ? fmt(e2e.e2e.p50 / 1000, 1) : '–'} unit="s" />
+            <Tile label="Received to verified, p50" value={e2e.verified ? fmt(e2e.verified.p50, e2e.verified.p50 < 10 ? 1 : 0) : '–'} unit="ms" />
+            <Tile label="Received to durable, p50" value={e2e.durable ? fmt(e2e.durable.p50 / 1000, 1) : '–'} unit="s" />
             <Tile label="Verified since import" value={fmt(verified)} unit="blocks" />
             <Tile label="Bad blocks" value={fmt(st?.bad)} />
             <Tile label="Rollbacks" value={fmt(st?.host?.rollbacks ?? p?.host?.rollbacks)} />
@@ -111,7 +114,7 @@ export function App() {
           <h2 id="e2e-title" {...styles.h2()}>New payload, end to end</h2>
           <div {...styles.scroll()}>
             <Table size="small">
-              <Table.Caption>Milliseconds per block over the last {fmt(p?.e2e?.window_blocks)} blocks this Durable Object executed. A wasm step is timed as a whole: Workers stop the clock during synchronous work.</Table.Caption>
+              <Table.Caption>Milliseconds per block over the last {fmt(e2eWindow)} blocks this Durable Object executed. Workers move the clock only when I/O completes, so a wasm step is timed as a whole, at the first I/O after it. Blocks commit in batches of {p?.commit_blocks ?? 64}, so durable includes the wait for the batch.</Table.Caption>
               <Table.Head>
                 <Table.Row>
                   <Table.HeaderCell>Stage</Table.HeaderCell>
@@ -165,8 +168,8 @@ export function App() {
                       <Table.Cell mono>{short(b.hash)}</Table.Cell>
                       <Table.Cell justify="end" numeric>{fmt(b.txs)}</Table.Cell>
                       <Table.Cell status={fails.length ? 'negative' : 'positive'}>{fails.length ? 'Failed: ' + fails.join(', ') : n + ' of ' + n + ' passed'}</Table.Cell>
-                      <Table.Cell justify="end" numeric>{ms(b.stages.fetch)}</Table.Cell>
-                      <Table.Cell justify="end" numeric>{ms(b.stages.execute)}</Table.Cell>
+                      <Table.Cell justify="end" numeric>{ms(b.ms.fetch)}</Table.Cell>
+                      <Table.Cell justify="end" numeric>{ms(b.ms.step ?? b.ms.commit_step)}</Table.Cell>
                       <Table.Cell justify="end" numeric>{fmt(b.step.rows_read)}</Table.Cell>
                       <Table.Cell>{b.commit != null ? 'Batch #' + b.commit : 'Pending'}</Table.Cell>
                     </Table.Row>

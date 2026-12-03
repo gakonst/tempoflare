@@ -25,8 +25,8 @@ function nodes(b: Block, p: Probe, c: Commit | undefined): Node[] {
       : { key: 'fetch', n: 2, kind: 'Subrequest', title: (b.src?.host || 'rpc.tempo.xyz'), sub: 'eth_getBlockByNumber and consensus_getFinalization: the block and its certificate. No witnesses.', lines: [['Calls', fmt(b.src?.calls)], ['Parts', fmt(b.src?.parts)], ['Bytes in', bytes(b.src?.bytes)], ['HTTP', String(b.src?.status ?? '–') + (b.src?.tries ? ', ' + b.src.tries + ' retries' : '')]], time: b.src?.ms ?? null, timeLabel: 'round trip', inflow: 'JSON-RPC batch' },
     { key: 'wasm', n: 3, kind: 'Wasm in the DO', title: 'Verify and execute', sub: k > 1 ? 'One step ran ' + k + ' blocks; times are the step divided by ' + k + '.' : 'Decode, certificate verify, execute, root checks: one synchronous step.', lines: [['Event in', bytes(s.in_b)], ['Transactions', fmt(b.txs)], ['Actions out', bytes(s.out_b)]], checks: CHECKS.map(([key]) => key), time: s.ms == null ? null : s.ms / k, timeLabel: 'step', inflow: bytes(s.in_b) + ' into tf_in' },
     { key: 'sqlite', n: 4, kind: 'DO SQLite', title: 'State pages', sub: 'Cache misses read pages synchronously in the same thread; writes wait for the batch.', lines: [['pg_get', fmt(s.gets) + (s.gets ? ' (' + fmt(s.hits) + ' hits)' : '')], ['Bytes read', bytes(s.get_b)], ['Rows read', fmt(s.rows_read)], ['Rows written', fmt(s.rows_written)]], time: null, timeLabel: 'in step', inflow: fmt(s.gets) + ' reads' },
-    { key: 'commit', n: 5, kind: 'transactionSync', title: 'Commit batch', sub: c ? 'Blocks ' + fmt(c.from) + ' to ' + fmt(c.to) + ' committed in one transaction.' : 'Commits every ' + p.commit_blocks + ' blocks; this block waits in the write-back buffer.', lines: c ? [['Batch', '#' + c.seq + ', ' + fmt(c.blocks) + ' blocks'], ['Rows written', fmt(c.rows_written)], ['pg_put', fmt(c.puts) + ' (' + bytes(c.put_b) + ')'], ['Commit step', ms(c.step_ms)]] : [['Pending', fmt(p.pending) + ' of ' + p.commit_blocks], ['Rows written', '0 until the commit']], time: b.stages.commit_wait ?? null, timeLabel: c ? 'waited' : 'pending', inflow: c ? fmt(c.puts) + ' dirty rows' : 'buffered' },
-    { key: 'durable', n: 6, kind: 'DO storage', title: 'Durable', sub: 'The commit is acknowledged once 3 of 5 nearby replicas have it.', lines: [['storage.sync()', ms(c?.durable_ms)], ['Database', bytes(p.db_bytes)], ['R2', p.r2 ? 'bound' : 'not bound'], ['Replica DOs', String(p.replicas)]], time: c?.durable_ms ?? null, timeLabel: 'sync', inflow: c ? fmt(c.rows_written) + ' rows' : '–', off: !c },
+    { key: 'commit', n: 5, kind: 'transactionSync', title: 'Commit batch', sub: c ? 'Blocks ' + fmt(c.from) + ' to ' + fmt(c.to) + ' committed in one transaction.' : 'Commits every ' + p.commit_blocks + ' blocks; this block waits in the write-back buffer.', lines: c ? [['Batch', '#' + c.seq + ', ' + fmt(c.blocks) + ' blocks'], ['Rows written', fmt(c.rows_written)], ['pg_put', fmt(c.puts) + ' (' + bytes(c.put_b) + ')'], ['pg_del', fmt(c.dels)]] : [['Pending', fmt(p.pending) + ' of ' + p.commit_blocks], ['Rows written', '0 until the commit']], time: b.ms.batch_wait ?? null, timeLabel: c ? 'waited' : 'pending', inflow: c ? fmt(c.puts) + ' dirty rows' : 'buffered' },
+    { key: 'durable', n: 6, kind: 'DO storage', title: 'Durable', sub: 'The commit is acknowledged once 3 of 5 nearby replicas have it. Timed from the commit step to storage.sync().', lines: [['Database', bytes(p.db_bytes)], ['R2', p.r2 ? 'bound' : 'not bound'], ['Replica DOs', String(p.replicas)]], time: c?.step_ms ?? null, timeLabel: 'commit and sync', inflow: c ? fmt(c.rows_written) + ' rows' : '–', off: !c },
   ]
   return out
 }
@@ -51,7 +51,7 @@ export function Flow(props: { block: Block; probe: Probe; follow: boolean }) {
     })
     return () => anims.forEach((a) => a.cancel())
   }, [b.n])
-  const total = (b.stages.fetch || 0) + (b.stages.execute || 0) + (b.stages.commit_wait || 0) + (b.stages.durable || 0)
+  const total = (b.ms.fetch || 0) + (b.ms.step || 0) + (b.ms.batch_wait || 0) + (b.ms.commit_step || 0)
   return (
     <ol ref={root} {...styles.flow()} aria-label={'Stages of block ' + b.n}>
       {ns.map((x) => (
@@ -95,7 +95,7 @@ export function Flow(props: { block: Block; probe: Probe; follow: boolean }) {
         </li>
       ))}
       <li {...styles.total()}>
-        <span>Measured for block {fmt(b.n)}: fetch {ms(b.stages.fetch)}, step {ms(b.stages.execute)}{c ? ', waited ' + ms(b.stages.commit_wait) + ' for the batch, durable in ' + ms(c.durable_ms) : ', commit pending'}{total ? '. Total ' + ms(total) + '.' : '.'}</span>
+        <span>Measured for block {fmt(b.n)}: fetch {ms(b.ms.fetch)}, step {ms(b.ms.step)}{c ? ', waited ' + ms(b.ms.batch_wait) + ' for the batch, committed and durable in ' + ms(c.step_ms) : ', commit pending'}{total ? '. Total ' + ms(total) + '.' : '.'}</span>
       </li>
     </ol>
   )

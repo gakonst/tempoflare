@@ -17,13 +17,11 @@ export type Block = {
   i: number
   alarm: number
   src: null | { kind: string; host?: string; tag?: string; status?: number; bytes?: number; ms?: number | null; calls?: number | null; parts?: number | null; tries?: number | null; peer?: string }
-  step: { kind: number; k: number; in_b: number; out_b: number; gets: number; hits: number; get_b: number; puts: number; put_b: number; dels: number; rows_read: number; rows_written: number; wrote: boolean; ms: number | null }
+  step: { kind: number; k: number; in_b: number; out_b: number; gets: number; hits: number; get_b: number; puts: number; put_b: number; dels: number; rows_read: number; rows_written: number; wrote: boolean; ms: number | null; ms2?: number | null }
   commit: number | null
-  stages: Record<string, number | null>
-  e2e_exec_ms: number | null
-  e2e_ms: number | null
+  ms: Record<string, number | null>
 }
-export type Commit = { seq: number; t: number; from: number | null; to: number | null; blocks: number; rows_written: number; puts: number; put_b: number; dels: number; step_ms: number | null; durable_ms: number | null }
+export type Commit = { seq: number; t: number; from: number | null; to: number | null; blocks: number; rows_written: number; puts: number; put_b: number; dels: number; step_ms: number | null }
 export type Quant = { p50: number; p90: number; p99: number; max: number; n: number }
 export type Probe = {
   v: number
@@ -39,7 +37,7 @@ export type Probe = {
   host: Record<string, any>
   totals: Record<string, number>
   pending: number
-  e2e: { stages: Record<string, Quant>; window_blocks: number }
+  e2e: { window: number; ms: Record<string, Quant | null> }
   blocks: Block[]
   commits: Commit[]
   alarms: { id: number; at: number; ms: number | null; ticks: number; steps: number; fetches: number; blocks: number }[]
@@ -126,21 +124,16 @@ export const CHECKS: [string, string][] = [
 ]
 export const passes = (k: string, v: string | undefined) => v === 'ok' || (k === 'link' && v === 'anchor') || (k === 'fin' && v === 'desc')
 
+// The e2e stages in /status's e2e.ms (the e2e lane, host/README.md) and in
+// GET /blocks's e2e.ms (the block probe), in order; other keys show as named.
 export const STAGE_LABELS: Record<string, string> = {
-  fetch: 'Fetch: request to answer',
-  receive: 'Receive',
-  decode: 'Decode',
-  cert: 'Certificate verify',
-  cert_verify: 'Certificate verify',
-  execute: 'Wasm step: decode, verify, execute, reads, roots',
-  exec: 'Execute',
-  reads: 'State reads',
-  writes: 'State writes',
-  root: 'Root checks',
-  e2e_exec: 'Received to verified',
-  commit_wait: 'Wait for the batch commit',
-  commit_step: 'Commit step, batch writes',
-  commit: 'Commit',
-  durable: 'Durable: DO storage sync',
-  e2e: 'Received to verified and committed',
+  fetch: 'Fetch: request to last byte, pacing included',
+  upstream: 'Upstream: request to headers',
+  queue: 'Queue: received to step start',
+  step: 'Wasm step: decode, verify, execute, reads, roots',
+  verified: 'Received to verified',
+  batch_wait: 'Wait for the batch commit',
+  commit_step: 'Batch commit step',
+  sync: 'Storage sync: commit to durable',
+  durable: 'Received to verified and durable',
 }

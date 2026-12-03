@@ -784,7 +784,7 @@ export class Chain extends DurableObject {
   }
 
   // GET /blocks: the block probe's ring (read-only, no step)
-  blocks(since) {
+  probeBlocks(since) {
     return this.probe.snapshot(since);
   }
 
@@ -1456,11 +1456,12 @@ export class Replica extends DurableObject {
 // core's imports already do (pg_get hits and bytes, pg_put, pg_del), the
 // rows SQLite reports, and the fetch the step answered (the host's ftrace).
 // Blocks come from the core's own "blk" log lines (one per executed block:
-// every check's verdict, txs, lag). Workers freeze Date.now() during
-// synchronous work, so a step is timed as a whole: Date.now() in a 0 ms
-// timer set right after it, minus Date.now() when it began (the fetch's
-// answer); a commit's durability is ctx.storage.sync()'s wall time. Rings
-// are fixed (TF_PROBE_*); nothing is written to storage.
+// every check's verdict, txs, lag). Workers move Date.now() only when I/O
+// completes (not during synchronous work, not in a timer), so a step is
+// timed as a whole: Date.now() when ctx.storage.sync() resolves after it,
+// minus Date.now() when it began (the fetch's answer); for a committing
+// step that includes the commit's durability. Rings are fixed
+// (TF_PROBE_*); nothing is written to storage.
 const TF_PROBE_BLOCKS = 256; // blocks kept for GET /blocks
 const TF_PROBE_COMMITS = 32;
 const TF_PROBE_ALARMS = 32;
@@ -1579,55 +1580,58 @@ class BlockProbe {
     T.out_b += out_b;
     const wrote = !!res.wrote;
     if (!s.blk.length && !wrote) return; // TICKs, RPC reads and empty polls: totals only
-    const st = { kind: s.kind, k: s.blk.length, in_b: s.in_b, out_b, gets: s.gets, hits: s.hits, get_b: s.get_b, puts: s.puts, put_b: s.put_b, dels: s.dels, rows_read, rows_written, wrote, ms: null };
+    const st = { kind: s.kind, k: s.blk.length, in_b: s.in_b, out_b, gets: s.gets, hits: s.hits, get_b: s.get_b, puts: s.puts, put_b: s.put_b, dels: s.dels, rows_read, rows_written, wrote, ms: null, ms2: null };
     const al = this.alarms[this.alarms.length - 1];
     if (al) al.blocks += s.blk.length;
-    const bs = s.blk.map((b, i) => ({ ...b, t: s.t, i, alarm: s.alarm, src: s.fetch, step: st, commit: null, stages: { fetch: s.fetch ? s.fetch.ms : null, execute: null, commit_wait: null, durable: null }, e2e_exec_ms: null, e2e_ms: null }));
+    // ms: the e2e stages, named as /status's e2e.ms (host/README.md)
+    const bs = s.blk.map((b, i) => ({ ...b, t: s.t, i, alarm: s.alarm, src: s.fetch, step: st, commit: null, ms: { fetch: s.fetch ? s.fetch.ms : null, step: null, verified: null, batch_wait: null, commit_step: null, durable: null } }));
     for (const b of bs) {
       T.blocks++;
       if (!b.ok) T.bad++;
       this.blocks.push(b);
       this.pending.push(b);
-      this.sample('fetch', b.stages.fetch);
+      this.sample('fetch', b.ms.fetch);
     }
     while (this.blocks.length > TF_PROBE_BLOCKS) this.blocks.shift();
     let cm = null;
     if (wrote) {
       T.commits++;
       const from = this.pending.length ? this.pending[0].n : null, to = this.pending.length ? this.pending[this.pending.length - 1].n : null;
-      cm = { seq: ++this.commitN, t: s.t, from, to, blocks: this.pending.length, rows_written, puts: s.puts, put_b: s.put_b, dels: s.dels, step_ms: null, durable_ms: null };
+      cm = { seq: ++this.commitN, t: s.t, from, to, blocks: this.pending.length, rows_written, puts: s.puts, put_b: s.put_b, dels: s.dels, step_ms: null };
       this.commits.push(cm);
       if (this.commits.length > TF_PROBE_COMMITS) this.commits.shift();
     }
     const batch = cm ? this.pending : null;
     if (cm) this.pending = [];
-    // the clock moves only across I/O: read it in a timer after the step
-    setTimeout(() => {
-      const now = Date.now();
-      st.ms = now - s.t;
+    // Workers move Date.now() only when I/O completes (a timer does not
+    // move it), so the step is timed at the first I/O after it:
+    // ctx.storage.sync(), which resolves once the step's writes, if any, are
+    // durable. A committing step's time therefore includes the commit's
+    // durability: its blocks get it as commit_step, not as step.
+    // ms2 is a second read after a getAlarm() round trip (diagnostic).
+    const storage = core.ctx.storage;
+    storage.sync().then(() => {
+      const done = Date.now();
+      st.ms = done - s.t;
       for (const b of bs) {
-        b.stages.execute = st.ms / Math.max(1, bs.length);
-        b.e2e_exec_ms = st.ms;
-        this.sample('execute', b.stages.execute);
-        this.sample('e2e_exec', b.e2e_exec_ms);
+        b.ms.verified = st.ms;
+        this.sample('verified', st.ms);
+        if (!cm) { b.ms.step = st.ms / Math.max(1, bs.length); this.sample('step', b.ms.step); }
       }
-      if (!cm) return;
-      cm.step_ms = st.ms;
-      this.sample('commit_step', st.ms);
-      core.ctx.storage.sync().then(() => {
-        const done = Date.now();
-        cm.durable_ms = done - now;
-        this.sample('durable', cm.durable_ms);
+      if (cm) {
+        cm.step_ms = st.ms;
+        this.sample('commit_step', st.ms);
         for (const b of batch) {
           b.commit = cm.seq;
-          b.stages.commit_wait = Math.max(0, now - b.t - (b.stages.execute || 0));
-          b.stages.durable = cm.durable_ms;
-          b.e2e_ms = done - b.t;
-          this.sample('commit_wait', b.stages.commit_wait);
-          this.sample('e2e', b.e2e_ms);
+          b.ms.batch_wait = Math.max(0, s.t - b.t - (b.ms.step || 0));
+          b.ms.commit_step = st.ms;
+          b.ms.durable = done - b.t;
+          this.sample('batch_wait', b.ms.batch_wait);
+          this.sample('durable', b.ms.durable);
         }
-      }, () => {});
-    }, 0);
+      }
+      return storage.getAlarm().then(() => { st.ms2 = Date.now() - s.t; });
+    }).catch(() => { this.errors++; });
   }
 
   // The DO's colo, once per instance (one subrequest).
@@ -1643,7 +1647,7 @@ class BlockProbe {
     const h = this.chain.hstats, cs = this.chain.core.stats;
     const lo = Number.isSafeInteger(Number(since)) ? Number(since) : -1;
     const stages = {};
-    for (const k of ['fetch', 'execute', 'e2e_exec', 'commit_wait', 'commit_step', 'durable', 'e2e']) { const q = probeQ(this.win[k] || []); if (q) stages[k] = q; }
+    for (const k of ['fetch', 'step', 'verified', 'batch_wait', 'commit_step', 'durable']) stages[k] = probeQ(this.win[k] || []);
     let db = null;
     try { db = this.chain.ctx.storage.sql.databaseSize; } catch {}
     return {
@@ -1660,7 +1664,7 @@ class BlockProbe {
       totals: this.tot,
       pending: this.pending.length,
       probe_errors: this.errors,
-      e2e: { stages, window_blocks: (this.win.execute || []).length },
+      e2e: { window: (this.win.verified || []).length, ms: stages },
       blocks: this.blocks.filter((b) => b.n > lo),
       commits: this.commits,
       alarms: this.alarms,
@@ -1670,7 +1674,7 @@ class BlockProbe {
 
 // GET /blocks?since=N: the Chain DO's probe, with the edge's colo.
 async function blocksRoute(env, req, url) {
-  const out = await chain(env).blocks(url.searchParams.get('since'));
+  const out = await chain(env).probeBlocks(url.searchParams.get('since'));
   out.edge_colo = (req.cf && req.cf.colo) || null;
   return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
 }
