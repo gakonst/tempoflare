@@ -22,12 +22,12 @@ produced it or the file it comes from; (est.) marks arithmetic.
    the last commit. It reads the head row and executes them again, and
    gets the same state, because the blocks are final and execution is
    deterministic.
-4. **One Chain DO per chain, for now.** Mainnet's state measured 2.52 GB
-   of DO SQLite at block 49,882,120 and 3.73 GB at 51,970,605 (full-state
-   core in local workerd), against a 10 GB limit. No sharding, no read
-   replicas and no R2 diff log by default. Each has a trigger below, and the
-   size trigger is close: at the last two weeks' pace, 7.5 GB is about 6
-   weeks away (est.).
+4. **One Chain DO per chain.** Mainnet's state measured 2.52 GB of DO
+   SQLite at block 49,882,120 and 3.73 GB of pages (2.39 GB of rows, 64%
+   full) at 51,970,605, against a 10 GB limit, growing 31 to 66 MB a day
+   (est.). No sharding, no read replicas and no R2 diff log by default.
+   Each has a trigger below. The size trigger is 2 to 4 months out (est.),
+   and better page fill alone would win back about 1.2 GB.
 5. **Bounded everywhere.** Fixed caches in wasm memory, a dirty-set budget
    that forces a commit instead of halting, the snapshot imported in
    resumable chunks of at most one event (4 MiB), and the DST extended to
@@ -200,18 +200,36 @@ src-tl/cf/pg_defer.tl, importing TLSNAP02 in resumable 4 MiB steps in
 local workerd): the 49,882,120 snapshot imported to 2,524,491,776 B of DO
 SQLite in 14.7 M rows (172 B a row on average, 3.2 times the TLSNAP02),
 under the estimate above, which assumed the synthetic chain's 364 B trie
-rows. The 51,970,605 snapshot plus about 11,000 followed blocks came to
-3.73 GB. The import survived a restart of the machine in the middle (it
+rows. The import survived a restart of the machine in the middle (it
 resumed at byte 360,709,026 and the root matched).
 
-Growth: 2.52 to 3.73 GB over about 2.1 M blocks (49,882,120 to about
-51,981,600, about 13.1 days at 0.54 s) is about 92 MB a day (est.). At that
-pace 7.5 GB (3/4 of the limit, the control plane's pressure point) is
-about 41 days after 51,970,605 and 10 GB about 68 days (est., linear). That
-is faster than the snapshot alone suggests (733 to 781 MB over the 6.3 days
-before 49,882,120, with accounts going from 348,743 to 612,793), and part of
-the 3.73 GB may be the followed blocks' free pages rather than live state;
-the trigger is the measured databaseSize, not this estimate.
+The 51,970,605 snapshot plus about 11,000 followed blocks, imported through
+the wasm core into node:sqlite with the host's schema, came to 911,351
+pages of 4,096 B (3.73 GB) with no free pages, holding 2.39 GB of keys
+and values in 16.5 M rows, so the pages are about 64% full:
+
+| table | rows | key + value bytes |
+|---|---|---|
+| A | 365,175 | 67.2 MB |
+| S | 11,911,422 | 993.4 MB |
+| C | 9,284 | 57.4 MB |
+| N | 4,230,092 | 1,268.6 MB (53% of the bytes) |
+
+The 2.52 to 3.73 GB difference is mostly a bigger state (365,139 accounts
+and 11,909,768 slots in that snapshot against 354,784 and 10,531,181, about
+1.8 M more rows) and the fill of the B-trees (the 2.52 GB was workerd's,
+loaded differently), not the 11,000 followed blocks, which added about
+1,654 slot rows and 36 accounts.
+
+Growth, two ways (est.): following 400 current blocks on a copy of that
+file grew it 40 pages (164 KB, about 410 B a block, 38 pages committing
+every 64 blocks), which is about 66 MB a day at 160,000 blocks a day,
+including destroyed incarnations' trie rows that are never deleted. The
+snapshots' 1.8 M more rows over 2,088,485 blocks (about 13 days), at the
+file's 226 B of pages a row, is about 31 MB a day. From 3.73 GB, 7.5 GB (3/4
+of the limit, the control plane's pressure point) is then 57 to 122 days
+away and 10 GB 95 to 202 days (est., linear). The trigger is the measured
+databaseSize, not this estimate.
 
 **Why not shard by trie subtree now.** With shard DOs owning subtrees and
 the Chain DO ordering blocks, every cache miss during execution becomes a
@@ -227,12 +245,14 @@ single object also keeps the block's commit atomic for free.
 
 **Trigger.** databaseSize (ctx.storage.sql.databaseSize, which the host
 should report in tf_status) at 7.5 GB, or projected to reach it within 8
-weeks. By the growth above the projection already meets that, so the first
-step starts now: report databaseSize daily, separate free pages
-(PRAGMA freelist_count) from live rows, and then, in order: shrink the N table (it is about 60% of the bytes,
-est.: rows that embed only child hashes and not leaf keys, fewer levels
-stored), delete dead incarnations in batches of at most 20,000 rows a step,
-and only then shard, with the Chain DO keeping the hot set and prefetching
+weeks; at 66 MB a day the projection is at that line now, so report
+databaseSize and freelist_count from now on. Then, in order: fill the
+pages (import in key order, or rebuild a table now and then in bounded
+steps: at the workerd load's fill the 2.39 GB of rows would take about
+2.5 GB instead of 3.73, est.), delete dead incarnations in batches of at
+most 20,000 rows a step, shrink the N table (53% of the bytes: rows that
+embed only child hashes and not leaf keys, fewer levels stored), and only
+then shard, with the Chain DO keeping the hot set and prefetching
 each block's cold keys from shards before executing it.
 
 ## 5. Replicas, R2 and separate isolates
