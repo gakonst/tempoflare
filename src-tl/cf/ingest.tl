@@ -26,15 +26,26 @@
 // store's commits are irreversible, so later blocks would run on a state
 // the chain does not have.
 //
-// The embedder (src-tl/cf/full.tl, or tests/cf/ingest_stub.tl) defines
+// The embedder (src-tl/cf/full.tl, or tests/cf/ingest_step.tl) defines
 // cfx_ready() (1 once the state store can import), cs_head_num (the last
 // committed block, 0: none), cfp_restore(num) (the follower's parent back
-// after a boot, before its first block) and cfp_save() (the follower's
-// parent into the step's transaction). The embedder's step machine calls
-// ig_init(start, boot) at tf_init after fol_start, ig_tick(now) on TICK,
-// ig_fetched(len, now) on FETCHED and ig_rpc(len) on RPC (1 when it wrote
-// the REPLY). Each step that imported blocks commits once: this file's
-// record (table IG_T, key "i"), cfp_save(), then pg_sync().
+// after a boot, before its first block), cfp_save() (the store's commit:
+// the follower's parent, and any block state it still holds, into the
+// step's transaction) and cfp_flush_due() (1 when the store must commit
+// before it runs another block). The embedder's step machine calls
+// ig_init(start, boot) and ig_cfg(len) at tf_init after fol_start,
+// ig_tick(now) on TICK, ig_fetched(len, now) on FETCHED and ig_rpc(len)
+// on RPC (1 when it wrote the REPLY).
+//
+// Commits are batched: the ingest commits (this file's record in table
+// IG_T, key "i", then cfp_save(), then one pg_sync()) once commit_blocks=
+// blocks ran since the last commit (default 1: every step that imported),
+// commit_ms= passed (default 30000), the store asks (cfp_flush_due) or the
+// ingest stops. Its record is written only with the store's head, so after
+// a reboot both resume at the committed head and the blocks since are
+// executed again. commit_blocks= above 1 needs a store that holds a
+// committed block's rows across steps (a step between commits writes
+// nothing).
 
 @kinds("JSON and line bytes compared as the characters they are");
 
@@ -1246,6 +1257,10 @@ var ig_stop_bad: u64;
 var ig_par: u64;                       // a boot's first block: the follower's parent restored first
 var ig_rawq: u64;                      // the fetch in flight asks raw transactions of ig_next
 var ig_rawgot: u64;                    // raw transactions its answer added
+var ig_unc: u64;                       // blocks run since the last commit
+var ig_ctime: u64;                     // the last commit (ns)
+var ig_cblocks: u64;                   // commit_blocks=
+var ig_cms: u64;                       // commit_ms= (as ns)
 var ig_l_rpc0: [u8; 22] = "{\"jsonrpc\":\"2.0\",\"id\":";
 var ig_l_meth: [u8; 11] = ",\"method\":\"";
 var ig_l_par: [u8; 11] = "\",\"params\":";
@@ -1594,6 +1609,9 @@ fn ig_fetched(len: u64, now: u64) -> u64 {
     ig_rawgot = 0;
     let j = 0;
     while j < ig_w && j < IG_WMAX && ig_cnt[15] == 0 fuel IG_WMAX {
+        if cfp_flush_due() == 1 {
+            break;
+        }
         let r = ig_one(root, j, wadd(ig_next, 0), st);
         if r == 0 {
             got = got + 1;
@@ -1607,7 +1625,8 @@ fn ig_fetched(len: u64, now: u64) -> u64 {
         ig_wcap = wadd(ig_wcap, 1);
     }
     if got > 0 {
-        ig_save();
+        ig_unc = wadd(ig_unc, got);
+        ig_commit(now, 0);
     }
     if ig_cnt[15] != 0 {
         return 0;
@@ -1668,12 +1687,28 @@ fn ig_begin() -> u64 {
     return 1;
 }
 
-// A TICK: the fetch again when it was lost, else the next poll.
+// The commit when it is due (force 1: whenever blocks are uncommitted).
+fn ig_commit(now: u64, force: u64) -> u64 {
+    if ig_unc == 0 {
+        return 0;
+    }
+    if force == 1 || ig_unc >= ig_cblocks || now >= wadd(ig_ctime, ig_cms) || cfp_flush_due() == 1 || ig_cnt[15] != 0 {
+        ig_save();
+        ig_unc = 0;
+        ig_ctime = now;
+        return 1;
+    }
+    return 0;
+}
+
+// A TICK: a commit past commit_ms, the fetch again when it was lost, else
+// the next poll.
 fn ig_tick(now: u64) -> u64 {
     if ig_ready == 0 && ig_begin() == 0 {
         tf_emit_alarm(wadd(now, 1000000000));
         return 0;
     }
+    ig_commit(now, 0);
     if ig_cnt[15] != 0 {
         return 0;
     }
@@ -1688,13 +1723,16 @@ fn ig_tick(now: u64) -> u64 {
 var ig_s_poll: [u8; 7] = "poll_ms";
 var ig_s_ahead: [u8; 5] = "ahead";
 var ig_s_stop: [u8; 8] = "stop_bad";
+var ig_s_cblk: [u8; 13] = "commit_blocks";
+var ig_s_cms: [u8; 9] = "commit_ms";
 var ig_l_c: [u8; 6] = "C 4217";
 var ig_l_e: [u8; 7] = "E 21600";
 
 // At tf_init (after fol_start), the config at tf_in() of n bytes:
 // poll_ms= (the poll at the tip), ahead= (blocks a fetch while behind,
-// 1..8), stop_bad= (0: go on past a bad block). rpc= and start= are
-// follow.tl's (fc_rpc, fc_start).
+// 1..8), stop_bad= (0: go on past a bad block), commit_blocks= (1..4096)
+// and commit_ms= (100..600000). rpc= and start= are follow.tl's (fc_rpc,
+// fc_start).
 fn ig_init(start: u64, boot: u64) -> u64 {
     ig_keys_init();
     ig_boot = boot;
@@ -1711,7 +1749,12 @@ fn ig_init(start: u64, boot: u64) -> u64 {
     ig_start = start;
     ig_poll_ns = IG_POLL_NS;
     ig_wmax = IG_WMAX;
+    ig_wcap = IG_WMAX;
     ig_stop_bad = 1;
+    ig_unc = 0;
+    ig_ctime = tf_now();
+    ig_cblocks = 1;
+    ig_cms = 30000000000;
     ig_load();
     fo_line(bufaddr(ig_l_c), 6);
     fo_line(bufaddr(ig_l_e), 7);
@@ -1735,6 +1778,14 @@ fn ig_cfg(n: u64) -> u64 {
     if tf_cfg_find(n, bufaddr(ig_s_stop), 8) != TF_NONE && tf_cfg_num(n, bufaddr(ig_s_stop), 8, 1) == 0 {
         ig_stop_bad = 0;
     }
+    let cb = tf_cfg_num(n, bufaddr(ig_s_cblk), 13, 0);
+    if cb >= 1 && cb <= 4096 {
+        ig_cblocks = cb;
+    }
+    let cm = tf_cfg_num(n, bufaddr(ig_s_cms), 9, 0);
+    if cm >= 100 && cm <= 600000 {
+        ig_cms = wmul(cm, 1000000);
+    }
     return 0;
 }
 
@@ -1743,13 +1794,13 @@ var ig_k_method: [u8; 6] = "method";
 var ig_m_status: [u8; 9] = "tf_status";
 var ig_m_bn: [u8; 15] = "eth_blockNumber";
 var ig_r_res: [u8; 10] = ",\"result\":";
-var ig_s_names: [u8; 118] = "ok,bad,err,fin_ok,fin_desc,blocks,txs,import_us,next,head,lag_blocks,lag_ms,last_txs,posts,calls,raw_txs,stopped,wcap,";
+var ig_s_names: [u8; 130] = "ok,bad,err,fin_ok,fin_desc,blocks,txs,import_us,next,head,lag_blocks,lag_ms,last_txs,posts,calls,raw_txs,stopped,wcap,uncommitted,";
 var ig_s_rlp: [u8; 5] = "#rlp\n";
 
 fn ig_name(k: u64) -> u64 {
     let i = 0;
     let n = 0;
-    while i < 118 && n < k fuel 118 {
+    while i < 130 && n < k fuel 130 {
         if ig_s_names[i] == ',' {
             n = n + 1;
         }
@@ -1757,7 +1808,7 @@ fn ig_name(k: u64) -> u64 {
     }
     tf_rec_u8(',');
     tf_rec_u8(34);
-    while i < 118 && ig_s_names[i] != ',' fuel 118 {
+    while i < 130 && ig_s_names[i] != ',' fuel 130 {
         tf_rec_u8(ig_s_names[i]);
         i = i + 1;
     }
@@ -1863,7 +1914,7 @@ fn ig_rpc(len: u64) -> u64 {
     }
     tf_rec_u8(34);
     let k = 0;
-    while k < 18 fuel 18 {
+    while k < 19 fuel 19 {
         ig_name(k);
         let v = 0;
         if k <= 6 {
@@ -1885,8 +1936,10 @@ fn ig_rpc(len: u64) -> u64 {
             v = ig_cnt[10];
         } else if k <= 16 {
             v = ig_cnt[k - 1];
-        } else {
+        } else if k == 17 {
             v = ig_wcap;
+        } else {
+            v = ig_unc;
         }
         tf_rec_dec(v);
         k = k + 1;

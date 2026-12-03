@@ -13,7 +13,8 @@
 #     twice, in random order and one restart after each of the first 6
 #     FETCHED steps; every block imported with its header, body,
 #     transactions root, senders and certificate ok, and the window's key
-#     authorization transactions fetched raw.
+#     authorization transactions fetched raw. Then the same with commits
+#     batched every 8 blocks (commit_blocks=8), plain and with restarts.
 set -eu
 core=${1:-target/cf/ingest.wasm}
 d=$(dirname "$0")
@@ -32,5 +33,10 @@ for f in "$d"/fixtures/ingest_[0-9]*.bin.gz; do
     node "$d/follow_host.mjs" "$core" --replay "$f" --replay-null --start "$start" --blocks "$n" --cfg stop_bad=0 --quiet --timeout 120 --dup --shuffle --restart-steps "$k" > "$o" || true
     node "$d/ingest_check.mjs" "$o" "$start" "$n" 0 > /dev/null
   done
-  echo "ingest_replay $b: plain and 6 restart points (dup, shuffle) ok"
+  # batched commits (commit_blocks=8): a restart re-runs the blocks since the last commit
+  for k in 0 3 9; do
+    node "$d/follow_host.mjs" "$core" --replay "$f" --replay-null --start "$start" --blocks "$n" --cfg stop_bad=0,commit_blocks=8 --quiet --timeout 120 --dup --shuffle --restart-steps "$k" > "$o" || true
+    node "$d/ingest_check.mjs" "$o" "$start" "$n" 0 > /dev/null
+  done
+  echo "ingest_replay $b: plain, 6 restart points (dup, shuffle), commit_blocks=8 with 2 restart points ok"
 done

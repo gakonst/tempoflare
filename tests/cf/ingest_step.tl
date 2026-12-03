@@ -21,6 +21,10 @@ fn cfp_save() -> u64 {
     return 0;
 }
 
+fn cfp_flush_due() -> u64 {
+    return 0;
+}
+
 fn cf_init(p: u64, n: u64) -> u64 {
     if n > TF_IN_CAP {
         tf_halt(3);
