@@ -25,7 +25,7 @@ fn cfp_flush_due() -> u64 {
     return 0;
 }
 
-fn cf_init(p: u64, n: u64) -> u64 {
+fn tfs_init(p: u64, n: u64) -> u64 {
     if n > TF_IN_CAP {
         tf_halt(3);
         return 1;
@@ -63,7 +63,7 @@ fn cf_init(p: u64, n: u64) -> u64 {
     return 0;
 }
 
-fn cf_step(kind: u64, len: u64) -> u64 {
+fn tfs_step(kind: u64, len: u64) -> u64 {
     tf_out_reset();
     if len > TF_IN_CAP {
         tf_halt(3);
