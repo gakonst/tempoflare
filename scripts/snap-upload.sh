@@ -7,17 +7,20 @@
 # the core asks for next, until the core reports phase 2 (the header's
 # state root matched) or 3 (refused). Resumable: run it again and it
 # starts where the core is (one request with no bytes asks). The admin
-# token comes from ~/.tempoflare-admin-token (scripts/deploy.sh push).
+# token comes from ~/.tempoflare-admin-token (scripts/deploy.sh push;
+# TF_ADMIN_TOKEN_FILE overrides).
 # Prints one line per request: next offset, phase, accounts, slots, ms.
 set -eu
 URL=$1; SNAP=$2; CHAIN=${3:-chain}
 CHUNK=$(( ${CHUNK_MB:-4} * 1048576 - 13 ))
 TF=${TF_ADMIN_TOKEN_FILE:-$HOME/.tempoflare-admin-token}
-TOK=; [ ! -s "$TF" ] || TOK=$(cat "$TF")   # none: a local wrangler dev (TF_ADMIN=1)
 SIZE=$(wc -c < "$SNAP")
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+# the token reaches curl in a header file (-H @file), never in argv; no
+# token file: no header (a local wrangler dev, TF_ADMIN=1)
+(umask 077; : > "$T/hdr"; [ ! -s "$TF" ] || { printf 'x-tf-admin: '; tr -d '\r\n' < "$TF"; echo; } > "$T/hdr")
 post() { # off file
-  curl -fsS -m 600 -X POST -H "x-tf-admin: $TOK" -H 'content-type: application/octet-stream' \
+  curl -fsS -m 600 -X POST -H @"$T/hdr" -H 'content-type: application/octet-stream' \
     --data-binary @"$2" "$URL/_tf/snap?chain=$CHAIN&off=$1"
 }
 : > "$T/empty"
