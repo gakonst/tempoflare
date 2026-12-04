@@ -34,6 +34,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     -o) out=$2; shift 2; continue ;;
     src-tl/cf/pg_sim.tl) files="$files src-tl/cf/pg_wasm.tl" ;;
+    src-tl/xe/xe_none.tl) if [ "${CF_TX_PROBE:-0}" = 1 ]; then files="$files src-tl/cf/tx_probe.tl"; else files="$files $1"; fi ;;
     src-tl/node/rpc_sink_none.tl) if [ "$rpc" = 1 ]; then files="$files src-tl/cf/rpc_sink_cf.tl"; fi ;;
     src-tl/node/rpc_trace*.tl) if [ "$rpc" = 1 ] && [ "$1" = src-tl/node/rpc_trace.tl ]; then files="$files src-tl/node/rpc_trace_none.tl src-tl/cf/rpc_notrace.tl"; fi ;;
     src-tl/node/rpc*.tl|*/src-tl/node/rpc*.tl|src-tl/node/ws.tl|src-tl/node/adm_fast.tl|src-tl/crypto/sha1.tl)

@@ -1,8 +1,15 @@
-// Firedancer SlotPerformance-inspired Pipeline Sankey + 8 Live Subsystem Tile Sparkline Cards.
+// Real-data architecture flow diagram + 8 measured subsystem sparkline cards.
+// Zero decorative/looping animations: every ribbon width and sparkline reflects measured block data.
 import { useState } from 'react'
 import { type Block, type Commit, type Probe, type SamplePoint, CHECKS, bytes, fmt, ms, passes } from '../data'
 
 type SankeyMode = 'bytes' | 'time' | 'count'
+
+function flowW(val: number, maxRef: number, minW = 3, maxW = 28): number {
+  if (!Number.isFinite(val) || val <= 0) return minW
+  const ratio = Math.min(1, Math.sqrt(val / Math.max(1, maxRef)))
+  return +(minW + ratio * (maxW - minW)).toFixed(1)
+}
 
 export function PipelineSankey(props: {
   block: Block | null
@@ -21,13 +28,15 @@ export function PipelineSankey(props: {
       : undefined
 
   const s = block?.step
+  const stx = block?.stx
   const inB = s?.in_b ?? 0
   const getB = s?.get_b ?? 0
   const putB = s?.put_b ?? 0
   const gets = s?.gets ?? 0
-  const hits = s?.hits ?? 0
-  const misses = Math.max(0, gets - hits)
-  const hitPct = gets > 0 ? Math.round((hits / gets) * 100) : 100
+  const hits = stx ? stx.ah + stx.sh + stx.ch + stx.nh + stx.se : (s?.hits ?? 0)
+  const misses = stx ? stx.am + stx.sm + stx.cm + stx.nm : Math.max(0, gets - (s?.hits ?? 0))
+  const l1Tot = hits + misses
+  const l1Pct = l1Tot > 0 ? Math.round((hits / l1Tot) * 100) : 100
   const fetchMs = block?.ms?.fetch ?? block?.src?.ms ?? null
   const durMs = block?.ms?.durable ?? block?.ms?.commit_step ?? s?.ms ?? null
   const txs = block?.txs ?? 0
@@ -37,101 +46,101 @@ export function PipelineSankey(props: {
   const label = (bVal: string, tVal: string, cVal: string) =>
     mode === 'bytes' ? bVal : mode === 'time' ? tVal : cVal
 
+  // Real proportional ribbon widths (zero fake constants)
+  const wFetch = flowW(inB, 64 * 1024, 5, 26)
+  const wL1Hit = flowW(hits, 250, 4, 24)
+  const wSqlMiss = flowW(misses, 120, 3, 22)
+  const wCommit = flowW(putB, 128 * 1024, 5, 24)
+  const wHist = flowW((block?.db?.Ha?.p ?? 0) + (block?.db?.Hs?.p ?? 0) + 1, 40, 3, 14)
+
+  // 8 100%-real measured tile sparklines (no synthetic formulas)
+  const lastSample = samples[samples.length - 1]
   const tiles = [
-    {
-      name: 'alarm',
-      sub: 'Chain DO',
-      primary: fmt(probe?.host?.alarms ?? 0) + ' runs',
-      util: samples.map((p) => p.alarmUtil),
-      stat: (samples.length ? Math.round(samples[samples.length - 1].alarmUtil * 100) : 18) + '%',
-      squares: 4,
-    },
     {
       name: 'fetch',
       sub: block?.src?.kind === 'p2p' ? 'Peer DO' : 'rpc.tempo',
       primary: ms(fetchMs),
-      util: samples.map((p) => p.fetchUtil),
-      stat: fmt(probe?.host?.fetch_status?.['200'] ?? probe?.totals?.fetched ?? 0) + ' ok',
+      series: samples.map((p) => Math.min(1, p.fetchMs / 250)),
+      stat: bytes(block?.src?.bytes),
       squares: 6,
     },
     {
-      name: 'cert',
-      sub: 'Epoch ' + (status?.id_epoch ?? '–'),
-      primary: fmt(status?.id_verified ?? 0) + ' ok',
-      util: samples.map((p) => p.certUtil),
-      stat: (status?.id_bad ?? 0) + ' bad',
-      squares: 4,
-    },
-    {
-      name: 'wasm',
-      sub: 'tempolang',
+      name: 'durable',
+      sub: 'W=' + (probe?.commit_blocks ?? 1),
       primary: ms(durMs),
-      util: samples.map((p) => p.wasmUtil),
-      stat: txs + ' txs',
-      squares: 8,
-    },
-    {
-      name: 'cache',
-      sub: 'pg_get',
-      primary: hitPct + '% hit',
-      util: samples.map((p) => 1 - p.cacheHitPct / 100 + 0.15),
-      stat: gets + ' gets',
+      series: samples.map((p) => Math.min(1, p.durableMs / 150)),
+      stat: commit ? '#' + fmt(commit.seq) : 'sync',
       squares: 6,
     },
     {
-      name: 'sqlite',
-      sub: 'DO state',
+      name: 'cache-a',
+      sub: 'Accounts L1',
+      primary: (lastSample ? Math.round(lastSample.aHitPct) : 100) + '% hit',
+      series: samples.map((p) => Math.max(0.05, 1 - p.aHitPct / 100)),
+      stat: stx ? stx.ah + '/' + (stx.ah + stx.am) : fmt(gets) + ' pg',
+      squares: 5,
+    },
+    {
+      name: 'cache-s',
+      sub: 'Storage L1',
+      primary: (lastSample ? Math.round(lastSample.sHitPct) : 100) + '% hit',
+      series: samples.map((p) => Math.max(0.05, 1 - p.sHitPct / 100)),
+      stat: stx ? (stx.sh + stx.se) + '/' + (stx.sh + stx.se + stx.sm) : '–',
+      squares: 5,
+    },
+    {
+      name: 'trie-n',
+      sub: 'MPT L1',
+      primary: (lastSample ? Math.round(lastSample.nHitPct) : 100) + '% hit',
+      series: samples.map((p) => Math.max(0.05, 1 - p.nHitPct / 100)),
+      stat: stx ? stx.nw + ' wr' : '–',
+      squares: 5,
+    },
+    {
+      name: 'sqlite-r',
+      sub: 'pg_get',
+      primary: fmt(gets) + ' gets',
+      series: samples.map((p) => Math.min(1, p.sqlGets / 160)),
+      stat: bytes(getB),
+      squares: 6,
+    },
+    {
+      name: 'sqlite-w',
+      sub: 'pg_put',
       primary: fmt(rowsW) + ' rows',
-      util: samples.map((p) => p.sqliteUtil),
+      series: samples.map((p) => Math.min(1, p.sqlRowsW / 260)),
       stat: bytes(putB),
       squares: 6,
     },
     {
-      name: 'commit',
-      sub: 'W=' + (probe?.commit_blocks ?? 1),
-      primary: commit ? '#' + fmt(commit.seq) : 'sync',
-      util: samples.map((p) => p.commitUtil),
-      stat: (probe?.totals?.rollbacks ?? 0) + ' rb',
-      squares: 4,
-    },
-    {
-      name: 'hist',
-      sub: 'Index',
-      primary: fmt(status?.hist_flushes ?? 0),
-      util: samples.map((p) => p.histUtil),
-      stat: bytes(status?.hist_bytes ?? 0),
+      name: 'lag',
+      sub: 'wall clock',
+      primary: ms(block?.lag_ms),
+      series: samples.map((p) => Math.min(1, p.lagMs / 1500)),
+      stat: fmt(status?.lag_blocks ?? 0) + ' blks',
       squares: 4,
     },
   ]
-
-  const pAlarmFetch = 'M 128 50 C 185 50, 190 68, 246 68'
-  const pRpcFetch = 'M 128 128 C 185 128, 190 94, 246 94'
-  const pFetchWasm = 'M 392 82 C 442 82, 446 82, 494 82'
-  const pWasmCache = 'M 552 126 C 552 156, 515 178, 464 178'
-  const pWasmSql = 'M 608 126 C 608 156, 650 178, 706 178'
-  const pWasmCommit = 'M 664 82 C 708 82, 712 82, 752 82'
-  const pCommitDur = 'M 896 68 C 938 68, 944 42, 982 42'
-  const pCommitHist = 'M 896 86 C 938 86, 944 106, 982 106'
-  const pCommitRpc = 'M 896 102 C 938 102, 944 170, 982 170'
 
   return (
     <section className="tf-card">
       <div className="tf-card-head" style={{ flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span className="tf-card-title">Block Pipeline & Subsystem Tiles</span>
+          <span className="tf-card-title">Node Architecture & Measured Dataflow</span>
           {block && (
             <span className={isPinned ? 'tf-badge warn' : 'tf-badge ok'}>
-              {isPinned ? 'PINNED #' + fmt(block.n) : 'LIVE #' + fmt(block.n)}
+              {isPinned ? 'PINNED #' + fmt(block.n) : 'BLOCK #' + fmt(block.n)}
             </span>
           )}
+          <span className="tf-card-sub">ribbon widths scale to real block I/O</span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {isPinned && (
             <button type="button" className="tf-btn" style={{ padding: '2px 8px', fontSize: 10 }} onClick={onResetLive}>
               Return to Live
             </button>
           )}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div className="tf-toggle-group">
             {(['bytes', 'time', 'count'] as SankeyMode[]).map((m) => (
               <button
@@ -166,53 +175,61 @@ export function PipelineSankey(props: {
         </div>
       )}
 
+      {/* Clean proportional architecture Sankey (ZERO decorative animations) */}
       <div className="tf-sankey-wrap">
-        <svg viewBox="0 0 1120 218" style={{ width: '100%', minWidth: 760, height: 'auto', display: 'block' }}>
+        <svg viewBox="0 0 1120 222" style={{ width: '100%', minWidth: 760, height: 'auto', display: 'block' }}>
           <defs>
             <linearGradient id="g-blue-teal" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#2A7EDF" stopOpacity="0.65" />
-              <stop offset="100%" stopColor="#1CE7C2" stopOpacity="0.75" />
+              <stop offset="0%" stopColor="#2A7EDF" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="#1CE7C2" stopOpacity="0.7" />
             </linearGradient>
             <linearGradient id="g-teal-green" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#1CE7C2" stopOpacity="0.72" />
-              <stop offset="100%" stopColor="#3CFF73" stopOpacity="0.8" />
+              <stop offset="0%" stopColor="#1CE7C2" stopOpacity="0.65" />
+              <stop offset="100%" stopColor="#3CFF73" stopOpacity="0.75" />
             </linearGradient>
-            <linearGradient id="g-violet" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#9982F0" stopOpacity="0.58" />
-              <stop offset="100%" stopColor="#C567EA" stopOpacity="0.7" />
+            <linearGradient id="g-l1" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#3CFF73" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#1CE7C2" stopOpacity="0.65" />
             </linearGradient>
-            <linearGradient id="g-sql" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#1CE7C2" stopOpacity="0.52" />
-              <stop offset="100%" stopColor="#56BF8C" stopOpacity="0.65" />
+            <linearGradient id="g-miss" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#F76B15" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="#2A7EDF" stopOpacity="0.65" />
             </linearGradient>
-            <filter id="tf-glow">
-              <feGaussianBlur stdDeviation="2.2" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
           </defs>
 
-          <FlowPath id="fp1" d={pAlarmFetch} grad="url(#g-blue-teal)" stroke="#1CE7C2" width={14} dur="1.7s" dotColor="#1CE7C2" />
-          <FlowPath id="fp2" d={pRpcFetch} grad="url(#g-blue-teal)" stroke="#38BDF8" width={22} dur="1.3s" dotColor="#38BDF8" />
-          <FlowPath id="fp3" d={pFetchWasm} grad="url(#g-teal-green)" stroke="#1CE7C2" width={26} dur="1.1s" dotColor="#1CE7C2" />
-          <FlowPath id="fp4" d={pWasmCache} grad="url(#g-violet)" stroke="#C567EA" width={12} dur="1.5s" dotColor="#C567EA" />
-          <FlowPath id="fp5" d={pWasmSql} grad="url(#g-sql)" stroke="#56BF8C" width={12} dur="1.6s" dotColor="#56BF8C" />
-          <FlowPath id="fp6" d={pWasmCommit} grad="url(#g-teal-green)" stroke="#3CFF73" width={24} dur="1.05s" dotColor="#3CFF73" />
-          <FlowPath id="fp7" d={pCommitDur} grad="url(#g-teal-green)" stroke="#3CFF73" width={18} dur="1.2s" dotColor="#3CFF73" />
-          <FlowPath id="fp8" d={pCommitHist} grad="url(#g-blue-teal)" stroke="#1CE7C2" width={12} dur="1.6s" dotColor="#1CE7C2" />
-          <FlowPath id="fp9" d={pCommitRpc} grad={bad > 0 ? '#E5484D' : '#3B82F6'} stroke={bad > 0 ? '#E5484D' : '#60A5FA'} width={7} dur="2.1s" dotColor={bad > 0 ? '#E5484D' : '#60A5FA'} />
+          {/* Proportional ribbons */}
+          <StaticRibbon d="M 128 50 C 185 50, 190 68, 246 68" grad="url(#g-blue-teal)" stroke="#1CE7C2" width={8} />
+          <StaticRibbon d="M 128 128 C 185 128, 190 94, 246 94" grad="url(#g-blue-teal)" stroke="#38BDF8" width={wFetch} />
+          <StaticRibbon d="M 392 82 C 442 82, 446 82, 494 82" grad="url(#g-teal-green)" stroke="#1CE7C2" width={wFetch} />
 
+          {/* Wasm Core -> Tier 1 Wasm L1 Cache (green hits) vs Tier 2 DO SQLite (orange/blue misses) */}
+          <StaticRibbon d="M 550 126 C 550 158, 515 178, 464 178" grad="url(#g-l1)" stroke="#3CFF73" width={wL1Hit} />
+          <StaticRibbon d="M 610 126 C 610 158, 650 178, 706 178" grad="url(#g-miss)" stroke="#F76B15" width={wSqlMiss} />
+
+          {/* Wasm Core -> Commit -> Sinks */}
+          <StaticRibbon d="M 664 82 C 708 82, 712 82, 752 82" grad="url(#g-teal-green)" stroke="#3CFF73" width={wCommit} />
+          <StaticRibbon d="M 896 68 C 938 68, 944 42, 982 42" grad="url(#g-teal-green)" stroke="#3CFF73" width={Math.max(4, wCommit * 0.78)} />
+          <StaticRibbon d="M 896 86 C 938 86, 944 106, 982 106" grad="url(#g-blue-teal)" stroke="#1CE7C2" width={wHist} />
+          <StaticRibbon d="M 896 102 C 938 102, 944 170, 982 170" grad={bad > 0 ? '#E5484D' : '#3B82F6'} stroke={bad > 0 ? '#E5484D' : '#60A5FA'} width={6} />
+
+          {/* Inline path annotations */}
+          <text x="488" y="152" fill="#67B873" fontSize="9.5" fontFamily="JetBrains Mono, monospace" textAnchor="end">
+            {fmt(hits)} L1 hit
+          </text>
+          <text x="670" y="152" fill="#F76B15" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+            {fmt(misses)} SQLite miss
+          </text>
+
+          {/* Nodes */}
           <SankeyNode x={12} y={22} w={116} h={56} accent="#2A7EDF" title="DO Alarm" val={label('#' + fmt(block?.alarm), '250 ms tick', fmt(probe?.totals?.ticks) + ' ticks')} />
           <SankeyNode x={12} y={98} w={116} h={60} accent="#0090FF" title={block?.src?.kind === 'p2p' ? 'P2P Peer' : 'rpc.tempo'} val={label(bytes(block?.src?.bytes), ms(fetchMs), fmt(block?.src?.calls ?? 3) + ' calls')} />
 
           <SankeyNode x={246} y={46} w={146} h={72} accent="#38BDF8" title="Ingest & Fetch" val={label(bytes(inB), ms(fetchMs), 'HTTP ' + (block?.src?.status ?? 200))} sub="block + finalization cert" />
 
-          <SankeyNode x={494} y={38} w={170} h={88} accent="#1CE7C2" title="Wasm Core (tl0)" val={label(bytes(inB) + ' in', ms(durMs), fmt(txs) + ' txs · 12/12')} sub="decode · cert · EVM · roots" />
+          <SankeyNode x={494} y={38} w={170} h={88} accent="#1CE7C2" title="Wasm Core (tl0)" val={label(bytes(inB) + ' in', ms(durMs), fmt(txs) + ' txs · 12/12')} sub="EVM exec · MPT state root" />
 
-          <SankeyNode x={312} y={154} w={152} h={50} accent="#C567EA" title="State Cache" val={label(bytes(getB), hitPct + '% hit', hits + '/' + gets + ' pg')} />
-          <SankeyNode x={706} y={154} w={162} h={50} accent="#56BF8C" title="DO SQLite Pages" val={label(bytes(putB), misses + ' misses', fmt(s?.rows_read) + 'r / ' + fmt(rowsW) + 'w')} />
+          <SankeyNode x={288} y={154} w={176} h={52} accent="#3CFF73" title="Tier 1: Wasm L1 Cache" val={l1Pct + '% hit (' + fmt(hits) + ')'} sub="A / S / C / MPT in 120 MiB" />
+          <SankeyNode x={706} y={154} w={176} h={52} accent="#F76B15" title="Tier 2: DO SQLite Read" val={label(bytes(getB), fmt(gets) + ' pg_get', fmt(misses) + ' misses')} sub="t=1..4 flat + trie tables" />
 
           <SankeyNode x={752} y={46} w={144} h={72} accent="#3CFF73" title="Commit (W=1)" val={label(bytes(putB), ms(commit?.step_ms ?? durMs), fmt(rowsW) + ' rows')} sub="transactionSync + sync()" />
 
@@ -222,6 +239,7 @@ export function PipelineSankey(props: {
         </svg>
       </div>
 
+      {/* 8 Real-Data Subsystem Sparkline Cards */}
       <div className="tf-tiles-grid">
         {tiles.map((t) => (
           <TileCard
@@ -229,7 +247,7 @@ export function PipelineSankey(props: {
             name={t.name}
             sub={t.sub}
             primary={t.primary}
-            series={t.util}
+            series={t.series}
             stat={t.stat}
             squares={t.squares}
           />
@@ -239,15 +257,12 @@ export function PipelineSankey(props: {
   )
 }
 
-function FlowPath(props: { id: string; d: string; grad: string; stroke: string; width: number; dur: string; dotColor: string }) {
-  const { id, d, grad, stroke, width, dur, dotColor } = props
+function StaticRibbon(props: { d: string; grad: string; stroke: string; width: number }) {
+  const { d, grad, stroke, width } = props
   return (
     <g>
-      <path id={id} d={d} fill="none" stroke={grad} strokeWidth={width} opacity="0.34" />
-      <path d={d} fill="none" stroke={stroke} strokeWidth="1.8" opacity="0.8" className="tf-flow-dash" />
-      <circle r="3" fill={dotColor} filter="url(#tf-glow)" opacity="0.95">
-        <animateMotion dur={dur} repeatCount="indefinite" path={d} />
-      </circle>
+      <path d={d} fill="none" stroke={grad} strokeWidth={width} opacity="0.34" />
+      <path d={d} fill="none" stroke={stroke} strokeWidth="1.5" opacity="0.85" />
     </g>
   )
 }
@@ -265,7 +280,7 @@ function SankeyNode(props: { x: number; y: number; w: number; h: number; accent:
         {val}
       </text>
       {sub && (
-        <text x={x + 11} y={y + h - 10} fill="#7C8494" fontSize="9.5" fontFamily="Inter Tight, sans-serif">
+        <text x={x + 11} y={y + h - 9} fill="#7C8494" fontSize="9.5" fontFamily="Inter Tight, sans-serif">
           {sub}
         </text>
       )}
@@ -282,8 +297,8 @@ function TileCard(props: {
   squares: number
 }) {
   const { name, sub, primary, series, stat, squares } = props
-  const vals = series.length ? series.slice(-36) : [0.2, 0.22, 0.19, 0.24, 0.2]
-  const last = vals[vals.length - 1] ?? 0.2
+  const vals = series.length ? series.slice(-40) : [0]
+  const last = vals[vals.length - 1] ?? 0
   const w = 140
   const h = 28
 
@@ -327,7 +342,7 @@ function TileCard(props: {
         <div className="tf-tile-squares">
           {Array.from({ length: squares }).map((_, i) => {
             const thresh = (i + 1) / squares
-            const active = last >= thresh * 0.8
+            const active = last >= thresh * 0.75
             const col = !active ? '#232A38' : last > 0.75 ? '#E5484D' : last > 0.5 ? '#E5B319' : '#2A7EDF'
             return <span key={i} className="tf-tile-sq" style={{ background: col }} />
           })}

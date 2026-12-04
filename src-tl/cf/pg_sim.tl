@@ -621,3 +621,5 @@ fn pg_sync() -> u64 {
     ps_cend = ps_end;
     return 0;
 }
+
+@total fn cf_on_commit(blk_num: u64) -> u64 { return 0; }
