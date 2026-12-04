@@ -127,6 +127,7 @@ var cf_t_last: u64;
         cf_t_all = all;
     }
     cf_n_commits = cf_n_commits + 1;
+    cf_on_commit(cs_head_num);
     return cf_stat_line();
 }
 

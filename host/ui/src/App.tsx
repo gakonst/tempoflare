@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { BlockExecution, type FollowMode } from './components/BlockExecution'
 import { BlockProgression } from './components/BlockProgression'
 import { BlockRail } from './components/BlockRail'
 import { BlocksView } from './components/BlocksView'
@@ -14,14 +15,24 @@ export function App() {
   const [tab, setTab] = useState<NavTab>('overview')
   const [railOpen, setRailOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 960 : true))
   const [selectedBlock, setSelectedBlock] = useState<number | null>(null)
+  const [followMode, setFollowMode] = useState<FollowMode>('multitx')
 
   const p = probe.v
   const st = status.v
   const blocks = p?.blocks ?? []
   const latestBlock = blocks.length ? blocks[blocks.length - 1] : null
-  const activeBlock = (selectedBlock != null ? blocks.find((b) => b.n === selectedBlock) : null) ?? latestBlock
-  const head = latestBlock?.n ?? st?.height ?? null
 
+  const multiTxBlocks = useMemo(
+    () => blocks.filter((b) => (b.txl ? b.txl.length >= 2 : b.txs >= 2)),
+    [blocks],
+  )
+  const latestMultiTx = multiTxBlocks.length ? multiTxBlocks[multiTxBlocks.length - 1] : null
+
+  const activeBlock =
+    (selectedBlock != null ? blocks.find((b) => b.n === selectedBlock) : null) ??
+    (followMode === 'multitx' && latestMultiTx ? latestMultiTx : latestBlock)
+
+  const head = latestBlock?.n ?? st?.height ?? null
   const spot = useSpotCheck(head)
   const lagBlocks = head != null && upstream.v != null ? Math.max(0, upstream.v - head) : (st?.lag_blocks ?? 0)
 
@@ -66,8 +77,17 @@ export function App() {
 
                 <BlockProgression
                   blocks={blocks}
-                  selectedBlock={selectedBlock}
+                  selectedBlock={selectedBlock ?? (followMode === 'multitx' ? latestMultiTx?.n ?? null : null)}
                   onSelect={setSelectedBlock}
+                />
+
+                <BlockExecution
+                  block={activeBlock}
+                  followMode={followMode}
+                  setFollowMode={setFollowMode}
+                  isPinned={selectedBlock != null}
+                  onResetLive={() => setSelectedBlock(null)}
+                  multiTxCount={multiTxBlocks.length}
                 />
 
                 <PipelineSankey
@@ -89,12 +109,22 @@ export function App() {
             )}
 
             {tab === 'blocks' && (
-              <BlocksView
-                blocks={blocks}
-                probe={p}
-                selectedBlock={selectedBlock}
-                onSelect={setSelectedBlock}
-              />
+              <>
+                <BlockExecution
+                  block={activeBlock}
+                  followMode={followMode}
+                  setFollowMode={setFollowMode}
+                  isPinned={selectedBlock != null}
+                  onResetLive={() => setSelectedBlock(null)}
+                  multiTxCount={multiTxBlocks.length}
+                />
+                <BlocksView
+                  blocks={blocks}
+                  probe={p}
+                  selectedBlock={selectedBlock}
+                  onSelect={setSelectedBlock}
+                />
+              </>
             )}
 
             {tab === 'rpc' && (

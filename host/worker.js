@@ -335,6 +335,7 @@ class Core {
           const s = dec.decode(self.u8.subarray(a, a + Math.min(len, 4096)));
           // ig_seen: a block's payload came before its certificate (timing only, not logged)
           if (s.startsWith('ig_seen ')) { if (self.tap) self.tap.onSeen(Number(s.slice(8))); return 0n; }
+          if (s.startsWith('txs ') || s.startsWith('txb ') || s.startsWith('txe ') || s.startsWith('stx ')) { if (self.onProbeLog) self.onProbeLog(s); return 0n; }
           console.log('core: ' + s);
           if (self.tap && s.startsWith('blk ')) self.tap.onBlk(s);
           self.logs.push(new Date().toISOString().slice(11, 23) + ' ' + s.slice(0, 300));
@@ -356,10 +357,12 @@ class Core {
           const [va, vcap] = span(self.u8, vp, vc, 'pg_get value');
           const r = self.sql.exec('SELECT v FROM pg WHERE t = ? AND k = ?', Number(t), k).toArray();
           if (self.tap) self.tap.onGet(Number(t), r.length ? r[0].v.byteLength : -1);
-          if (self.probe) self.probe.gets++; // the block probe (BlockProbe)
-          if (!r.length) return -1n;
+          if (!r.length) {
+            if (self.probe) { self.probe.gets++; probePgGet(self.probe, Number(t), k, -1); }
+            return -1n;
+          }
           const v = new Uint8Array(r[0].v);
-          if (self.probe) { self.probe.hits++; self.probe.get_b += v.length; }
+          if (self.probe) { self.probe.gets++; self.probe.hits++; self.probe.get_b += v.length; probePgGet(self.probe, Number(t), k, v.length); }
           self.u8.set(v.length <= vcap ? v : v.subarray(0, vcap), va);
           return BigInt(v.length);
         },
@@ -372,7 +375,7 @@ class Core {
           self.sql.exec('INSERT OR REPLACE INTO pg (t, k, v) VALUES (?, ?, ?)', Number(t), k, v.buffer);
           self.record(1, Number(t), k, v);
           if (self.tap) self.tap.onPut(Number(t), vlen);
-          if (self.probe) { self.probe.puts++; self.probe.put_b += vlen; } // the block probe (BlockProbe)
+          if (self.probe) { self.probe.puts++; self.probe.put_b += vlen; probePgPut(self.probe, Number(t), k, vlen); } // the block probe (BlockProbe)
           return 0n;
         },
         pg_del(t, kp, kl) {
@@ -381,7 +384,7 @@ class Core {
           self.sql.exec('DELETE FROM pg WHERE t = ? AND k = ?', Number(t), k);
           self.record(2, Number(t), k, null);
           if (self.tap) self.tap.onPut(Number(t), -1);
-          if (self.probe) self.probe.dels++; // the block probe (BlockProbe)
+          if (self.probe) { self.probe.dels++; probePgDel(self.probe, Number(t), k); } // the block probe (BlockProbe)
           return 0n;
         },
         // the ordered read (src-tl/cf/hist.tl): within the key's first pl
@@ -1739,6 +1742,137 @@ function probeQ(a) {
   return { p50: q(0.5), p90: q(0.9), p99: q(0.99), max: s[s.length - 1], n: s.length };
 }
 
+const TF_PROBE_TX_KEEP = 64;
+
+function probeTbl(t, k) {
+  if (t === 1) return 'A';
+  if (t === 2) return 'S';
+  if (t === 3) return 'C';
+  if (t === 4) {
+    if (k && k.length >= 36) {
+      let z = 0;
+      for (let i = 0; i < 36; i++) z |= k[i];
+      return z === 0 ? 'Na' : 'Ns';
+    }
+    return 'Na';
+  }
+  if (t === 5) return 'M';
+  if (t === 6) return 'X';
+  if (t === 7) return 'R';
+  if (t === 8) return 'I';
+  if (t === 9) return 'Ha';
+  if (t === 10) return 'Hs';
+  if (t === 11) return 'Rx';
+  return 't' + t;
+}
+
+function probeHexPrefix(k, n) {
+  if (!k || !k.length) return '';
+  const m = Math.min(k.length, n);
+  let out = '';
+  for (let i = 0; i < m; i++) out += k[i].toString(16).padStart(2, '0');
+  return out;
+}
+
+function probeDbRow(db, tb) {
+  let r = db[tb];
+  if (!r) r = db[tb] = { g: 0, h: 0, gb: 0, p: 0, pb: 0, d: 0 };
+  return r;
+}
+
+function probePgGet(p, t, k, vlen) {
+  const tb = probeTbl(t, k);
+  const r = probeDbRow(p.db, tb);
+  r.g++;
+  if (vlen >= 0) { r.h++; r.gb += vlen; }
+  if (p.curTx >= 0) {
+    let io = p.txIo[p.curTx];
+    if (!io) io = p.txIo[p.curTx] = { g: 0, h: 0, gb: 0, byT: {}, ops: [] };
+    io.g++;
+    if (vlen >= 0) { io.h++; io.gb += vlen; }
+    io.byT[tb] = (io.byT[tb] || 0) + 1;
+    if (io.ops.length < 16) io.ops.push([tb, probeHexPrefix(k, 8), vlen]);
+  }
+}
+
+function probePgPut(p, t, k, vlen) {
+  const tb = probeTbl(t, k);
+  const r = probeDbRow(p.db, tb);
+  r.p++;
+  r.pb += vlen;
+}
+
+function probePgDel(p, t, k) {
+  const tb = probeTbl(t, k);
+  probeDbRow(p.db, tb).d++;
+}
+
+function probeLogLine(p, s) {
+  if (s.startsWith('txs ')) {
+    p.curTx = -1;
+    p.txs = [];
+    p.txIo = Object.create(null);
+    p.stx = null;
+    return;
+  }
+  if (s.startsWith('txb ')) {
+    p.curTx = Number(s.slice(4));
+    return;
+  }
+  if (s.startsWith('txe ')) {
+    const a = s.split(' ');
+    if (a.length >= 13) {
+      const k = Number(a[1]);
+      if (p.txs.length < 64) {
+        p.txs.push({
+          k,
+          ok: a[2] === '1',
+          gas: Number(a[3]),
+          ty: Number(a[4]),
+          from: a[5].length === 40 ? '0x' + a[5] : a[5],
+          ah: Number(a[6]),
+          am: Number(a[7]),
+          sh: Number(a[8]),
+          sm: Number(a[9]),
+          se: Number(a[10]),
+          ch: Number(a[11]),
+          cm: Number(a[12]),
+          io: p.txIo[k] || null,
+        });
+      }
+    }
+    p.curTx = -1;
+    return;
+  }
+  if (s.startsWith('stx ')) {
+    const a = s.split(' ');
+    if (a.length >= 20) {
+      p.stx = {
+        ah: Number(a[2]), am: Number(a[3]),
+        sh: Number(a[4]), sm: Number(a[5]), se: Number(a[6]),
+        ch: Number(a[7]), cm: Number(a[8]),
+        nh: Number(a[9]), nm: Number(a[10]), nw: Number(a[11]), nu: Number(a[12]),
+        aw: Number(a[13]), sw: Number(a[14]), sd: Number(a[15]),
+        tr: Number(a[16]),
+        ea: Number(a[17]), es: Number(a[18]), en: Number(a[19]),
+      };
+    }
+    return;
+  }
+  const b = probeBlk(s);
+  if (b) {
+    b._txl = p.txs.length ? p.txs : null;
+    b._stx = p.stx;
+    b._db = Object.keys(p.db).length ? p.db : null;
+    p.txs = [];
+    p.txIo = Object.create(null);
+    p.stx = null;
+    p.db = Object.create(null);
+    p.curTx = -1;
+    p.blk.push(b);
+  }
+}
+
 class BlockProbe {
   constructor(chain) {
     this.chain = chain;
@@ -1763,7 +1897,7 @@ class BlockProbe {
     core.tfProbe = this;
     const step = core.step.bind(core);
     // the probe never changes a step: its own failures are only counted
-    core.onProbeLog = (s) => { try { if (core.probe) { const b = probeBlk(s); if (b) core.probe.blk.push(b); } } catch { this.errors++; } };
+    core.onProbeLog = (s) => { try { if (core.probe) probeLogLine(core.probe, s); } catch { this.errors++; } };
     core.step = (kind, payload) => {
       let s = null;
       try { s = this.begin(kind, payload, core); } catch { this.errors++; }
@@ -1808,7 +1942,7 @@ class BlockProbe {
       this.alarms.push({ id: h.alarms, at: Date.now(), ms: null, ticks: 0, steps: 0, fetches: 0, blocks: 0 });
       if (this.alarms.length > TF_PROBE_ALARMS) this.alarms.shift();
     }
-    return { kind, t: Date.now(), in_b: payload.length, gets: 0, hits: 0, get_b: 0, puts: 0, put_b: 0, dels: 0, blk: [], sql: core.sql.counts(), fetch: kind === EV_FETCHED ? this.fetchOf(payload) : null, alarm: this.alarmN };
+    return { kind, t: Date.now(), in_b: payload.length, gets: 0, hits: 0, get_b: 0, puts: 0, put_b: 0, dels: 0, db: Object.create(null), curTx: -1, txs: [], txIo: Object.create(null), stx: null, blk: [], sql: core.sql.counts(), fetch: kind === EV_FETCHED ? this.fetchOf(payload) : null, alarm: this.alarmN };
   }
 
   end(s, res, core) {
@@ -1829,7 +1963,19 @@ class BlockProbe {
     const al = this.alarms[this.alarms.length - 1];
     if (al) al.blocks += s.blk.length;
     // ms: the e2e stages, named as /status's e2e.ms (host/README.md)
-    const bs = s.blk.map((b, i) => ({ ...b, t: s.t, i, alarm: s.alarm, src: s.fetch, step: st, commit: null, ms: { fetch: s.fetch ? s.fetch.ms : null, step: null, verified: null, batch_wait: null, commit_step: null, durable: null } }));
+    const bs = s.blk.map((b, i) => {
+      const { _txl, _stx, _db, ...rest } = b;
+      const tailDb = i === s.blk.length - 1 && Object.keys(s.db).length ? s.db : null;
+      const mergedDb = _db && tailDb ? (() => {
+        const m = { ..._db };
+        for (const [k, v] of Object.entries(tailDb)) {
+          const prev = m[k];
+          m[k] = prev ? { g: prev.g + v.g, h: prev.h + v.h, gb: prev.gb + v.gb, p: prev.p + v.p, pb: prev.pb + v.pb, d: prev.d + v.d } : v;
+        }
+        return m;
+      })() : (_db || tailDb);
+      return { ...rest, t: s.t, i, alarm: s.alarm, src: s.fetch, step: st, db: mergedDb, stx: _stx || (i === s.blk.length - 1 ? s.stx : null), txl: _txl || (i === s.blk.length - 1 && s.txs.length ? s.txs : null), commit: null, ms: { fetch: s.fetch ? s.fetch.ms : null, step: null, verified: null, batch_wait: null, commit_step: null, durable: null } };
+    });
     for (const b of bs) {
       T.blocks++;
       if (!b.ok) T.bad++;
@@ -1838,6 +1984,12 @@ class BlockProbe {
       this.sample('fetch', b.ms.fetch);
     }
     while (this.blocks.length > TF_PROBE_BLOCKS) this.blocks.shift();
+    if (this.blocks.length > TF_PROBE_TX_KEEP) {
+      const cut = this.blocks.length - TF_PROBE_TX_KEEP;
+      for (let i = 0; i < cut; i++) {
+        if (this.blocks[i].txl) this.blocks[i].txl = null;
+      }
+    }
     let cm = null;
     if (wrote) {
       T.commits++;

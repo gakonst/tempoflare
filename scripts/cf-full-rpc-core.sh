@@ -17,6 +17,6 @@ set -eu
 R=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$R/target/cf/full-rpc.wasm}
 case $out in /*) ;; *) out=$PWD/$out ;; esac
-CF_NODE_RPC=1 CF_RPC=src-tl/cf/rpc_full.tl \
+CF_TX_PROBE=${CF_TX_PROBE:-1} CF_NODE_RPC=1 CF_RPC=src-tl/cf/rpc_full.tl \
   CF_INGEST="src-tl/cf/badring.tl src-tl/cf/ingest.tl" \
   exec sh "$R/scripts/cf-full-core.sh" "$out"
