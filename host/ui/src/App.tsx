@@ -89,7 +89,7 @@ export function App() {
             <Tile label="rpc.tempo.xyz head" value={fmt(upHead)} />
             <Tile label="Lag" value={importing ? '–' : fmt(lag)} unit={lag === 1 ? 'block' : 'blocks'} />
             <Tile label="Received to verified, p50" value={e2e.verified ? fmt(e2e.verified.p50, e2e.verified.p50 < 10 ? 1 : 0) : '–'} unit="ms" />
-            <Tile label="Received to durable, p50" value={e2e.durable ? fmt(e2e.durable.p50 / 1000, 1) : '–'} unit="s" />
+            <Tile label="Received to durable, p50" value={e2e.durable ? (e2e.durable.p50 < 1000 ? fmt(e2e.durable.p50, e2e.durable.p50 < 10 ? 1 : 0) : fmt(e2e.durable.p50 / 1000, 1)) : '–'} unit={e2e.durable && e2e.durable.p50 >= 1000 ? 's' : 'ms'} />
             <Tile label="Verified since import" value={fmt(verified)} unit="blocks" />
             <Tile label="Bad blocks" value={fmt(st?.bad)} />
             <Tile label="Rollbacks" value={fmt(st?.host?.rollbacks ?? p?.host?.rollbacks)} />
