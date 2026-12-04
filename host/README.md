@@ -243,6 +243,7 @@ app` ships it as the worker's static assets (`[assets]`, binding `ASSETS`,
 | `TF_RPC` | upstream JSON-RPC: becomes `rpc=` in tf_init's config, and /status reads upstream's heads from it |
 | `TF_START` | `start=`: the first height the core follows |
 | `TF_CONFIG` | more `key=value` lines for tf_init (`role=` is appended by the host) |
+| `TF_COMMIT_BLOCKS` (deploy.sh) | W, the blocks one commit batches: `deploy.sh app` adds `commit_blocks=W` to `TF_CONFIG` unless it names one; default 1 (every block durable in its own step: the lowest received-to-durable, docs/E2E.md) |
 | `TF_CHAIN` | the Chain DO's name (`chain`); a new name starts a fresh chain |
 | `TF_MEMORY_PAGES` | the core's `tf.memory` size in 64 KiB pages; deploy.sh reads it from the module |
 | `TF_ALARM_BUDGET_MS`, `TF_ALARM_FETCHES` | one alarm's budget |

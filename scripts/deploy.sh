@@ -19,7 +19,10 @@
 # Environment (app): TF_ACCOUNT the Cloudflare account id (required: wrangler
 # otherwise uses whatever account it cached), TF_NAME worker name (tempoflare), TF_RPC upstream JSON-RPC
 # (https://rpc.tempo.xyz), TF_START first height, TF_CONFIG more key=value
-# lines for tf_init, TF_CHAIN the Chain DO's name (chain; a new name starts
+# lines for tf_init (newlines or \n between them), TF_COMMIT_BLOCKS (W:
+# blocks a commit batches, added to TF_CONFIG as commit_blocks= unless it
+# names one; default 1, every block durable on its own step, see
+# docs/E2E.md), TF_CHAIN the Chain DO's name (chain; a new name starts
 # a fresh chain), TF_R2 an R2 bucket to bind as BLOBS (none: no diff log,
 # replicas or edge reads; the follower needs none), TF_ALARM_BUDGET_MS and
 # TF_ALARM_FETCHES (one alarm's wall time and subrequests), TF_CPU_MS (the
@@ -29,7 +32,7 @@
 # TF_FETCH_TIMEOUT_MS (one upstream request at most; 30000), TF_PREFETCH
 # (1: while behind, ask for the next window while this one executes),
 # TF_FETCHERS (location hints of Fetcher objects that send a catch-up
-# window's parts, such as enam,weur,local; binds FETCHER, migration v2),
+# window's parts, such as enam,weur,local; binds FETCHER, migration v3),
 # TF_REPLICA_METHODS (methods the edge sends to a Replica DO when R2 is
 # bound; default none: the Chain DO answers every method from its own
 # state and blocks, src-tl/cf/rpc.tl).
@@ -78,8 +81,15 @@ app() {
   # static assets the worker serves through its ASSETS binding
   ui=
   if [ -f "$root/host/ui/dist/index.html" ]; then cp -R "$root/host/ui/dist" "$out/assets"; ui=1; fi
-  # TF_CONFIG's lines as one TOML string
-  cfg=$(printf '%s' "${TF_CONFIG:-}" | awk 'BEGIN { ORS = "" } NR > 1 { print "\\n" } { gsub(/["\\]/, ""); print }')
+  # TF_CONFIG's lines (a \n in it is a line break too), commit_blocks=
+  # from TF_COMMIT_BLOCKS unless TF_CONFIG has one, as one TOML string
+  conf=$(printf '%b' "${TF_CONFIG:-}")
+  case "$conf" in
+    *commit_blocks=*) ;;
+    *) conf="$conf${conf:+
+}commit_blocks=${TF_COMMIT_BLOCKS:-1}" ;;
+  esac
+  cfg=$(printf '%s' "$conf" | awk 'BEGIN { ORS = "" } NR > 1 { print "\\n" } { gsub(/["\\]/, ""); print }')
   {
     echo "# made by scripts/deploy.sh app: core sha256 $(sha256sum "$core" | cut -c1-16), $pages pages"
     echo "name = \"${TF_NAME:-tempoflare}\""
